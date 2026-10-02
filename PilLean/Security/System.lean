@@ -26,25 +26,26 @@ structure System where
 
 namespace System
 
-/-- What the prover commits to: a list of instances for each AIR, by position in `airs`. -/
+/-- What the prover commits to: a list of instances for each AIR of the system. -/
 structure Witness (sys : System) (F : Type) where
-  instances : ℕ → List (Instance F)
+  instances : Fin sys.airs.length → List (Instance F)
 
 variable {sys : System}
 
 namespace Witness
 
-/-- Every instance with its AIR. -/
-def all (w : sys.Witness F) : List (Air × Instance F) :=
-  sys.airs.zipIdx.flatMap fun (air, k) => (w.instances k).map (air, ·)
-
 /-- Everything the witness adds to the buses. -/
 def interactions (w : sys.Witness F) : List (Interaction F) :=
-  w.all.flatMap fun (air, inst) => air.interactions inst
+  (List.finRange sys.airs.length).flatMap fun k => (w.instances k).flatMap sys.airs[k].interactions
+
+omit [DecidableEq F] in
+theorem mem_interactions {w : sys.Witness F} {x : Interaction F} :
+    x ∈ w.interactions ↔ ∃ k, ∃ inst ∈ w.instances k, x ∈ sys.airs[k].interactions inst := by
+  simp [interactions]
 
 /-- Every instance satisfies its AIR's constraints. -/
 def ConstraintsHold (w : sys.Witness F) : Prop :=
-  ∀ p ∈ w.all, p.1.ConstraintsHold p.2
+  ∀ k, ∀ inst ∈ w.instances k, sys.airs[k].ConstraintsHold inst
 
 /-- Every bus balances: on each opid, every message has total multiplicity zero, and there are
 fewer interactions than the characteristic. -/
@@ -57,12 +58,13 @@ end Witness
 def Accepts (w : sys.Witness F) : Prop :=
   w.ConstraintsHold ∧ w.Balanced
 
-/-- A system is sound with respect to `channels` and per-AIR specs when every accepted
-witness meets the guarantees of all its interactions and the spec of every instance. -/
-def Soundness (channels : Channels F) (sys : System) (Spec : Air → Instance F → Prop) : Prop :=
+/-- A system is sound with respect to `channels` and a spec for each of its AIRs when every
+accepted witness meets the guarantees of all its interactions and the spec of every instance. -/
+def Soundness (channels : Channels F) (sys : System) (Spec : Fin sys.airs.length → Instance F → Prop) :
+    Prop :=
   ∀ w : sys.Witness F, sys.Accepts w →
     (∀ x ∈ w.interactions, x.Guarantees (channels x.bus)) ∧
-    (∀ p ∈ w.all, Spec p.1 p.2)
+    (∀ k, ∀ inst ∈ w.instances k, Spec k inst)
 
 end System
 
@@ -87,6 +89,73 @@ namespace FormalSystem
 
 def system (fs : FormalSystem F) : System where
   airs := fs.airs.map (·.air)
+
+/-- The formal AIR at position `k`. -/
+def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F fs.channels :=
+  fs.airs[k.val]'(by simpa [system] using k.2)
+
+@[simp] theorem formal_air (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
+    (fs.formal k).air = fs.system.airs[k] := by
+  exact (List.getElem_map (f := (·.air)) (l := fs.airs) (h := k.2)).symm
+
+/-- Every AIR that assumes on a bus comes after every AIR that may add requirements to it.
+This rules out circular reasoning: a guarantee is always backed by requirements that are proved
+first.
+
+In particular no AIR may both assume on a bus and add requirements to it. State buses, where
+an AIR pulls one state and pushes the next, are not ordered; they need the argument of
+`guarantees_of_requirements_of_requirements_of_guarantees` instead. -/
+def Ordered (fs : FormalSystem F) : Prop :=
+  ∀ i j : Fin fs.system.airs.length, ∀ bus ∈ (fs.formal i).air.assumedBuses,
+    bus ∈ (fs.formal j).requirementBuses → j < i
+
+/-- An ordered system of sound AIRs is sound. -/
+theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
+    fs.system.Soundness fs.channels fun k => (fs.formal k).Spec := by
+  intro w ⟨constraints, balanced⟩
+  -- every instance of the AIR at position `k` meets its guarantees, its requirements and its
+  -- spec; by strong induction on `k`
+  have key : ∀ n (k : Fin fs.system.airs.length), k.val = n → ∀ inst ∈ w.instances k,
+      fs.system.airs[k].Guarantees fs.channels inst ∧
+      fs.system.airs[k].Requirements fs.channels inst ∧ (fs.formal k).Spec inst := by
+    intro n
+    induction n using Nat.strong_induction_on with
+    | _ n ih =>
+    intro k hk inst h_inst
+    have guarantees : fs.system.airs[k].Guarantees fs.channels inst := by
+      intro x hx
+      by_cases h_assume : x.assumeGuarantees = true
+      swap
+      · intro h; exact absurd h h_assume
+      have h_assumed := Air.bus_mem_assumedBuses hx h_assume
+      -- every interaction on the same bus meets its requirements
+      set bus := x.bus
+      have requirements : ∀ y ∈ w.interactions.filter (·.bus = bus),
+          y.Requirements (fs.channels bus) := by
+        intro y hy
+        rw [List.mem_filter, decide_eq_true_eq] at hy
+        obtain ⟨hy, hy_bus⟩ := hy
+        obtain ⟨k', inst', h_inst', hy'⟩ := System.Witness.mem_interactions.1 hy
+        rw [← hy_bus]
+        by_cases h_req : y.bus ∈ (fs.formal k').requirementBuses
+        · -- an AIR that adds requirements to this bus comes earlier
+          have hlt := ordered k k' bus (by rwa [formal_air]) (by rwa [← hy_bus])
+          exact (ih k'.val (hk ▸ hlt) k' rfl inst' h_inst').2.1 y hy'
+        · -- any other AIR meets them by its constraints alone
+          apply (fs.formal k').requirementBuses_complete inst' (by
+            rw [formal_air]; exact constraints k' inst' h_inst') y (by rwa [formal_air]) h_req
+      -- balance turns them into the guarantees of every interaction on the bus
+      have := fs.normal bus
+      exact (RawChannel.consistent_of_normal (fs.channels bus)).consistent _ (balanced bus)
+        requirements x (List.mem_filter.2 ⟨System.Witness.mem_interactions.2 ⟨k, inst, h_inst, hx⟩,
+          decide_eq_true rfl⟩)
+    have sound := (fs.formal k).soundness
+    rw [formal_air] at sound
+    obtain ⟨requirements, spec⟩ := sound inst (constraints k inst h_inst) guarantees
+    exact ⟨guarantees, requirements, spec⟩
+  refine ⟨fun x hx => ?_, fun k inst h_inst => (key _ k rfl inst h_inst).2.2⟩
+  obtain ⟨k, inst, h_inst, hx⟩ := System.Witness.mem_interactions.1 hx
+  exact (key _ k rfl inst h_inst).1 x hx
 
 end FormalSystem
 

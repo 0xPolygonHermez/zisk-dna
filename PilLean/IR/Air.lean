@@ -67,6 +67,14 @@ def rowTerms (air : Air) : List BusTerm :=
 def instanceTerms (air : Air) : List BusTerm :=
   air.busTerms.filter (·.scope = .instance)
 
+/-- The buses of all the AIR's bus terms. -/
+def buses (air : Air) : List ℕ :=
+  air.busTerms.map (·.bus)
+
+/-- The buses the AIR has `assumes` terms on: the only buses where it relies on guarantees. -/
+def assumedBuses (air : Air) : List ℕ :=
+  (air.busTerms.filter (·.kind = .assumes)).map (·.bus)
+
 def ExprWellScoped (air : Air) (e : Expr) : Prop :=
   e.WellScoped air.witness.length air.fixed.length air.airvals.length
 
