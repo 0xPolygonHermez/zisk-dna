@@ -21,8 +21,9 @@ variable {F : Type} [CommRing F]
 /-- The prover's part of one AIR instance. Cells outside the declared columns are never read
 by a well-formed AIR. -/
 structure Instance (F : Type) where
-  /-- `witness col row` -/
+  /-- The witness values of the instance, indexed by column and row. -/
   witness : ℕ → ℕ → F
+  /-- The AIR values of the instance, indexed by their identifier. -/
   airval : ℕ → F
 
 /-- Row `i + offset`, wrapping around a trace of `N` rows. -/

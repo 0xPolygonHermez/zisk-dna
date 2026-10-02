@@ -24,12 +24,17 @@ variable {F : Type}
 
 /-- One contribution to a bus: `mult` copies of `msg`. -/
 structure Interaction (F : Type) where
+  /-- The bus this interaction is on. -/
   bus : ℕ
+  /-- The multiplicity of the interaction. -/
   mult : F
+  /-- The message carried by the interaction. -/
   msg : Array F
+  /-- Whether the interaction assumes the guarantees. -/
   assumeGuarantees : Bool
 
 structure RawChannel (F : Type) where
+  /-- The name of the channel. -/
   name : String
   /-- the number of field elements in every message on the channel -/
   arity : ℕ
@@ -50,9 +55,11 @@ def msgVector (channel : RawChannel F) (i : Interaction F) (h : i.SameSize chann
     Vector F channel.arity :=
   ⟨i.msg, h⟩
 
+/-- The guarantees of an interaction on a channel. -/
 def Guarantees (channel : RawChannel F) (i : Interaction F) : Prop :=
   i.assumeGuarantees → ∀ h : i.SameSize channel, channel.Guarantees i.mult (i.msgVector channel h)
 
+/-- The requirements of an interaction on a channel. -/
 def Requirements (channel : RawChannel F) (i : Interaction F) : Prop :=
   ∀ h : i.SameSize channel, channel.Requirements i.mult (i.msgVector channel h)
 
