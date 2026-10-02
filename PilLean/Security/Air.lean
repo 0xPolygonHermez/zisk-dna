@@ -25,21 +25,30 @@ abbrev Channels (F : Type) := ℕ → RawChannel F
 
 namespace Air
 
-/-- Every interaction of the instance may assume its channel's guarantees. -/
-def Guarantees (channels : Channels F) (air : Air) (inst : Instance F) : Prop :=
-  ∀ x ∈ air.interactions inst, x.Guarantees (channels x.bus)
+/-- The interactions of the instance on `buses` may assume their channel's guarantees. -/
+def Guarantees (channels : Channels F) (air : Air) (buses : List ℕ) (inst : Instance F) : Prop :=
+  ∀ x ∈ air.interactions inst, x.bus ∈ buses → x.Guarantees (channels x.bus)
 
 /-- Every interaction of the instance meets its channel's requirements. -/
 def Requirements (channels : Channels F) (air : Air) (inst : Instance F) : Prop :=
   ∀ x ∈ air.interactions inst, x.Requirements (channels x.bus)
 
-/-- An AIR is sound with respect to `channels` and `Spec` when every instance whose
-constraints hold, and whose guarantees hold, meets its requirements and its spec. -/
-def Soundness (channels : Channels F) (air : Air) (Spec : Instance F → Prop) : Prop :=
+/-- An AIR is sound with respect to `channels` and `Spec`, relying on the guarantees of
+`guaranteeBuses`, when every instance whose constraints hold, and whose guarantees on those
+buses hold, meets its requirements and its spec. -/
+def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
+    (Spec : Instance F → Prop) : Prop :=
   ∀ inst : Instance F,
     air.ConstraintsHold inst →
-    air.Guarantees channels inst →
+    air.Guarantees channels guaranteeBuses inst →
     air.Requirements channels inst ∧ Spec inst
+
+/-- The guarantee of a row term on row `i`, on a bus the AIR relies on. -/
+theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List ℕ}
+    {inst : Instance F} (h : air.Guarantees channels buses inst) {t : BusTerm}
+    (ht : t ∈ air.rowTerms) (hbus : t.bus ∈ buses) {i : ℕ} (hi : i < air.N) :
+    (t.eval (air.env inst) i).Guarantees (channels t.bus) :=
+  h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
 
 /-- Every interaction comes from one of the AIR's bus terms. -/
 theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : Interaction F}
@@ -63,14 +72,17 @@ theorem bus_mem_assumedBuses {air : Air} {inst : Instance F} {x : Interaction F}
 
 /-- Soundness from a proof for each row and one for the once-per-instance terms. Both may use
 the constraints and guarantees of the whole instance. -/
-theorem soundness_of_rows (channels : Channels F) (air : Air) (Spec : Instance F → Prop)
-    (rows : ∀ inst : Instance F, air.ConstraintsHold inst → air.Guarantees channels inst →
+theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
+    (Spec : Instance F → Prop)
+    (rows : ∀ inst : Instance F, air.ConstraintsHold inst →
+      air.Guarantees channels guaranteeBuses inst →
       ∀ i < air.N, ∀ x ∈ air.rowInteractions inst i, x.Requirements (channels x.bus))
-    (inst_terms : ∀ inst : Instance F, air.ConstraintsHold inst → air.Guarantees channels inst →
+    (inst_terms : ∀ inst : Instance F, air.ConstraintsHold inst →
+      air.Guarantees channels guaranteeBuses inst →
       ∀ x ∈ air.instanceInteractions inst, x.Requirements (channels x.bus))
-    (spec : ∀ inst : Instance F, air.ConstraintsHold inst → air.Guarantees channels inst →
-      Spec inst) :
-    air.Soundness channels Spec := by
+    (spec : ∀ inst : Instance F, air.ConstraintsHold inst →
+      air.Guarantees channels guaranteeBuses inst → Spec inst) :
+    air.Soundness channels guaranteeBuses Spec := by
   intro inst h_constraints h_guarantees
   refine ⟨?_, spec inst h_constraints h_guarantees⟩
   intro x hx
@@ -87,9 +99,11 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
   air : Air
   /-- What the AIR establishes about its instances beyond its bus requirements -/
   Spec : Instance F → Prop := fun _ => True
+  /-- The buses whose guarantees the soundness proof relies on. -/
+  guaranteeBuses : List ℕ := air.assumedBuses
   /-- The soundness proof of the AIR with respect to the given channels and spec. -/
-  soundness : air.Soundness channels Spec
-  /-- The buses on which the AIR may add requirements. By default, all of them. -/
+  soundness : air.Soundness channels guaranteeBuses Spec
+  /-- The buses on which the AIR may add requirements. -/
   requirementBuses : List ℕ := air.buses
   /-- On every other bus, the AIR's interactions meet their requirements by its constraints
   alone. -/

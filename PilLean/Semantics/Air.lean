@@ -30,6 +30,12 @@ structure Instance (F : Type) where
 def rowAt (N i : ℕ) (offset : ℤ) : ℕ :=
   (((i : ℤ) + offset) % (N : ℤ)).toNat
 
+/-- Offset `0` reads the current row. -/
+@[simp] theorem rowAt_zero {N i : ℕ} (h : i < N) : rowAt N i 0 = i := by
+  simp only [rowAt, add_zero]
+  rw [Int.emod_eq_of_lt (by omega) (by omega)]
+  simp
+
 /-- Everything an expression can read: the row count, the fixed columns and one instance. -/
 structure Env (F : Type) where
   N : ℕ
@@ -137,6 +143,14 @@ def instanceInteractions (air : Air) (inst : Instance F) : List (Interaction F) 
 /-- Everything one instance adds to the buses. -/
 def interactions (air : Air) (inst : Instance F) : List (Interaction F) :=
   (List.range air.N).flatMap (air.rowInteractions inst) ++ air.instanceInteractions inst
+
+theorem mem_interactions_of_row (air : Air) (inst : Instance F) {i : ℕ} (hi : i < air.N)
+    {x : Interaction F} (hx : x ∈ air.rowInteractions inst i) : x ∈ air.interactions inst :=
+  List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, hx⟩)
+
+theorem mem_interactions_of_instance (air : Air) (inst : Instance F) {x : Interaction F}
+    (hx : x ∈ air.instanceInteractions inst) : x ∈ air.interactions inst :=
+  List.mem_append_right _ hx
 
 /-- An AIR that respects the bus arities produces only messages of the right size. -/
 theorem interactions_size (air : Air) (inst : Instance F) {arity : ℕ → ℕ}
