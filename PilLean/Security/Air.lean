@@ -27,11 +27,11 @@ namespace Air
 
 /-- The interactions of the instance on `buses` may assume their channel's guarantees. -/
 def Guarantees (channels : Channels F) (air : Air) (buses : List ℕ) (inst : Instance F) : Prop :=
-  ∀ x ∈ air.interactions inst, x.bus ∈ buses → x.Guarantees (channels x.bus)
+  ∀ x ∈ air.interactions inst, x.busId ∈ buses → x.Guarantees (channels x.busId)
 
 /-- Every interaction of the instance meets its channel's requirements. -/
 def Requirements (channels : Channels F) (air : Air) (inst : Instance F) : Prop :=
-  ∀ x ∈ air.interactions inst, x.Requirements (channels x.bus)
+  ∀ x ∈ air.interactions inst, x.Requirements (channels x.busId)
 
 /-- An AIR is sound with respect to `channels` and `Spec`, relying on the guarantees of
 `guaranteeBuses`, when every instance whose constraints hold, and whose guarantees on those
@@ -46,26 +46,26 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 /-- The guarantee of a row term on row `i`, on a bus the AIR relies on. -/
 theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List ℕ}
     {inst : Instance F} (h : air.Guarantees channels buses inst) {t : BusTerm}
-    (ht : t ∈ air.rowTerms) (hbus : t.bus ∈ buses) {i : ℕ} (hi : i < air.N) :
-    (t.eval (air.env inst) i).Guarantees (channels t.bus) :=
+    (ht : t ∈ air.rowTerms) (hbus : t.busId ∈ buses) {i : ℕ} (hi : i < air.N) :
+    (t.eval (air.env inst) i).Guarantees (channels t.busId) :=
   h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
 
 /-- Every interaction comes from one of the AIR's bus terms. -/
 theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) :
-    ∃ t ∈ air.busTerms, x.bus = t.bus ∧ x.assumeGuarantees = decide (t.kind = .assumes) := by
+    ∃ t ∈ air.busTerms, x.busId = t.busId ∧ x.assumeGuarantees = decide (t.kind = .assumes) := by
   simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
     List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
   rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl, rfl⟩
 
 theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
-    (hx : x ∈ air.interactions inst) : x.bus ∈ air.buses := by
+    (hx : x ∈ air.interactions inst) : x.busId ∈ air.buses := by
   obtain ⟨t, ht, hbus, _⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
 
 /-- An interaction that assumes its guarantees is on one of the AIR's assumed buses. -/
 theorem bus_mem_assumedBuses {air : Air} {inst : Instance F} {x : Interaction F}
-    (hx : x ∈ air.interactions inst) (h : x.assumeGuarantees) : x.bus ∈ air.assumedBuses := by
+    (hx : x ∈ air.interactions inst) (h : x.assumeGuarantees) : x.busId ∈ air.assumedBuses := by
   obtain ⟨t, ht, hbus, hkind⟩ := exists_busTerm_of_mem_interactions hx
   rw [hkind, decide_eq_true_eq] at h
   exact List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, decide_eq_true h⟩, hbus.symm⟩
@@ -76,10 +76,10 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : 
     (Spec : Instance F → Prop)
     (rows : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst →
-      ∀ i < air.N, ∀ x ∈ air.rowInteractions inst i, x.Requirements (channels x.bus))
+      ∀ i < air.N, ∀ x ∈ air.rowInteractions inst i, x.Requirements (channels x.busId))
     (inst_terms : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst →
-      ∀ x ∈ air.instanceInteractions inst, x.Requirements (channels x.bus))
+      ∀ x ∈ air.instanceInteractions inst, x.Requirements (channels x.busId))
     (spec : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst → Spec inst) :
     air.Soundness channels guaranteeBuses Spec := by
@@ -108,7 +108,7 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
   /-- On every other bus, the AIR's interactions meet their requirements by its constraints
   alone. -/
   requirementBuses_complete : ∀ inst : Instance F, air.ConstraintsHold inst →
-      ∀ x ∈ air.interactions inst, x.bus ∉ requirementBuses → x.Requirements (channels x.bus) := by
+      ∀ x ∈ air.interactions inst, x.busId ∉ requirementBuses → x.Requirements (channels x.busId) := by
     intro _ _ x hx h
     exact absurd (Air.bus_mem_buses hx) h
 

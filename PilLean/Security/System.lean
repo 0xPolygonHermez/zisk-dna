@@ -50,7 +50,7 @@ def ConstraintsHold (w : sys.Witness F) : Prop :=
 /-- Every bus balances: on each opid, every message has total multiplicity zero, and there are
 fewer interactions than the characteristic. -/
 def Balanced (w : sys.Witness F) : Prop :=
-  ∀ bus : ℕ, BalancedInteractions (w.interactions.filter (·.bus = bus))
+  ∀ bus : ℕ, BalancedInteractions (w.interactions.filter (·.busId = bus))
 
 end Witness
 
@@ -63,7 +63,7 @@ accepted witness meets the guarantees of all its interactions and the spec of ev
 def Soundness (channels : Channels F) (sys : System) (Spec : Fin sys.airs.length → Instance F → Prop) :
     Prop :=
   ∀ w : sys.Witness F, sys.Accepts w →
-    (∀ x ∈ w.interactions, x.Guarantees (channels x.bus)) ∧
+    (∀ x ∈ w.interactions, x.Guarantees (channels x.busId)) ∧
     (∀ k, ∀ inst ∈ w.instances k, Spec k inst)
 
 end System
@@ -121,8 +121,8 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   intro w ⟨constraints, balanced⟩
   -- on any bus, the requirements of all interactions give the guarantees of all of them
   have guarantees_of_requirements : ∀ bus,
-      (∀ y ∈ w.interactions.filter (·.bus = bus), y.Requirements (fs.channels bus)) →
-      ∀ x ∈ w.interactions, x.bus = bus → x.Guarantees (fs.channels bus) := by
+      (∀ y ∈ w.interactions.filter (·.busId = bus), y.Requirements (fs.channels bus)) →
+      ∀ x ∈ w.interactions, x.busId = bus → x.Guarantees (fs.channels bus) := by
     intro bus requirements x hx h_bus
     have := fs.normal bus
     exact (RawChannel.consistent_of_normal (fs.channels bus)).consistent _ (balanced bus)
@@ -138,16 +138,16 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     have guarantees :
         fs.system.airs[k].Guarantees fs.channels (fs.formal k).guaranteeBuses inst := by
       intro x hx h_relied
-      apply guarantees_of_requirements x.bus _ x
+      apply guarantees_of_requirements x.busId _ x
         (System.Witness.mem_interactions.2 ⟨k, inst, h_inst, hx⟩) rfl
       intro y hy
       rw [List.mem_filter, decide_eq_true_eq] at hy
       obtain ⟨hy, hy_bus⟩ := hy
       obtain ⟨k', inst', h_inst', hy'⟩ := System.Witness.mem_interactions.1 hy
       rw [← hy_bus]
-      by_cases h_req : y.bus ∈ (fs.formal k').requirementBuses
+      by_cases h_req : y.busId ∈ (fs.formal k').requirementBuses
       · -- an AIR that adds requirements to this bus comes earlier
-        have hlt := ordered k k' x.bus h_relied (by rwa [← hy_bus])
+        have hlt := ordered k k' x.busId h_relied (by rwa [← hy_bus])
         exact (ih k'.val (hk ▸ hlt) k' rfl inst' h_inst').1 y hy'
       · -- any other AIR meets them by its constraints alone
         exact (fs.formal k').requirementBuses_complete inst' (by
@@ -157,7 +157,7 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     exact sound inst (constraints k inst h_inst) guarantees
   -- phase 2: every requirement holds, so every guarantee does
   refine ⟨fun x hx => ?_, fun k inst h_inst => (key _ k rfl inst h_inst).2⟩
-  apply guarantees_of_requirements x.bus _ x hx rfl
+  apply guarantees_of_requirements x.busId _ x hx rfl
   intro y hy
   rw [List.mem_filter, decide_eq_true_eq] at hy
   obtain ⟨k, inst, h_inst, hy'⟩ := System.Witness.mem_interactions.1 hy.1

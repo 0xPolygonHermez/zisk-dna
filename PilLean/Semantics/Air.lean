@@ -101,13 +101,13 @@ end BusKind
 
 /-- The interaction a bus term contributes on row `i`. -/
 def BusTerm.eval (t : BusTerm) (env : Env F) (i : ℕ) : Interaction F where
-  bus := t.bus
+  busId := t.busId
   mult := (t.kind.sign : F) * t.sel.eval env i
   msg := (t.msg.map (·.eval env i)).toArray
   assumeGuarantees := t.kind = .assumes
 
-@[simp] lemma BusTerm.eval_bus (t : BusTerm) (env : Env F) (i : ℕ) :
-    (t.eval env i).bus = t.bus := rfl
+@[simp] lemma BusTerm.eval_busId (t : BusTerm) (env : Env F) (i : ℕ) :
+    (t.eval env i).busId = t.busId := rfl
 
 @[simp] lemma BusTerm.eval_msg_size (t : BusTerm) (env : Env F) (i : ℕ) :
     (t.eval env i).msg.size = t.msg.length := by
@@ -154,7 +154,7 @@ theorem mem_interactions_of_instance (air : Air) (inst : Instance F) {x : Intera
 
 /-- An AIR that respects the bus arities produces only messages of the right size. -/
 theorem interactions_size (air : Air) (inst : Instance F) {arity : ℕ → ℕ}
-    (h : air.RespectsArity arity) : ∀ x ∈ air.interactions inst, x.msg.size = arity x.bus := by
+    (h : air.RespectsArity arity) : ∀ x ∈ air.interactions inst, x.msg.size = arity x.busId := by
   intro x hx
   simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
     List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
@@ -164,7 +164,7 @@ theorem interactions_size (air : Air) (inst : Instance F) {arity : ℕ → ℕ}
 arity. -/
 theorem interactions_sameSize (air : Air) (inst : Instance F) (channel : ℕ → RawChannel F)
     (h : air.RespectsArity (fun b => (channel b).arity)) :
-    ∀ x ∈ air.interactions inst, x.SameSize (channel x.bus) :=
+    ∀ x ∈ air.interactions inst, x.SameSize (channel x.busId) :=
   air.interactions_size inst h
 
 end Air

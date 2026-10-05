@@ -25,7 +25,7 @@ variable {F : Type}
 /-- One contribution to a bus: `mult` copies of `msg`. -/
 structure Interaction (F : Type) where
   /-- The bus this interaction is on. -/
-  bus : ℕ
+  busId : ℕ
   /-- The multiplicity of the interaction. -/
   mult : F
   /-- The message carried by the interaction. -/
