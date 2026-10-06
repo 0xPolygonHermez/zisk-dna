@@ -119,45 +119,59 @@ theorem ziskSystem_sound (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (
     ∀ inst ∈ w.instances (mainIndex N), mainSpec N inst :=
   ((ziskSystem (p := p) N).soundness (ziskSystem_ordered N) w accepts).2 (mainIndex N)
 
+open Main in
 /-- A Main row that asks for an addition gets the sum of its operands modulo 2⁶⁴. -/
 theorem ziskSystem_add (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N).system.Accepts w)
     {inst : Instance (ZMod p)} (h_inst : inst ∈ w.instances (mainIndex N)) {i : ℕ} (hi : i < N)
-    (h_op : inst.witness 0 i = (OP_ADD : ZMod p)) :
-    limbs (inst.witness 9 i) (inst.witness 10 i) =
-      (limbs (inst.witness 2 i * 2 ^ 16 + inst.witness 1 i)
-          (inst.witness 4 i * 2 ^ 16 + inst.witness 3 i) +
-        limbs (inst.witness 6 i * 2 ^ 16 + inst.witness 5 i)
-          (inst.witness 8 i * 2 ^ 16 + inst.witness 7 i)) % 2 ^ 64 := by
-  have h := (ziskSystem_sound N w accepts inst h_inst i hi).2.2
+    (h_op : opVal inst i = (OP_ADD : ZMod p)) :
+    limbs (cVal inst i 0) (cVal inst i 1) =
+      (limbs (aVal inst i 0) (aVal inst i 1) + limbs (bVal inst i 0) (bVal inst i 1)) % 2 ^ 64 := by
+  have h := ((ziskSystem_sound N w accepts inst h_inst).1 i hi).2.2
   rwa [h_op, opSpec_add] at h
 
+open Main in
 /-- A Main row that asks for a xor gets the bitwise xor of its operands. -/
 theorem ziskSystem_xor (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N).system.Accepts w)
     {inst : Instance (ZMod p)} (h_inst : inst ∈ w.instances (mainIndex N)) {i : ℕ} (hi : i < N)
-    (h_op : inst.witness 0 i = (OP_XOR : ZMod p)) :
-    limbs (inst.witness 9 i) (inst.witness 10 i) =
-      limbs (inst.witness 2 i * 2 ^ 16 + inst.witness 1 i)
-          (inst.witness 4 i * 2 ^ 16 + inst.witness 3 i) ^^^
-        limbs (inst.witness 6 i * 2 ^ 16 + inst.witness 5 i)
-          (inst.witness 8 i * 2 ^ 16 + inst.witness 7 i) := by
-  have h := (ziskSystem_sound N w accepts inst h_inst i hi).2.2
+    (h_op : opVal inst i = (OP_XOR : ZMod p)) :
+    limbs (cVal inst i 0) (cVal inst i 1) =
+      limbs (aVal inst i 0) (aVal inst i 1) ^^^ limbs (bVal inst i 0) (bVal inst i 1) := by
+  have h := ((ziskSystem_sound N w accepts inst h_inst).1 i hi).2.2
   have hp := (Fact.out : 2 ^ 36 < p)
   rwa [h_op, opSpec_xor (by simp [OP_XOR]; omega)] at h
 
+open Main in
 /-- A Main row that asks for an and gets the bitwise and of its operands. -/
 theorem ziskSystem_and (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N).system.Accepts w)
     {inst : Instance (ZMod p)} (h_inst : inst ∈ w.instances (mainIndex N)) {i : ℕ} (hi : i < N)
-    (h_op : inst.witness 0 i = (OP_AND : ZMod p)) :
-    limbs (inst.witness 9 i) (inst.witness 10 i) =
-      limbs (inst.witness 2 i * 2 ^ 16 + inst.witness 1 i)
-          (inst.witness 4 i * 2 ^ 16 + inst.witness 3 i) &&&
-        limbs (inst.witness 6 i * 2 ^ 16 + inst.witness 5 i)
-          (inst.witness 8 i * 2 ^ 16 + inst.witness 7 i) := by
-  have h := (ziskSystem_sound N w accepts inst h_inst i hi).2.2
+    (h_op : opVal inst i = (OP_AND : ZMod p)) :
+    limbs (cVal inst i 0) (cVal inst i 1) =
+      limbs (aVal inst i 0) (aVal inst i 1) &&& limbs (bVal inst i 0) (bVal inst i 1) := by
+  have h := ((ziskSystem_sound N w accepts inst h_inst).1 i hi).2.2
   have hp := (Fact.out : 2 ^ 36 < p)
   rwa [h_op, opSpec_and (by simp [OP_XOR]; omega)] at h
+
+open Main in
+/-- The chain at work: a Main row that asks for an addition gets the sum of the results of the
+two rows before it. With additions on every row, the results form a Fibonacci sequence modulo
+2⁶⁴. -/
+theorem ziskSystem_fib (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N).system.Accepts w)
+    {inst : Instance (ZMod p)} (h_inst : inst ∈ w.instances (mainIndex N)) {i : ℕ}
+    (hi : i + 2 < N) (h_op : opVal inst (i + 2) = (OP_ADD : ZMod p)) :
+    limbs (cVal inst (i + 2) 0) (cVal inst (i + 2) 1) =
+      (limbs (cVal inst i 0) (cVal inst i 1) +
+        limbs (cVal inst (i + 1) 0) (cVal inst (i + 1) 1)) % 2 ^ 64 := by
+  have spec := ziskSystem_sound N w accepts inst h_inst
+  have h := ziskSystem_add N w accepts h_inst hi h_op
+  -- row i + 2 takes its operands from row i + 1, which took its `b` from row i
+  obtain ⟨ha0, hb0⟩ := spec.2 (i + 1) hi 0 (by omega)
+  obtain ⟨ha1, hb1⟩ := spec.2 (i + 1) hi 1 (by omega)
+  obtain ⟨-, hb0'⟩ := spec.2 i (by omega) 0 (by omega)
+  obtain ⟨-, hb1'⟩ := spec.2 i (by omega) 1 (by omega)
+  rw [h, ha0, ha1, hb0, hb1, hb0', hb1']
 
 end PilLean.Examples.Zisk

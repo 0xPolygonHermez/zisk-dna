@@ -36,6 +36,12 @@ def rowAt (N i : ℕ) (offset : ℤ) : ℕ :=
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   simp
 
+/-- A non-negative offset `k` reads row `i + k` while it stays inside the trace. -/
+theorem rowAt_of_lt {N i k : ℕ} (h : i + k < N) : rowAt N i k = i + k := by
+  simp only [rowAt]
+  rw [Int.emod_eq_of_lt (by omega) (by omega)]
+  omega
+
 /-- Everything an expression can read: the row count, the fixed columns and one instance. -/
 structure Env (F : Type) where
   N : ℕ
