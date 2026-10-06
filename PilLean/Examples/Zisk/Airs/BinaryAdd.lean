@@ -1,6 +1,10 @@
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
-import PilLean.Examples.Add64.Channels
+import Mathlib.Tactic.Ring
+import PilLean.Security.Air
+import PilLean.Examples.Std.RangeTable
+import PilLean.Examples.Zisk.OperationChannel
+import PilLean.Examples.Utils.ZMod
 
 /-!
 # BinaryAdd
@@ -39,7 +43,9 @@ Every row proves one addition. The AIR does not range-check `a` and `b`, so what
 conditional: if the operand limbs are below 2³², the result limbs encode the sum modulo 2⁶⁴.
 -/
 
-namespace PilLean.Examples.Add64
+namespace PilLean.Examples.Zisk
+
+open PilLean.Examples.Utils
 
 open PilLean.Examples.Std
 
@@ -135,9 +141,13 @@ theorem add64 {a0 a1 b0 b1 l0 h0 l1 h1 k0 k1 : ZMod p}
   simp only [limbs, v0, v1]
   omega
 
-open BinaryAdd in
-theorem binaryAddAir_soundness :
-    binaryAddAir.Soundness (channels (p := p)) [rangeBusId 0 (2 ^ 16 - 1)] fun _ => True := by
+/-- BinaryAdd is sound in every system that gives the operation bus and the 16-bit range bus
+their meanings. -/
+theorem binaryAddAir_soundness (channels : Channels (ZMod p))
+    (h_op : channels OPERATION_BUS_ID = operation.toRaw)
+    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) :
+    binaryAddAir.Soundness channels [rangeBusId 0 (2 ^ 16 - 1)] fun _ => True := by
+  open BinaryAdd in
   apply Air.soundness_of_rows
   · intro inst hc hg i hi x hx
     have r : rowAt (2 ^ 21) i 0 = i := rowAt_zero hi
@@ -152,7 +162,7 @@ theorem binaryAddAir_soundness :
       Int.cast_ofNat, Int.cast_one, Int.cast_zero, sub_zero, sub_eq_zero] at k0b e0 k1b e1
     -- the range guarantees of the four chunks
     have range (j : ℕ) (hj : j < 4) : (inst.witness (4 + j) i).val < 2 ^ 16 := by
-      have g := rangeCheck_guarantees (channels_range _ _) (Air.guarantees_of_rowTerm hg
+      have g := rangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
         (t := rangeCheck (cChunks j) 0 (2 ^ 16 - 1))
         (by interval_cases j <;> simp [Air.rowTerms, binaryAddAir]) (by simp) hi)
       simp [Air.env, cChunks, rowAt_zero hi] at g
@@ -160,13 +170,13 @@ theorem binaryAddAir_soundness :
     simp [Air.rowInteractions, Air.rowTerms, binaryAddAir, padding, proveAdd] at hx
     rcases hx with rfl | rfl | rfl | rfl | rfl
     -- the range checks are pulls, with no requirement
-    any_goals (intro _ hne; simp [BusTerm.eval, BusKind.sign] at hne; done)
+    any_goals (exact rangeCheck_requirements h_range _ _ _)
     -- the addition: its requirement is the arithmetic of `add64`
     show Interaction.Requirements (channels OPERATION_BUS_ID) _
-    rw [channels_operation]
+    rw [h_op]
     intro _ _ _
-    simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval, Air.env,
-      a, b, c, cChunks, r']
+    simp [BusTerm.eval, Channel.toRaw, operation, OpSpec, Interaction.msgVector, Expr.eval,
+      Air.env, a, b, c, cChunks, r']
     intro ha0 ha1 hb0 hb1
     have := add64 k0b k1b e0 e1 (range 0 (by omega)) (range 1 (by omega)) (range 2 (by omega))
       (range 3 (by omega)) ha0 ha1 hb0 hb1
@@ -176,18 +186,21 @@ theorem binaryAddAir_soundness :
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
     show Interaction.Requirements (channels OPERATION_BUS_ID) _
-    rw [channels_operation]
+    rw [h_op]
     intro _ _ _
-    simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
+    simp [BusTerm.eval, Channel.toRaw, operation, OpSpec, Interaction.msgVector, limbs]
   · intros
     trivial
 
 /-- BinaryAdd relies on the range bus only: it does not use the guarantee of its padding term.
 It adds requirements to the operation bus only: its range checks are pulls. -/
-def binaryAddFormal : FormalAir (ZMod p) channels where
+def binaryAddFormal (channels : Channels (ZMod p))
+    (h_op : channels OPERATION_BUS_ID = operation.toRaw)
+    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) :
+    FormalAir (ZMod p) channels where
   air := binaryAddAir
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1)]
-  soundness := binaryAddAir_soundness
+  soundness := binaryAddAir_soundness channels h_op h_range
   requirementBuses := [OPERATION_BUS_ID]
   requirementBuses_complete := by
     intro inst _ x hx hbus
@@ -195,11 +208,11 @@ def binaryAddFormal : FormalAir (ZMod p) channels where
     rcases hx with ⟨i, _, hx⟩ | hx
     · simp [Air.rowInteractions, Air.rowTerms, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd] at hx
       rcases hx with rfl | rfl | rfl | rfl | rfl
-      any_goals (intro _ hne; simp [BusTerm.eval, BusKind.sign] at hne; done)
+      any_goals (exact rangeCheck_requirements h_range _ _ _)
       simp [BusTerm.eval] at hbus
     · simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, BinaryAdd.padding,
         BinaryAdd.proveAdd] at hx
       subst hx
       simp [BusTerm.eval] at hbus
 
-end PilLean.Examples.Add64
+end PilLean.Examples.Zisk

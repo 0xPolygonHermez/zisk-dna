@@ -4,20 +4,24 @@ import PilLean.Examples.Std.Direct
 /-!
 # The operation bus
 
-ZisK's `pil/opids.pil` and the operation-bus helpers of `pil/operations.pil`. Each helper is a
-std lookup or direct update on `OPERATION_BUS_ID`, with the operation laid out as an 11-field
-message.
+ZisK's `pil/opids.pil` and the operation-bus helpers of `pil/operations.pil`.
 -/
 
-namespace PilLean.Examples.Add64
+namespace PilLean.Examples.Zisk
 
 open PilLean.Examples.Std
 
 /-- The bus ID for operation messages. -/
 def OPERATION_BUS_ID : ℕ := 5000
 
+/-- The bus ID of the binary table. -/
+def BINARY_TABLE_BUS_ID : ℕ := 125
+
 /-- The operation ID for addition. -/
-def OP_ADD : ℕ := 10
+def OP_ADD : ℕ := 0x0a
+
+/-- The operation ID for bitwise xor. -/
+def OP_XOR : ℕ := 0x10
 
 /-- `[op, ...a, ...b, ...c, flag, main_step, extended_arg, ...extra_args]`: with two-limb
 operands and one extra argument, 11 fields. -/
@@ -45,4 +49,4 @@ padding_size)`: `padding_size` copies of one operation, once per instance. -/
   directUpdateAssumes OPERATION_BUS_ID
     (operationMsg op a b c flag mainStep extendedArg extraArgs) paddingSize
 
-end PilLean.Examples.Add64
+end PilLean.Examples.Zisk

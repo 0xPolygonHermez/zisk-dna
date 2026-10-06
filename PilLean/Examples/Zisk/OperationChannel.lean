@@ -1,0 +1,61 @@
+import Mathlib.Algebra.Field.ZMod
+import PilLean.Bus.Channel
+import PilLean.Examples.Zisk.Operations
+import PilLean.Examples.Utils.ZMod
+
+/-!
+# The meaning of the operation bus
+
+What a message on `OPERATION_BUS_ID` means. Every ZisK AIR that proves or assumes operations
+(Main, Binary, BinaryAdd, Arith, …) is checked against this one channel.
+
+The meaning is split in two:
+
+* the bus's conventions, common to every operation: operands and result are 64-bit values in
+  two 32-bit limbs, and if the operand limbs are 32-bit so are the result limbs;
+* `OpSpec`, what each operation computes. Adding an operation means adding a clause to it.
+-/
+
+namespace PilLean.Examples.Zisk
+
+open PilLean.Examples.Utils
+
+variable {p : ℕ}
+
+/-- The number a pair of 32-bit limbs stands for. -/
+def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
+
+/-- What operation `op` computes, for 64-bit operands `a`, `b`, result `c` and `flag`.
+
+Operations not modelled yet carry no meaning (`True`): an AIR that assumes one learns nothing
+from it. -/
+def OpSpec (op : ZMod p) (a b c : ℕ) (_flag : ZMod p) : Prop :=
+  if op = (OP_ADD : ZMod p) then c = (a + b) % 2 ^ 64
+  else if op = (OP_XOR : ZMod p) then c = a ^^^ b
+  else True
+
+theorem opSpec_add {a b c : ℕ} {flag : ZMod p} :
+    OpSpec (OP_ADD : ZMod p) a b c flag ↔ c = (a + b) % 2 ^ 64 := by
+  simp [OpSpec]
+
+/-- Reading `OpSpec` for xor needs the op codes to be different field elements. -/
+theorem opSpec_xor (hp : OP_XOR < p) {a b c : ℕ} {flag : ZMod p} :
+    OpSpec (OP_XOR : ZMod p) a b c flag ↔ c = a ^^^ b := by
+  have hne : (OP_XOR : ZMod p) ≠ OP_ADD := by
+    intro h
+    have := natCast_inj hp (by simp [OP_ADD, OP_XOR] at hp ⊢; omega) h
+    simp [OP_ADD, OP_XOR] at this
+  simp [OpSpec, hne]
+
+/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag, main_step, extended_arg, extra]`:
+if the operand limbs are 32-bit, the result limbs are 32-bit and the operation's `OpSpec`
+holds. -/
+def operation : Channel (ZMod p) where
+  name := "operation"
+  arity := 11
+  Guarantees v :=
+    v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
+    v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
+      OpSpec v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) v[7]
+
+end PilLean.Examples.Zisk
