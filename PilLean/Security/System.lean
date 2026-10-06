@@ -22,7 +22,10 @@ variable {F : Type} [Field F] [DecidableEq F]
 
 /-- The AIRs of a build. -/
 structure System where
+  /-- The AIRs of the system. -/
   airs : List Air
+  /-- The AIRs every proof must instantiate at least once, by position in `airs`. -/
+  required : List ℕ := []
 
 namespace System
 
@@ -54,15 +57,17 @@ def Balanced (w : sys.Witness F) : Prop :=
 
 end Witness
 
-/-- What the verifier checks. -/
-def Accepts (w : sys.Witness F) : Prop :=
-  w.ConstraintsHold ∧ w.Balanced
+/-- What the verifier checks: every instance satisfies its AIR's constraints and sees
+these public inputs, every bus balances, and every required AIR has an instance. -/
+def Accepts (publics : ℕ → F) (w : sys.Witness F) : Prop :=
+  w.ConstraintsHold ∧ w.Balanced ∧ (∀ k, ∀ inst ∈ w.instances k, inst.publics = publics) ∧
+    ∀ k : Fin sys.airs.length, k.val ∈ sys.required → w.instances k ≠ []
 
 /-- A system is sound with respect to `channels` and a spec for each of its AIRs when every
 accepted witness meets the guarantees of all its interactions and the spec of every instance. -/
 def Soundness (channels : Channels F) (sys : System) (Spec : Fin sys.airs.length → Instance F → Prop) :
     Prop :=
-  ∀ w : sys.Witness F, sys.Accepts w →
+  ∀ (publics : ℕ → F) (w : sys.Witness F), sys.Accepts publics w →
     (∀ x ∈ w.interactions, x.Guarantees (channels x.busId)) ∧
     (∀ k, ∀ inst ∈ w.instances k, Spec k inst)
 
@@ -84,11 +89,14 @@ structure FormalSystem (F : Type) [Field F] [DecidableEq F] where
   arity : ∀ a ∈ airs, a.air.RespectsArity fun bus => (channels bus).arity
   /-- Every channel is normal: a push's requirements imply the matching pull's guarantees. -/
   normal : ∀ bus, (channels bus).Normal
+  /-- The AIRs every proof must instantiate, by position in `airs`. -/
+  required : List ℕ := []
 
 namespace FormalSystem
 
 def system (fs : FormalSystem F) : System where
   airs := fs.airs.map (·.air)
+  required := fs.required
 
 /-- The formal AIR at position `k`. -/
 def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F fs.channels :=
@@ -118,7 +126,7 @@ constraints alone. Then every requirement holds, so by balance every guarantee h
 on the buses no AIR relied on. -/
 theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     fs.system.Soundness fs.channels fun k => (fs.formal k).Spec := by
-  intro w ⟨constraints, balanced⟩
+  intro _ w ⟨constraints, balanced, _, _⟩
   -- on any bus, the requirements of all interactions give the guarantees of all of them
   have guarantees_of_requirements : ∀ bus,
       (∀ y ∈ w.interactions.filter (·.busId = bus), y.Requirements (fs.channels bus)) →

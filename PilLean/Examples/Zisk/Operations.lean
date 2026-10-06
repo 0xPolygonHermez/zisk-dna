@@ -14,6 +14,9 @@ open PilLean.Examples.Std
 /-- The bus ID for operation messages. -/
 def OPERATION_BUS_ID : ℕ := 5000
 
+/-- The bus ID of the ROM. -/
+def ROM_BUS_ID : ℕ := 7890
+
 /-- The bus ID of the binary table. -/
 def BINARY_TABLE_BUS_ID : ℕ := 125
 
@@ -26,30 +29,23 @@ def OP_AND : ℕ := 0x0e
 /-- The operation ID for bitwise xor. -/
 def OP_XOR : ℕ := 0x10
 
-/-- `[op, ...a, ...b, ...c, flag, main_step, extended_arg, ...extra_args]`: with two-limb
-operands and one extra argument, 11 fields. -/
-@[simp] def operationMsg (op : Expr) (a b c : List Expr) (flag mainStep extendedArg : Expr)
-    (extraArgs : List Expr) : List Expr :=
-  [op] ++ a ++ b ++ c ++ [flag, mainStep, extendedArg] ++ extraArgs
+/-- `[op, ...a, ...b, ...c]`: with two-limb operands, 7 fields. ZisK's message also carries
+`flag`, `main_step`, `extended_arg` and `extra_args`, which nothing here uses. -/
+@[simp] def operationMsg (op : Expr) (a b c : List Expr) : List Expr :=
+  [op] ++ a ++ b ++ c
 
-/-- `proves_operation(op, a, b, c, flag, main_step, extended_arg, mul, extra_args)` -/
-@[simp] def provesOperation (op : Expr) (a b c : List Expr := [.const 0, .const 0])
-    (flag mainStep extendedArg : Expr := .const 0) (mul : Expr := 1)
-    (extraArgs : List Expr := [.const 0]) : BusTerm :=
-  lookupProves OPERATION_BUS_ID (operationMsg op a b c flag mainStep extendedArg extraArgs) mul
+/-- `proves_operation(op, a, b, c)` -/
+@[simp] def provesOperation (op : Expr) (a b c : List Expr) : BusTerm :=
+  lookupProves OPERATION_BUS_ID (operationMsg op a b c)
 
-/-- `assumes_operation(op, a, b, c, flag, main_step, extended_arg, sel, extra_args)` -/
-@[simp] def assumesOperation (op : Expr) (a b c : List Expr := [.const 0, .const 0])
-    (flag mainStep extendedArg : Expr := .const 0) (sel : Expr := 1)
-    (extraArgs : List Expr := [.const 0]) : BusTerm :=
-  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag mainStep extendedArg extraArgs) sel
+/-- `assumes_operation(op, a, b, c)` -/
+@[simp] def assumesOperation (op : Expr) (a b c : List Expr) : BusTerm :=
+  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c)
 
-/-- `assumes_padding_operation(op, a, b, c, flag, main_step, extended_arg, extra_args,
-padding_size)`: `padding_size` copies of one operation, once per instance. -/
-@[simp] def assumesPaddingOperation (op : Expr) (a b c : List Expr := [.const 0, .const 0])
-    (flag mainStep extendedArg : Expr := .const 0) (extraArgs : List Expr := [.const 0])
-    (paddingSize : Expr := 1) : BusTerm :=
+/-- `assumes_padding_operation(op, padding_size)`: `padding_size` copies of `op(0, 0) = 0`, once
+per instance. -/
+@[simp] def assumesPaddingOperation (op : Expr) (paddingSize : Expr) : BusTerm :=
   directUpdateAssumes OPERATION_BUS_ID
-    (operationMsg op a b c flag mainStep extendedArg extraArgs) paddingSize
+    (operationMsg op [.const 0, .const 0] [.const 0, .const 0] [.const 0, .const 0]) paddingSize
 
 end PilLean.Examples.Zisk

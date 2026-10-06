@@ -18,9 +18,10 @@ namespace PilLean
 
 variable {F : Type} [CommRing F]
 
-/-- The prover's part of one AIR instance. Cells outside the declared columns are never read
-by a well-formed AIR. -/
+/-- The prover's part of one AIR instance. -/
 structure Instance (F : Type) where
+  /-- The public inputs, as this instance sees them. -/
+  publics : ℕ → F
   /-- The witness values of the instance, indexed by column and row. -/
   witness : ℕ → ℕ → F
   /-- The AIR values of the instance, indexed by their identifier. -/
@@ -42,24 +43,33 @@ theorem rowAt_of_lt {N i k : ℕ} (h : i + k < N) : rowAt N i k = i + k := by
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   omega
 
+/-- Offset `1` on the last row wraps around to row `0`. -/
+theorem rowAt_last_one {N : ℕ} (h : 0 < N) : rowAt N (N - 1) 1 = 0 := by
+  simp only [rowAt]
+  rw [show ((N - 1 : ℕ) : ℤ) + 1 = N by omega, Int.emod_self]
+  rfl
+
 /-- Everything an expression can read: the row count, the fixed columns and one instance. -/
 structure Env (F : Type) where
   N : ℕ
   fixed : ℕ → ℕ → F
   witness : ℕ → ℕ → F
   airval : ℕ → F
+  publics : ℕ → F
 
 def Air.env (air : Air) (inst : Instance F) : Env F where
   N := air.N
   fixed c i := ((air.fixed[c]?.map (·.value i)).getD 0 : ℤ)
   witness := inst.witness
   airval := inst.airval
+  publics := inst.publics
 
 namespace Expr
 
 /-- The value of an expression on row `i`. -/
 def eval (env : Env F) (i : ℕ) : Expr → F
   | const c => c
+  | pub k => env.publics k
   | witness c off => env.witness c (rowAt env.N i off)
   | fixed c off => env.fixed c (rowAt env.N i off)
   | airval a => env.airval a
@@ -74,6 +84,7 @@ def eval (env : Env F) (i : ℕ) : Expr → F
 @[simp] lemma eval_fixed (env : Env F) (i c : ℕ) (off : ℤ) :
     (fixed c off).eval env i = env.fixed c (rowAt env.N i off) := rfl
 @[simp] lemma eval_airval (env : Env F) (i a : ℕ) : (airval a).eval env i = env.airval a := rfl
+@[simp] lemma eval_pub (env : Env F) (i k : ℕ) : (pub k).eval env i = env.publics k := rfl
 @[simp] lemma eval_add (env : Env F) (i : ℕ) (a b : Expr) :
     (a + b).eval env i = a.eval env i + b.eval env i := rfl
 @[simp] lemma eval_sub (env : Env F) (i : ℕ) (a b : Expr) :
