@@ -16,9 +16,10 @@ checks it.
 Over `ZMod p` for a prime `p > 2³⁶`, the system is
 
 * the std range table for `[0, 2¹⁶ - 1]`, on its range bus;
-* the binary table (xor only), on the binary table bus;
+* the binary table (xor and and), on the binary table bus;
 * `BinaryAdd`, which proves `OP_ADD` operations on the operation bus;
-* `Binary` (xor only), which proves `OP_XOR` operations, checking bytes against the binary table;
+* `Binary` (xor and and), which proves `OP_XOR` and `OP_AND` operations, checking bytes
+  against the binary table;
 * `Main` (simplified), with `N` rows, which assumes operations.
 -/
 
@@ -92,7 +93,7 @@ def ziskSystem (N : ℕ) : FormalSystem (ZMod p) where
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, binaryTableFormal, binaryTableAir,
       binaryAddFormal, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd, binaryFormal,
-      binaryAir, Binary.lookup, Binary.proveXor, Binary.padding, mainFormal, mainAir, Main.assumeOp,
+      binaryAir, Binary.lookup, Binary.proveOp, Binary.padding, mainFormal, mainAir, Main.assumeOp,
       Main.a, Main.b, Channel.toRaw, rangeChannel, operation, binaryTable]
   normal _ := inferInstanceAs (Channel.toRaw _).Normal
 
@@ -144,5 +145,19 @@ theorem ziskSystem_xor (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (ZM
   have h := (ziskSystem_sound N w accepts inst h_inst i hi).2.2
   have hp := (Fact.out : 2 ^ 36 < p)
   rwa [h_op, opSpec_xor (by simp [OP_XOR]; omega)] at h
+
+/-- A Main row that asks for an and gets the bitwise and of its operands. -/
+theorem ziskSystem_and (N : ℕ) (w : (ziskSystem (p := p) N).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N).system.Accepts w)
+    {inst : Instance (ZMod p)} (h_inst : inst ∈ w.instances (mainIndex N)) {i : ℕ} (hi : i < N)
+    (h_op : inst.witness 0 i = (OP_AND : ZMod p)) :
+    limbs (inst.witness 9 i) (inst.witness 10 i) =
+      limbs (inst.witness 2 i * 2 ^ 16 + inst.witness 1 i)
+          (inst.witness 4 i * 2 ^ 16 + inst.witness 3 i) &&&
+        limbs (inst.witness 6 i * 2 ^ 16 + inst.witness 5 i)
+          (inst.witness 8 i * 2 ^ 16 + inst.witness 7 i) := by
+  have h := (ziskSystem_sound N w accepts inst h_inst i hi).2.2
+  have hp := (Fact.out : 2 ^ 36 < p)
+  rwa [h_op, opSpec_and (by simp [OP_XOR]; omega)] at h
 
 end PilLean.Examples.Zisk

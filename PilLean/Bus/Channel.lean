@@ -65,8 +65,7 @@ def Requirements (channel : RawChannel F) (i : Interaction F) : Prop :=
 
 end Interaction
 
-/-- A channel given by one predicate on messages: a pull may assume it, and any
-other non-zero multiplicity must establish it. -/
+/-- A channel given by one predicate on messages. -/
 structure Channel (F : Type) where
   name : String
   arity : ℕ

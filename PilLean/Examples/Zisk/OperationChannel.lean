@@ -32,6 +32,7 @@ from it. -/
 def OpSpec (op : ZMod p) (a b c : ℕ) (_flag : ZMod p) : Prop :=
   if op = (OP_ADD : ZMod p) then c = (a + b) % 2 ^ 64
   else if op = (OP_XOR : ZMod p) then c = a ^^^ b
+  else if op = (OP_AND : ZMod p) then c = a &&& b
   else True
 
 theorem opSpec_add {a b c : ℕ} {flag : ZMod p} :
@@ -46,6 +47,27 @@ theorem opSpec_xor (hp : OP_XOR < p) {a b c : ℕ} {flag : ZMod p} :
     have := natCast_inj hp (by simp [OP_ADD, OP_XOR] at hp ⊢; omega) h
     simp [OP_ADD, OP_XOR] at this
   simp [OpSpec, hne]
+
+/-- The and and xor op codes are different field elements. -/
+theorem opAnd_ne_opXor (hp : OP_XOR < p) : (OP_AND : ZMod p) ≠ OP_XOR := by
+  intro h
+  have := natCast_inj (by simp [OP_AND, OP_XOR] at hp ⊢; omega) hp h
+  simp [OP_AND, OP_XOR] at this
+
+/-- Reading `OpSpec` for and needs its op code to differ, as a field element, from the ones
+checked before it. -/
+theorem opSpec_and (hp : OP_XOR < p) {a b c : ℕ} {flag : ZMod p} :
+    OpSpec (OP_AND : ZMod p) a b c flag ↔ c = a &&& b := by
+  have hadd : (OP_AND : ZMod p) ≠ OP_ADD := by
+    intro h
+    have := natCast_inj (by simp [OP_AND, OP_XOR] at hp ⊢; omega)
+      (by simp [OP_ADD, OP_XOR] at hp ⊢; omega) h
+    simp [OP_ADD, OP_AND] at this
+  have hxor : (OP_AND : ZMod p) ≠ OP_XOR := by
+    intro h
+    have := natCast_inj (by simp [OP_AND, OP_XOR] at hp ⊢; omega) hp h
+    simp [OP_AND, OP_XOR] at this
+  simp [OpSpec, hadd, hxor]
 
 /-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag, main_step, extended_arg, extra]`:
 if the operand limbs are 32-bit, the result limbs are 32-bit and the operation's `OpSpec`

@@ -20,6 +20,9 @@ def BINARY_TABLE_BUS_ID : ℕ := 125
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
 
+/-- The operation ID for bitwise and. -/
+def OP_AND : ℕ := 0x0e
+
 /-- The operation ID for bitwise xor. -/
 def OP_XOR : ℕ := 0x10
 
