@@ -27,11 +27,11 @@ namespace Air
 
 /-- The interactions of the instance on `buses` may assume their channel's guarantees. -/
 def Guarantees (channels : Channels F) (air : Air) (buses : List ℕ) (inst : Instance F) : Prop :=
-  ∀ x ∈ air.interactions inst, x.bus ∈ buses → x.Guarantees (channels x.bus)
+  ∀ x ∈ air.interactions inst, x.busId ∈ buses → x.Guarantees (channels x.busId) inst.publics
 
 /-- Every interaction of the instance meets its channel's requirements. -/
 def Requirements (channels : Channels F) (air : Air) (inst : Instance F) : Prop :=
-  ∀ x ∈ air.interactions inst, x.Requirements (channels x.bus)
+  ∀ x ∈ air.interactions inst, x.Requirements (channels x.busId) inst.publics
 
 /-- An AIR is sound with respect to `channels` and `Spec`, relying on the guarantees of
 `guaranteeBuses`, when every instance whose constraints hold, and whose guarantees on those
@@ -43,32 +43,31 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
     air.Guarantees channels guaranteeBuses inst →
     air.Requirements channels inst ∧ Spec inst
 
+/-- Relying on fewer buses. -/
+theorem Guarantees.mono {channels : Channels F} {air : Air} {buses buses' : List ℕ}
+    {inst : Instance F} (h : air.Guarantees channels buses inst) (h_sub : ∀ b ∈ buses', b ∈ buses) :
+    air.Guarantees channels buses' inst :=
+  fun x hx hbus => h x hx (h_sub _ hbus)
+
 /-- The guarantee of a row term on row `i`, on a bus the AIR relies on. -/
 theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List ℕ}
     {inst : Instance F} (h : air.Guarantees channels buses inst) {t : BusTerm}
-    (ht : t ∈ air.rowTerms) (hbus : t.bus ∈ buses) {i : ℕ} (hi : i < air.N) :
-    (t.eval (air.env inst) i).Guarantees (channels t.bus) :=
+    (ht : t ∈ air.rowTerms) (hbus : t.busId ∈ buses) {i : ℕ} (hi : i < air.N) :
+    (t.eval (air.env inst) i).Guarantees (channels t.busId) inst.publics :=
   h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
 
 /-- Every interaction comes from one of the AIR's bus terms. -/
 theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) :
-    ∃ t ∈ air.busTerms, x.bus = t.bus ∧ x.assumeGuarantees = decide (t.kind = .assumes) := by
+    ∃ t ∈ air.busTerms, x.busId = t.busId := by
   simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
     List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
-  rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl, rfl⟩
+  rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl⟩
 
 theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
-    (hx : x ∈ air.interactions inst) : x.bus ∈ air.buses := by
-  obtain ⟨t, ht, hbus, _⟩ := exists_busTerm_of_mem_interactions hx
+    (hx : x ∈ air.interactions inst) : x.busId ∈ air.buses := by
+  obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
-
-/-- An interaction that assumes its guarantees is on one of the AIR's assumed buses. -/
-theorem bus_mem_assumedBuses {air : Air} {inst : Instance F} {x : Interaction F}
-    (hx : x ∈ air.interactions inst) (h : x.assumeGuarantees) : x.bus ∈ air.assumedBuses := by
-  obtain ⟨t, ht, hbus, hkind⟩ := exists_busTerm_of_mem_interactions hx
-  rw [hkind, decide_eq_true_eq] at h
-  exact List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, decide_eq_true h⟩, hbus.symm⟩
 
 /-- Soundness from a proof for each row and one for the once-per-instance terms. Both may use
 the constraints and guarantees of the whole instance. -/
@@ -76,10 +75,11 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : 
     (Spec : Instance F → Prop)
     (rows : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst →
-      ∀ i < air.N, ∀ x ∈ air.rowInteractions inst i, x.Requirements (channels x.bus))
+      ∀ i < air.N, ∀ x ∈ air.rowInteractions inst i,
+        x.Requirements (channels x.busId) inst.publics)
     (inst_terms : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst →
-      ∀ x ∈ air.instanceInteractions inst, x.Requirements (channels x.bus))
+      ∀ x ∈ air.instanceInteractions inst, x.Requirements (channels x.busId) inst.publics)
     (spec : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst → Spec inst) :
     air.Soundness channels guaranteeBuses Spec := by
@@ -103,13 +103,31 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
   guaranteeBuses : List ℕ := air.assumedBuses
   /-- The soundness proof of the AIR with respect to the given channels and spec. -/
   soundness : air.Soundness channels guaranteeBuses Spec
-  /-- The buses on which the AIR may add requirements. -/
+  /-- The buses on which the AIR's requirements may depend on its guarantees. -/
   requirementBuses : List ℕ := air.buses
   /-- On every other bus, the AIR's interactions meet their requirements by its constraints
   alone. -/
   requirementBuses_complete : ∀ inst : Instance F, air.ConstraintsHold inst →
-      ∀ x ∈ air.interactions inst, x.bus ∉ requirementBuses → x.Requirements (channels x.bus) := by
+      ∀ x ∈ air.interactions inst, x.busId ∉ requirementBuses →
+        x.Requirements (channels x.busId) inst.publics := by
     intro _ _ x hx h
     exact absurd (Air.bus_mem_buses hx) h
+  /-- State buses: buses the AIR both relies on and may add requirements to, such as a bus
+  where each instance pulls the state it starts from and pushes the state it ends in. -/
+  stateBuses : List ℕ := []
+  /-- The AIR relies on its state buses. -/
+  stateBuses_relied : ∀ bus ∈ stateBuses, bus ∈ guaranteeBuses := by
+    intros; simp_all
+  /-- The rank of a message on a state bus, such as the step counter of a state. -/
+  rank : ℕ → Array F → ℕ := fun _ _ => 0
+  /-- Within an instance, every pull on a state bus has a lower rank than every push on one,
+  given the guarantees on the AIR's other buses. This is what rules out circular reasoning on
+  state buses: following pushes back to the pulls they depend on, the rank decreases. -/
+  rank_lt : ∀ inst : Instance F, air.ConstraintsHold inst →
+      air.Guarantees channels (guaranteeBuses.filter (· ∉ stateBuses)) inst →
+      ∀ x ∈ air.interactions inst, ∀ y ∈ air.interactions inst,
+      x.busId ∈ stateBuses → y.busId ∈ stateBuses → x.mult = -1 → y.mult ≠ 0 → y.mult ≠ -1 →
+      rank x.busId x.msg < rank y.busId y.msg := by
+    intros; simp_all
 
 end PilLean

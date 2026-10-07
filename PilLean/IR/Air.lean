@@ -3,15 +3,13 @@ import PilLean.IR.Expr
 /-!
 # AIRs
 
-An AIR as PIL2 describes it before the std library's bus arguments are lowered to stage-2
-columns: witness and fixed columns, air values, polynomial constraints, and bus terms.
+An AIR describes a table of `N` rows. Its columns are either witness columns, filled in by
+the prover, or fixed columns, known in advance; air values are single values the prover
+chooses once per instance. A valid instance makes every polynomial constraint vanish on every
+row, and its bus terms add messages to buses shared with other AIRs.
 
-The bus terms are what `lookup_*`, `permutation_*`, `range_check` and `direct_update_*` add to
-a bus. Their meaning is multiset balance (`PilLean.Semantics`); how the std library proves that
-balance (LogUp sums, intermediate columns, challenges) is below this IR.
-
-Arrays of columns are flattened: `a[2][2]` is four witness columns. Names are kept for reading
-and for emitting pilout later; expressions refer to columns by index.
+Expressions refer to columns and air values by index; names are kept only for reading and
+for code generation.
 -/
 
 namespace PilLean
@@ -21,8 +19,7 @@ structure FixedColumn where
   name : String
   value : ℕ → ℤ
 
-/-- How a bus term contributes to its bus. PIL's sign convention: a `proves` or `free` term
-adds `+sel`, an `assumes` term adds `-sel`. -/
+/-- How a bus term contributes to its bus. -/
 inductive BusKind where
   | proves
   | assumes
@@ -30,33 +27,39 @@ inductive BusKind where
   | free
   deriving Repr, DecidableEq
 
-/-- Whether a bus term is added once per row or once per AIR instance.
-
-PIL2's std library adds a term once per instance when it is a direct update
-(`direct_update_*`), and also when its selector and all its expressions have degree 0.
-The scope is recorded explicitly so the semantics does not depend on that configuration. -/
+/-- Whether a bus term is added once per row or once per AIR instance. -/
 inductive BusScope where
   | row
   | instance
   deriving Repr, DecidableEq
 
+/-- A bus term in the AIR. -/
 structure BusTerm where
-  kind : BusKind
-  /-- the PIL opid -/
-  bus : ℕ
+  /-- Whether this term is added once per row or once per AIR instance. -/
   scope : BusScope := .row
+  /-- The kind of contribution this bus term makes. -/
+  kind : BusKind
+  /-- The bus this term contributes to. -/
+  busId : ℕ
+  /-- The selector expression for this bus term. -/
   sel : Expr := 1
+  /-- The list of message expressions sent by this bus term. -/
   msg : List Expr
 
 structure Air where
+  /-- The name of the AIR. -/
   name : String
-  /-- number of rows; PIL2 requires a power of two -/
+  /-- The number of rows in the AIR. -/
   N : ℕ
+  /-- The list of witness column names. -/
   witness : List String
+  /-- The list of fixed columns. -/
   fixed : List FixedColumn := []
+  /-- The list of air value names. -/
   airvals : List String := []
-  /-- each constraint is asserted to be zero on every row -/
+  /-- The list of constraints in the AIR. -/
   constraints : List Expr := []
+  /-- The list of bus terms in the AIR. -/
   busTerms : List BusTerm := []
 
 namespace Air
@@ -69,17 +72,17 @@ def instanceTerms (air : Air) : List BusTerm :=
 
 /-- The buses of all the AIR's bus terms. -/
 def buses (air : Air) : List ℕ :=
-  air.busTerms.map (·.bus)
+  air.busTerms.map (·.busId)
 
 /-- The buses the AIR has `assumes` terms on: the only buses where it relies on guarantees. -/
 def assumedBuses (air : Air) : List ℕ :=
-  (air.busTerms.filter (·.kind = .assumes)).map (·.bus)
+  (air.busTerms.filter (·.kind = .assumes)).map (·.busId)
 
 def ExprWellScoped (air : Air) (e : Expr) : Prop :=
   e.WellScoped air.witness.length air.fixed.length air.airvals.length
 
-/-- The structural conditions pil2-compiler checks: a positive row count, references in range,
-and once-per-instance terms that read no column. -/
+/-- Structural conditions: a positive row count, references in range, and once-per-instance
+terms that read no column. -/
 structure WellFormed (air : Air) : Prop where
   N_pos : 0 < air.N
   constraints : ∀ c ∈ air.constraints, air.ExprWellScoped c
@@ -89,10 +92,9 @@ structure WellFormed (air : Air) : Prop where
 
 /-- Every bus term sends messages of its bus's arity. The arities come from the channels a
 proof assigns to the buses, so this is a condition on the whole system rather than part of
-`WellFormed`. It is what makes multiset balance coincide with what LogUp proves, since the
-std library's message compression does not encode the length (`PilLean.Bus.Channel`). -/
+`WellFormed`. -/
 def RespectsArity (air : Air) (arity : ℕ → ℕ) : Prop :=
-  ∀ t ∈ air.busTerms, t.msg.length = arity t.bus
+  ∀ t ∈ air.busTerms, t.msg.length = arity t.busId
 
 end Air
 
