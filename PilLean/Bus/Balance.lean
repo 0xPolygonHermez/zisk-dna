@@ -8,7 +8,7 @@ import PilLean.Bus.Channel
 /-!
 # Bus balance
 
-Ported from Clean (`Clean/Air/Balance.lean`), MIT License, Copyright (c) 2024-2025
+Based on Clean (`Clean/Air/Balance.lean`), MIT License, Copyright (c) 2024-2025
 zkSecurity, LLC.
 
 This module treats the interactions of one bus as a multiset and asks what follows from
@@ -42,13 +42,14 @@ lemma balanceOf_cons {i : Interaction F} {is : List (Interaction F)} {msg : Arra
     balanceOf (i :: is) msg = (if i.msg = msg then i.mult else 0) + balanceOf is msg := by
   by_cases h : i.msg = msg <;> simp [balanceOf, h]
 
+/-- Balance of a message is invariant under permutation of the interaction list. -/
 lemma balanceOf_perm {as bs : List (Interaction F)} {msg : Array F} :
     List.Perm as bs → balanceOf as msg = balanceOf bs msg := by
   intro perm
   apply List.Perm.sum_eq
   exact perm.filter (·.msg = msg) |>.map (·.mult)
 
-/-- Balance is invariant under permutation of the interaction list. -/
+/-- Balance of the entire interaction list is invariant under permutation of the interaction list. -/
 lemma balancedInteractions_of_perm {as bs : List (Interaction F)} :
     BalancedInteractions as → List.Perm as bs → BalancedInteractions bs := by
   rintro ⟨ lt_ringChar, balance ⟩ perm
@@ -126,8 +127,7 @@ lemma balanceOf_eq_filter_ne_zero {interactions : List (Interaction F)} {msg : A
 
 /--
 If every interaction for `msg` has multiplicity either nonzero `mult` or `0`, the
-balance is `mult` times the count of the `mult` interactions. This is the zero-padding
-variant of `balanceOf_eq_of_const_mult`.
+balance is `mult` times the count of the `mult` interactions.
 -/
 lemma balanceOf_eq_of_mult_or_zero
     {interactions : List (Interaction F)} {msg : Array F} {mult : F} :
@@ -196,7 +196,6 @@ imply guarantees on all interactions.
 
 This can be proved for individual channels without reference to any constraints;
 it essentially says that requirements and guarantees are reasonably related.
-For `Channel` it holds by definition, see `Normal` below.
 -/
 class Consistent (channel : RawChannel F) : Prop where
   consistent : ∀ (interactions : List (Interaction F)),
@@ -205,9 +204,9 @@ class Consistent (channel : RawChannel F) : Prop where
     (∀ i ∈ interactions, i.Guarantees channel)
 
 /--
-A "normal" channel is one where
-- the requirements for a push interaction imply the guarantees of the corresponding pull
-- only pull interactions cause guarantees to be added
+A "normal" channel is one where:
+- The requirements for a push interaction imply the guarantees of the corresponding pull.
+- Only pull interactions cause guarantees to be added.
 -/
 class Normal (channel : RawChannel F) : Prop where
   grts_of_reqs : ∀ (msg : Vector F channel.arity) (mult : F), mult ≠ 0 → mult ≠ -1 →
@@ -226,13 +225,13 @@ instance (channel : Channel F) : Normal channel.toRaw where
     simp only [Channel.toRaw]
     exact fun h => absurd h mult_ne_neg_one
 
-/-- Normal channels are consistent, thanks to `exists_push_of_pull`. -/
+/-- Normal channels are consistent. -/
 theorem consistent_of_normal (channel : RawChannel F) [channel.Normal] :
     channel.Consistent := by
   constructor
   intro interactions balance reqs a a_mem
   simp only [Interaction.Guarantees, Interaction.Requirements] at reqs ⊢
-  intro _ a_size
+  intro a_size
   by_cases a_mult : a.mult = -1
   -- if the multiplicity is not -1, this is trivial by `grts_of_ne_neg_one`
   case neg => exact RawChannel.Normal.grts_of_ne_neg_one _ a.mult a_mult
@@ -301,9 +300,7 @@ theorem guarantees_of_requirements_of_requirements_of_guarantees [Fact (ringChar
     -- same length
     (n : ℕ) (len_pulls : pulls.length = n) (len_pushes : pushes.length = n)
     -- the multiplicities are -1 for pulls and 1 for pushes
-    (pulls_mult : ∀ a ∈ pulls, a.mult = -1) (pushes_mult : ∀ b ∈ pushes, b.mult = 1)
-    -- pulls are interactions that assume their guarantees
-    (pulls_assume : ∀ a ∈ pulls, a.assumeGuarantees) :
+    (pulls_mult : ∀ a ∈ pulls, a.mult = -1) (pushes_mult : ∀ b ∈ pushes, b.mult = 1) :
     (∀ (i : ℕ) (hi : i < n), pulls[i].Guarantees channel → pushes[i].Requirements channel) →
     ∀ (i : ℕ) (hi : i < n), pushes[i].Requirements channel → pulls[i].Guarantees channel := by
   intro constraints
@@ -337,7 +334,7 @@ theorem guarantees_of_requirements_of_requirements_of_guarantees [Fact (ringChar
       have pulls_i_mult := pulls_mult pulls[i] (List.getElem_mem ..)
       have pushes_j_mult := pushes_mult pushes[j] (List.getElem_mem ..)
       simp only [Interaction.Guarantees, Interaction.Requirements] at push_j_req ⊢
-      intro _ pull_i_size
+      intro pull_i_size
       have push_j_size : pushes[j].SameSize channel := by
         simp only [Interaction.SameSize] at pull_i_size ⊢
         rw [push_j_msg]; exact pull_i_size
@@ -381,11 +378,8 @@ theorem guarantees_of_requirements_of_requirements_of_guarantees [Fact (ringChar
     have pushes'_mult : ∀ b ∈ pushes', b.mult = 1 := by
       simp only [pushes', List.forall_mem_iff_getElem, List.getElem_eraseIdx, List.getElem_set]
       intros; split_ifs <;> simp [*]
-    have pulls'_assume : ∀ a ∈ pulls', a.assumeGuarantees := by
-      simp only [pulls', List.forall_mem_iff_getElem, List.getElem_eraseIdx]
-      intros; split_ifs <;> simp [*]
     apply ih pulls' pushes' ?balance' pulls'_len pushes'_len pulls'_mult pushes'_mult
-      pulls'_assume ?constraints' j' hj'
+      ?constraints' j' hj'
     <;> clear ih
     case constraints' =>
       intro i' hi'

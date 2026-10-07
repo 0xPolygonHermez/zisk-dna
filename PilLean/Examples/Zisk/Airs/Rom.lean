@@ -73,7 +73,7 @@ def romAir (program : ℕ → ℕ) (size : ℕ) : Air where
   witness := ["multiplicity"]
   fixed := [{ name := "PC", value := fun r => (r : ℤ) },
     { name := "OP", value := fun r => (program r : ℤ) }]
-  busTerms := [lookupProves ROM_BUS_ID [.fixed 0 0, .fixed 1 0] (.col 0)]
+  busTerms := [lookupProves ROM_BUS_ID [.fixed 0 0, .fixed 1 0] (.witness 0 0)]
 
 /-- The ROM is sound in every system that gives its bus the meaning `romChannel program size`,
 when every step number is below `p`. -/

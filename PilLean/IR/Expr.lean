@@ -4,24 +4,25 @@ import Mathlib.Order.Basic
 /-!
 # Expressions
 
-The constraint language of a PIL2 AIR, as data. Constants are integers, as PIL literals are, so
-the IR does not depend on a field; `PilLean.Semantics` evaluates it in any commutative ring.
+The constraint language of an AIR, as data. Constants are integers, so the IR does not depend
+on a field.
 
 Column references carry a signed row offset: `witness c k` reads witness column `c` at row
-`i + k` (cyclically), which is PIL's `c'` for `k = 1` and `'c` for `k = -1`.
+`i + k`, wrapping around the table, so `k = 1` reads the next row and `k = -1` the previous
+one.
 -/
 
 namespace PilLean
 
 inductive Expr where
   | const (c : ℤ)
-  /-- witness column `col`, read `offset` rows away from the current row -/
+  /-- Witness column `col`, read `offset` rows away from the current row -/
   | witness (col : ℕ) (offset : ℤ)
-  /-- fixed column `col`, read `offset` rows away from the current row -/
+  /-- Fixed column `col`, read `offset` rows away from the current row -/
   | fixed (col : ℕ) (offset : ℤ)
-  /-- air value `idx`: one value per instance, chosen by the prover -/
+  /-- Air value `idx`: one value per instance, chosen by the prover -/
   | airval (idx : ℕ)
-  /-- public input `idx` (PIL's `public x;`): one value per proof, given to the verifier and
+  /-- Public input `idx`: one value per proof, given to the verifier and
   shared by every instance of every AIR -/
   | pub (idx : ℕ)
   | add (a b : Expr)
@@ -40,10 +41,7 @@ instance (n : ℕ) : OfNat Expr n := ⟨const n⟩
 instance : IntCast Expr := ⟨const⟩
 instance : NatCast Expr := ⟨fun n => const n⟩
 
-/-- Witness column `col` on the current row. -/
-abbrev col (c : ℕ) : Expr := witness c 0
-
-/-- The PIL degree: columns have degree 1, constants, air values and public inputs degree 0. -/
+/-- The degree: columns have degree 1, constants, air values and public inputs degree 0. -/
 def degree : Expr → ℕ
   | const _ => 0
   | witness _ _ => 1

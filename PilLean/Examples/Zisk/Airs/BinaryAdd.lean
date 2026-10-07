@@ -55,10 +55,10 @@ namespace BinaryAdd
 
 /-! Witness columns, in declaration order. -/
 
-def a (i : ℕ) : Expr := .col i
-def b (i : ℕ) : Expr := .col (2 + i)
-def cChunks (j : ℕ) : Expr := .col (4 + j)
-def cout (i : ℕ) : Expr := .col (8 + i)
+def a (i : ℕ) : Expr := .witness i 0
+def b (i : ℕ) : Expr := .witness (2 + i) 0
+def cChunks (j : ℕ) : Expr := .witness (4 + j) 0
+def cout (i : ℕ) : Expr := .witness (8 + i) 0
 def c (i : ℕ) : Expr := .add (.mul (cChunks (i * 2 + 1)) (.const (2 ^ 16))) (cChunks (i * 2))
 
 /-- `proves_operation(op: OP_ADD, a:, b:, c:)` -/

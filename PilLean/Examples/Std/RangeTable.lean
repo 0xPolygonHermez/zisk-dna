@@ -79,7 +79,7 @@ def rangeTableAir (min max N : ℕ) : Air where
   N := N
   witness := ["mul"]
   fixed := [{ name := "RANGE", value := fun i => (rangeValue min max i : ℤ) }]
-  busTerms := [lookupProves (rangeBusId min max) [.fixed 0 0] (.col 0)]
+  busTerms := [lookupProves (rangeBusId min max) [.fixed 0 0] (.witness 0 0)]
 
 /-- The table is sound in every system that gives its bus the range's meaning. -/
 theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))

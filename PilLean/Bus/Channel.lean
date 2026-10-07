@@ -3,14 +3,14 @@ import Mathlib.Algebra.Ring.Defs
 /-!
 # Interactions and channels
 
-Ported from Clean (`Clean/Circuit/Channel.lean`), MIT License, Copyright (c) 2024-2025
+Based on Clean (`Clean/Circuit/Channel.lean`), MIT License, Copyright (c) 2024-2025
 zkSecurity, LLC.
 
 ## The guarantee/requirement discipline
 
 A channel attaches two predicates to every interaction `(mult, msg)`:
 
-* `Guarantees`: what a consumer may *assume* about the message after interacting;
+* `Guarantees`: what a consumer may *assume* about the message after interacting.
 * `Requirements`: what a producer must *establish* about the message.
 
 An AIR's local soundness proof assumes the guarantees of its interactions and proves their
@@ -30,23 +30,21 @@ structure Interaction (F : Type) where
   mult : F
   /-- The message carried by the interaction. -/
   msg : Array F
-  /-- Whether the interaction assumes the guarantees. -/
-  assumeGuarantees : Bool
 
+/-- A raw channel with guarantees and requirements for interactions. -/
 structure RawChannel (F : Type) where
   /-- The name of the channel. -/
   name : String
-  /-- the number of field elements in every message on the channel -/
+  /-- The number of field elements in every message on the channel -/
   arity : ℕ
-  /-- what an interaction lets you assume -/
+  /-- What an interaction lets you assume. -/
   Guarantees (mult : F) (msg : Vector F arity) : Prop
-  /-- what an interaction obliges you to prove. -/
+  /-- What an interaction obliges you to prove. -/
   Requirements (mult : F) (msg : Vector F arity) : Prop
 
 namespace Interaction
 
-/-- The message has the channel's arity. Every interaction on a bus must satisfy this for the
-bus's channel. -/
+/-- Every interaction on a bus must have a message with the channel's arity. -/
 def SameSize (channel : RawChannel F) (i : Interaction F) : Prop :=
   i.msg.size = channel.arity
 
@@ -57,7 +55,7 @@ def msgVector (channel : RawChannel F) (i : Interaction F) (h : i.SameSize chann
 
 /-- The guarantees of an interaction on a channel. -/
 def Guarantees (channel : RawChannel F) (i : Interaction F) : Prop :=
-  i.assumeGuarantees → ∀ h : i.SameSize channel, channel.Guarantees i.mult (i.msgVector channel h)
+  ∀ h : i.SameSize channel, channel.Guarantees i.mult (i.msgVector channel h)
 
 /-- The requirements of an interaction on a channel. -/
 def Requirements (channel : RawChannel F) (i : Interaction F) : Prop :=
@@ -67,13 +65,19 @@ end Interaction
 
 /-- A channel given by one predicate on messages. -/
 structure Channel (F : Type) where
+  /-- The name of the channel. -/
   name : String
+  /-- The number of field elements in every message on the channel. -/
   arity : ℕ
+  /-- What a message on the channel means: what a push must establish and a pull may
+  assume. -/
   Guarantees : Vector F arity → Prop
 
 namespace Channel
 variable [Ring F]
 
+/-- The raw channel of a predicate: a pull is guaranteed the predicate, a push
+is required to establish it. -/
 def toRaw (channel : Channel F) : RawChannel F where
   name := channel.name
   arity := channel.arity

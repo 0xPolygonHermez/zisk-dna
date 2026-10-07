@@ -4,10 +4,10 @@ import PilLean.Security.Air
 /-!
 # Soundness of a system of AIRs
 
-A system is what a PIL2 build produces: several AIRs, each of which the prover may instantiate
-any number of times. The verifier accepts a witness when every instance satisfies its AIR's
-constraints and every bus balances (`System.Accepts`). Balance is what the std library's
-LogUp argument establishes; here it is part of what the verifier checks.
+A system is a list of AIRs, each of which the prover may instantiate any number of times. The
+verifier accepts a witness when every instance satisfies its AIR's constraints and every bus
+balances (`System.Accepts`). Balance is what a lookup argument such as LogUp establishes; here
+it is part of what the verifier checks.
 
 A system is *sound* when every witness the verifier accepts meets every channel guarantee and
 every AIR's spec: whatever an AIR assumed from a bus is true.
@@ -87,7 +87,7 @@ structure FormalSystem (F : Type) [Field F] [DecidableEq F] where
   airs : List (FormalAir F channels)
   /-- Every message on a bus has its channel's arity. -/
   arity : ∀ a ∈ airs, a.air.RespectsArity fun bus => (channels bus).arity
-  /-- Every channel is normal: a push's requirements imply the matching pull's guarantees. -/
+  /-- Every channel is normal. -/
   normal : ∀ bus, (channels bus).Normal
   /-- The AIRs every proof must instantiate, by position in `airs`. -/
   required : List ℕ := []
@@ -110,9 +110,7 @@ def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F f
 requirements to it. This rules out circular reasoning: a guarantee an AIR relies on is always
 backed by requirements that are proved first.
 
-In particular no AIR may both rely on a bus's guarantees and add requirements to it. State
-buses, where an AIR pulls one state and pushes the next, are not ordered; they need the
-argument of `guarantees_of_requirements_of_requirements_of_guarantees` instead. -/
+In particular no AIR may both rely on a bus's guarantees and add requirements to it. -/
 def Ordered (fs : FormalSystem F) : Prop :=
   ∀ i j : Fin fs.system.airs.length, ∀ bus ∈ (fs.formal i).guaranteeBuses,
     bus ∈ (fs.formal j).requirementBuses → j < i

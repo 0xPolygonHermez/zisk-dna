@@ -53,22 +53,15 @@ theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List 
 /-- Every interaction comes from one of the AIR's bus terms. -/
 theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) :
-    ∃ t ∈ air.busTerms, x.busId = t.busId ∧ x.assumeGuarantees = decide (t.kind = .assumes) := by
+    ∃ t ∈ air.busTerms, x.busId = t.busId := by
   simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
     List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
-  rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl, rfl⟩
+  rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl⟩
 
 theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) : x.busId ∈ air.buses := by
-  obtain ⟨t, ht, hbus, _⟩ := exists_busTerm_of_mem_interactions hx
+  obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
-
-/-- An interaction that assumes its guarantees is on one of the AIR's assumed buses. -/
-theorem bus_mem_assumedBuses {air : Air} {inst : Instance F} {x : Interaction F}
-    (hx : x ∈ air.interactions inst) (h : x.assumeGuarantees) : x.busId ∈ air.assumedBuses := by
-  obtain ⟨t, ht, hbus, hkind⟩ := exists_busTerm_of_mem_interactions hx
-  rw [hkind, decide_eq_true_eq] at h
-  exact List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, decide_eq_true h⟩, hbus.symm⟩
 
 /-- Soundness from a proof for each row and one for the once-per-instance terms. Both may use
 the constraints and guarantees of the whole instance. -/

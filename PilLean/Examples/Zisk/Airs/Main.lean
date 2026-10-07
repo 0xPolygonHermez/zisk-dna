@@ -222,7 +222,7 @@ theorem mainAir_soundness (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channe
       have range (col : ℕ) (h1 : 1 ≤ col) (h9 : col < 9) :
           (inst.witness col i).val < 2 ^ 16 := by
         have g := rangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
-          (t := rangeCheck (.col col) 0 (2 ^ 16 - 1))
+          (t := rangeCheck (.witness col 0) 0 (2 ^ 16 - 1))
           (by interval_cases col <;> simp [Air.rowTerms, mainAir, aChunks, bChunks])
           (by simp) hi')
         simp [Expr.eval, Air.env, mainAir, r] at g

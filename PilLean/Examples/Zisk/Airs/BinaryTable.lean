@@ -100,7 +100,7 @@ def binaryTableAir : Air where
     { name := "B", value := fun i => (tableB i : ℤ) },
     { name := "C", value := fun i => (tableC i : ℤ) }]
   busTerms := [lookupProves BINARY_TABLE_BUS_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0]
-    (.col 0)]
+    (.witness 0 0)]
 
 /-- The table is sound in every system that gives its bus the meaning `binaryTable`. -/
 theorem binaryTableAir_soundness (channels : Channels (ZMod p))

@@ -3,15 +3,13 @@ import PilLean.IR.Expr
 /-!
 # AIRs
 
-An AIR as PIL2 describes it before the std library's bus arguments are lowered to stage-2
-columns: witness and fixed columns, air values, polynomial constraints, and bus terms.
+An AIR describes a table of `N` rows. Its columns are either witness columns, filled in by
+the prover, or fixed columns, known in advance; air values are single values the prover
+chooses once per instance. A valid instance makes every polynomial constraint vanish on every
+row, and its bus terms add messages to buses shared with other AIRs.
 
-The bus terms are what `lookup_*`, `permutation_*`, `range_check` and `direct_update_*` add to
-a bus. Their meaning is multiset balance (`PilLean.Semantics`); how the std library proves that
-balance (LogUp sums, intermediate columns, challenges) is below this IR.
-
-Arrays of columns are flattened: `a[2][2]` is four witness columns. Names are kept for reading
-and for emitting pilout later; expressions refer to columns by index.
+Expressions refer to columns and air values by index; names are kept only for reading and
+for code generation.
 -/
 
 namespace PilLean
@@ -83,8 +81,8 @@ def assumedBuses (air : Air) : List ℕ :=
 def ExprWellScoped (air : Air) (e : Expr) : Prop :=
   e.WellScoped air.witness.length air.fixed.length air.airvals.length
 
-/-- The structural conditions pil2-compiler checks: a positive row count, references in range,
-and once-per-instance terms that read no column. -/
+/-- Structural conditions: a positive row count, references in range, and once-per-instance
+terms that read no column. -/
 structure WellFormed (air : Air) : Prop where
   N_pos : 0 < air.N
   constraints : ∀ c ∈ air.constraints, air.ExprWellScoped c
@@ -94,8 +92,7 @@ structure WellFormed (air : Air) : Prop where
 
 /-- Every bus term sends messages of its bus's arity. The arities come from the channels a
 proof assigns to the buses, so this is a condition on the whole system rather than part of
-`WellFormed`. It is what makes multiset balance coincide with what LogUp proves, since the
-std library's message compression does not encode the length (`PilLean.Bus.Channel`). -/
+`WellFormed`. -/
 def RespectsArity (air : Air) (arity : ℕ → ℕ) : Prop :=
   ∀ t ∈ air.busTerms, t.msg.length = arity t.busId
 

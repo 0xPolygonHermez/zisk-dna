@@ -7,7 +7,7 @@ import PilLean.Bus.Channel
 # Semantics of an AIR
 
 An AIR instance is a trace of `N` rows plus its air values. Expressions are evaluated in any
-commutative ring; rows wrap around, so offset `+1` on the last row reads row `0`, as in PIL2.
+commutative ring; rows wrap around, so offset `+1` on the last row reads row `0`.
 
 The constraints of an instance hold when every constraint evaluates to zero on every row. Its
 interactions are its row-scope bus terms evaluated on every row, followed by its
@@ -108,7 +108,7 @@ end Expr
 
 namespace BusKind
 
-/-- PIL's sign: `proves` and `free` terms add `+sel`, `assumes` terms add `-sel`. -/
+/-- The sign of a bus kind. -/
 def sign : BusKind → ℤ
   | proves => 1
   | assumes => -1
@@ -121,7 +121,6 @@ def BusTerm.eval (t : BusTerm) (env : Env F) (i : ℕ) : Interaction F where
   busId := t.busId
   mult := (t.kind.sign : F) * t.sel.eval env i
   msg := (t.msg.map (·.eval env i)).toArray
-  assumeGuarantees := t.kind = .assumes
 
 @[simp] lemma BusTerm.eval_busId (t : BusTerm) (env : Env F) (i : ℕ) :
     (t.eval env i).busId = t.busId := rfl
@@ -136,7 +135,7 @@ namespace Air
 def ConstraintsHold (air : Air) (inst : Instance F) : Prop :=
   ∀ c ∈ air.constraints, ∀ i < air.N, c.eval (air.env inst) i = 0
 
-/-- The constraints that hold on one row. Row-local soundness proofs start from this. -/
+/-- The constraints that hold on one row. -/
 def RowHolds (air : Air) (inst : Instance F) (i : ℕ) : Prop :=
   ∀ c ∈ air.constraints, c.eval (air.env inst) i = 0
 

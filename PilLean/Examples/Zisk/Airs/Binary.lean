@@ -109,10 +109,10 @@ namespace Binary
 
 /-! Witness columns: `b_op` (0), `free_in_a` (1–8), `free_in_b` (9–16), `free_in_c` (17–24). -/
 
-def bOp : Expr := .col 0
-def freeA (i : ℕ) : Expr := .col (1 + i)
-def freeB (i : ℕ) : Expr := .col (9 + i)
-def freeC (i : ℕ) : Expr := .col (17 + i)
+def bOp : Expr := .witness 0 0
+def freeA (i : ℕ) : Expr := .witness (1 + i) 0
+def freeB (i : ℕ) : Expr := .witness (9 + i) 0
+def freeC (i : ℕ) : Expr := .witness (17 + i) 0
 
 /-- Chunk `k` of a byte array: `0 + 1·x[4k] + 2⁸·x[4k+1] + 2¹⁶·x[4k+2] + 2²⁴·x[4k+3]`. -/
 def chunk (x : ℕ → Expr) (k : ℕ) : Expr :=
