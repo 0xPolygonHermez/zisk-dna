@@ -172,7 +172,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     -- the range checks are pulls, with no requirement
     any_goals (exact rangeCheck_requirements h_range _ _ _)
     -- the addition: its requirement is the arithmetic of `add64`
-    show Interaction.Requirements (channels OPERATION_BUS_ID) _
+    show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, OpSpec, Interaction.msgVector, Expr.eval,
@@ -185,7 +185,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
   · intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
-    show Interaction.Requirements (channels OPERATION_BUS_ID) _
+    show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, OpSpec, Interaction.msgVector, limbs]

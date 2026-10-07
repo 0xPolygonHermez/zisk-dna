@@ -172,7 +172,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     -- the lookups are pulls, with no requirement
     any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _)
     -- the operation: the first lookup fixes it to xor or and, and every byte agrees
-    show Interaction.Requirements (channels OPERATION_BUS_ID) _
+    show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval, Air.env,
@@ -266,7 +266,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, Binary.lookup,
       Binary.proveOp, Binary.padding] at hx
     subst hx
-    show Interaction.Requirements (channels OPERATION_BUS_ID) _
+    show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
     have hp := (Fact.out : 2 ^ 36 < p)

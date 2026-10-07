@@ -37,18 +37,16 @@ row of one of the table's operations, xor or and.
 
 Saying which operations the table holds is part of the meaning, not only what each one
 computes: a lookup with any other operation code cannot balance, and an AIR that looks up the
-table with an operation column (Binary's `b_op`) learns from it that the column holds one of
-these. -/
+table with an operation column learns from it that the column holds one of these. -/
 def binaryTable : Channel (ZMod p) where
   name := "binary table"
   arity := 4
-  Guarantees v := v[1].val < 2 ^ 8 ∧ v[2].val < 2 ^ 8 ∧
+  Guarantees _ v := v[1].val < 2 ^ 8 ∧ v[2].val < 2 ^ 8 ∧
     ((v[0] = (OP_XOR : ZMod p) ∧ v[3].val = v[1].val ^^^ v[2].val) ∨
       (v[0] = (OP_AND : ZMod p) ∧ v[3].val = v[1].val &&& v[2].val))
 
 /-! ## Looking up the table -/
 
-/-- `lookup_assumes(BINARY_TABLE_ID, [op, a, b, c])` -/
 @[simp] def binaryLookup (op a b c : Expr) : BusTerm :=
   lookupAssumes BINARY_TABLE_BUS_ID [op, a, b, c]
 
@@ -56,9 +54,9 @@ def binaryTable : Channel (ZMod p) where
 with the corresponding result. -/
 theorem binaryLookup_guarantees {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw)
-    {op x y z : Expr} {env : Env (ZMod p)} {i : ℕ}
+    {op x y z : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((binaryLookup op x y z).eval env i).Guarantees
-      (channels (binaryLookup op x y z).busId)) :
+      (channels (binaryLookup op x y z).busId) publics) :
     (x.eval env i).val < 2 ^ 8 ∧ (y.eval env i).val < 2 ^ 8 ∧
       ((op.eval env i = (OP_XOR : ZMod p) ∧
           (z.eval env i).val = (x.eval env i).val ^^^ (y.eval env i).val) ∨
@@ -72,9 +70,9 @@ theorem binaryLookup_guarantees {channels : Channels (ZMod p)}
 /-- A lookup is a pull: it adds no requirement. -/
 theorem binaryLookup_requirements {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw)
-    (op x y z : Expr) (env : Env (ZMod p)) (i : ℕ) :
+    (op x y z : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((binaryLookup op x y z).eval env i).Requirements
-      (channels (binaryLookup op x y z).busId) := by
+      (channels (binaryLookup op x y z).busId) publics := by
   simp only [binaryLookup, lookupAssumes]
   rw [h_table]
   intro _ hne
@@ -110,7 +108,7 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p))
   · intro inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, binaryTableAir] at hx
     subst hx
-    show Interaction.Requirements (channels BINARY_TABLE_BUS_ID) _
+    show Interaction.Requirements (channels BINARY_TABLE_BUS_ID) _ _
     rw [h_table]
     intro _ _ _
     have hi : i < 131072 := hi

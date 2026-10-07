@@ -82,7 +82,7 @@ holds. -/
 def operation : Channel (ZMod p) where
   name := "operation"
   arity := 7
-  Guarantees v :=
+  Guarantees _ v :=
     v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
     v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
       OpSpec v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6])

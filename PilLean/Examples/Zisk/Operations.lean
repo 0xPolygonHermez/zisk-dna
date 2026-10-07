@@ -20,6 +20,9 @@ def ROM_BUS_ID : ℕ := 7890
 /-- The bus ID of the binary table. -/
 def BINARY_TABLE_BUS_ID : ℕ := 125
 
+/-- The bus ID of Main's state. -/
+def MAIN_STATE_BUS_ID : ℕ := 6000
+
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
 

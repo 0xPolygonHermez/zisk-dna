@@ -28,7 +28,7 @@ variable {p : ℕ}
 def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   name := "range"
   arity := 1
-  Guarantees v := min ≤ v[0].val ∧ v[0].val ≤ max
+  Guarantees _ v := min ≤ v[0].val ∧ v[0].val ≤ max
 
 /-- A channel assignment that gives every range bus ID its range's meaning, and every other bus
 the meaning `other` gives it. -/
@@ -47,8 +47,9 @@ theorem withRanges_of_lt (other : ℕ → Channel (ZMod p)) {busId : ℕ}
 /-- What a range check lets its AIR assume: the checked value is in the range. -/
 theorem rangeCheck_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
-    {e : Expr} {env : Env (ZMod p)} {i : ℕ}
-    (g : ((rangeCheck e min max).eval env i).Guarantees (channels (rangeCheck e min max).busId)) :
+    {e : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
+    (g : ((rangeCheck e min max).eval env i).Guarantees (channels (rangeCheck e min max).busId)
+      publics) :
     min ≤ (e.eval env i).val ∧ (e.eval env i).val ≤ max := by
   simp only [rangeCheck, lookupAssumes] at g
   rw [h_channel] at g
@@ -58,8 +59,9 @@ theorem rangeCheck_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
 /-- A range check is a pull: it adds no requirement. -/
 theorem rangeCheck_requirements {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
-    (e : Expr) (env : Env (ZMod p)) (i : ℕ) :
-    ((rangeCheck e min max).eval env i).Requirements (channels (rangeCheck e min max).busId) := by
+    (e : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
+    ((rangeCheck e min max).eval env i).Requirements (channels (rangeCheck e min max).busId)
+      publics := by
   simp only [rangeCheck, lookupAssumes]
   rw [h_channel]
   intro _ hne
@@ -90,7 +92,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   · intro inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, rangeTableAir] at hx
     subst hx
-    show Interaction.Requirements (channels (rangeBusId min max)) _
+    show Interaction.Requirements (channels (rangeBusId min max)) _ _
     rw [h_channel]
     intro _ _ _
     have hi : i < N := hi

@@ -34,7 +34,7 @@ program and `op` its operation. -/
 def romChannel (program : ℕ → ℕ) (size : ℕ) : Channel (ZMod p) where
   name := "rom"
   arity := 2
-  Guarantees v := v[0].val < size ∧ v[1] = (program v[0].val : ZMod p)
+  Guarantees _ v := v[0].val < size ∧ v[1] = (program v[0].val : ZMod p)
 
 /-! ## Looking up the ROM -/
 
@@ -46,8 +46,8 @@ def romChannel (program : ℕ → ℕ) (size : ℕ) : Channel (ZMod p) where
 operation. -/
 theorem romLookup_guarantees {program : ℕ → ℕ} {size : ℕ} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel program size).toRaw)
-    {pc op : Expr} {env : Env (ZMod p)} {i : ℕ}
-    (g : ((romLookup pc op).eval env i).Guarantees (channels (romLookup pc op).busId)) :
+    {pc op : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
+    (g : ((romLookup pc op).eval env i).Guarantees (channels (romLookup pc op).busId) publics) :
     (pc.eval env i).val < size ∧ op.eval env i = (program (pc.eval env i).val : ZMod p) := by
   simp only [romLookup, lookupAssumes] at g
   rw [h_rom] at g
@@ -57,8 +57,8 @@ theorem romLookup_guarantees {program : ℕ → ℕ} {size : ℕ} {channels : Ch
 /-- A lookup is a pull: it adds no requirement. -/
 theorem romLookup_requirements {program : ℕ → ℕ} {size : ℕ} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel program size).toRaw)
-    (pc op : Expr) (env : Env (ZMod p)) (i : ℕ) :
-    ((romLookup pc op).eval env i).Requirements (channels (romLookup pc op).busId) := by
+    (pc op : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
+    ((romLookup pc op).eval env i).Requirements (channels (romLookup pc op).busId) publics := by
   simp only [romLookup, lookupAssumes]
   rw [h_rom]
   intro _ hne
@@ -84,7 +84,7 @@ theorem romAir_soundness (program : ℕ → ℕ) (size : ℕ) (channels : Channe
   · intro inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, romAir] at hx
     subst hx
-    show Interaction.Requirements (channels ROM_BUS_ID) _
+    show Interaction.Requirements (channels ROM_BUS_ID) _ _
     rw [h_rom]
     intro _ _ _
     have hi : i < size := hi

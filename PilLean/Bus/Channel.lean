@@ -38,9 +38,9 @@ structure RawChannel (F : Type) where
   /-- The number of field elements in every message on the channel -/
   arity : ℕ
   /-- What an interaction lets you assume. -/
-  Guarantees (mult : F) (msg : Vector F arity) : Prop
+  Guarantees (publics : ℕ → F) (mult : F) (msg : Vector F arity) : Prop
   /-- What an interaction obliges you to prove. -/
-  Requirements (mult : F) (msg : Vector F arity) : Prop
+  Requirements (publics : ℕ → F) (mult : F) (msg : Vector F arity) : Prop
 
 namespace Interaction
 
@@ -54,12 +54,12 @@ def msgVector (channel : RawChannel F) (i : Interaction F) (h : i.SameSize chann
   ⟨i.msg, h⟩
 
 /-- The guarantees of an interaction on a channel. -/
-def Guarantees (channel : RawChannel F) (i : Interaction F) : Prop :=
-  ∀ h : i.SameSize channel, channel.Guarantees i.mult (i.msgVector channel h)
+def Guarantees (channel : RawChannel F) (publics : ℕ → F) (i : Interaction F) : Prop :=
+  ∀ h : i.SameSize channel, channel.Guarantees publics i.mult (i.msgVector channel h)
 
 /-- The requirements of an interaction on a channel. -/
-def Requirements (channel : RawChannel F) (i : Interaction F) : Prop :=
-  ∀ h : i.SameSize channel, channel.Requirements i.mult (i.msgVector channel h)
+def Requirements (channel : RawChannel F) (publics : ℕ → F) (i : Interaction F) : Prop :=
+  ∀ h : i.SameSize channel, channel.Requirements publics i.mult (i.msgVector channel h)
 
 end Interaction
 
@@ -71,7 +71,7 @@ structure Channel (F : Type) where
   arity : ℕ
   /-- What a message on the channel means: what a push must establish and a pull may
   assume. -/
-  Guarantees : Vector F arity → Prop
+  Guarantees : (ℕ → F) → Vector F arity → Prop
 
 namespace Channel
 variable [Ring F]
@@ -81,8 +81,8 @@ is required to establish it. -/
 def toRaw (channel : Channel F) : RawChannel F where
   name := channel.name
   arity := channel.arity
-  Guarantees mult msg := mult = -1 → channel.Guarantees msg
-  Requirements mult msg := mult ≠ -1 → mult ≠ 0 → channel.Guarantees msg
+  Guarantees publics mult msg := mult = -1 → channel.Guarantees publics msg
+  Requirements publics mult msg := mult ≠ -1 → mult ≠ 0 → channel.Guarantees publics msg
 
 end Channel
 
