@@ -130,13 +130,14 @@ def ziskSystem (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize : size ≤ 
     binaryTableFormal _ channels_binaryTable (by have := (Fact.out : 2 ^ 36 < p); omega),
     romFormal program size _ channels_rom (by have := (Fact.out : 2 ^ 36 < p); omega),
     binaryAddFormal _ channels_operation (channels_range _ _),
-    binaryFormal _ channels_operation channels_binaryTable,
+    binaryFormal _ channels_operation channels_binaryTable
+      (by have := (Fact.out : 2 ^ 36 < p); omega),
     mainFormal N program size _ channels_operation (channels_range _ _) channels_rom
       channels_mainState hsize hprog ]
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, binaryTableFormal, binaryTableAir,
       romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd,
-      binaryFormal, binaryAir, Binary.lookup, Binary.proveOp, Binary.padding, mainFormal, mainAir,
+      binaryFormal, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding, mainFormal, mainAir,
       Main.readRom, Main.assumeOp, Main.pullStart, Main.pushEnd, Main.a, Main.b, Channel.toRaw,
       rangeChannel, operation, binaryTable, romChannel, mainStateChannel]
   normal _ := inferInstanceAs (Channel.toRaw _).Normal

@@ -32,11 +32,10 @@ theorem val_chunks [Fact p.Prime] [Fact (2 ^ 36 < p)] {l h : ZMod p} (rl : l.val
   rw [e, val_natCast_of_lt (by omega)]
 
 /-- Four bytes recombine to a 32-bit value without wrapping. -/
-theorem val_bytes4 [Fact p.Prime] [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
+theorem val_bytes4 [Fact p.Prime] (hp : 2 ^ 32 < p) {x0 x1 x2 x3 : ZMod p}
     (h0 : x0.val < 2 ^ 8) (h1 : x1.val < 2 ^ 8) (h2 : x2.val < 2 ^ 8) (h3 : x3.val < 2 ^ 8) :
     (x0 + 256 * x1 + 65536 * x2 + 16777216 * x3).val =
       x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val := by
-  have hp := (Fact.out : 2 ^ 36 < p)
   have e : x0 + 256 * x1 + 65536 * x2 + 16777216 * x3 =
       ((x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val : ℕ) : ZMod p) := by
     push_cast

@@ -8,10 +8,7 @@ import PilLean.Examples.Zisk.Airs.BinaryTable
 /-!
 # Binary (xor and and)
 
-ZisK's `state-machines/binary/pil/binary.pil` at `v1.2.0-alpha`, cut down to the xor and and
-operations. Each operand is split into 8 bytes; every byte triple is looked up in the binary
-table together with the row's operation `b_op`, and the 32-bit chunks are rebuilt from the
-bytes.
+A cut-down `state-machines/binary/pil/binary.pil`: the binary operations proven by ZisK.
 
 ```
 airtemplate Binary(const int N = 2**21) {
@@ -33,10 +30,10 @@ airtemplate Binary(const int N = 2**21) {
         c[i / 4] += byte_weight * free_in_c[i];
     }
 
-    proves_operation(op: b_op, a:, b:, c:);
+    proves_operation(op: b_op, a: a, b: b, c: c);
 
     airval padding_size;
-    assumes_padding_operation(op: OP_XOR, padding_size:);
+    assumes_padding_operation(op: OP_XOR, padding_size: padding_size);
 }
 ```
 
@@ -49,7 +46,7 @@ open PilLean.Examples.Utils
 
 open PilLean.Examples.Std
 
-variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
+variable {p : ℕ} [Fact p.Prime]
 
 /-- Xor of two 64-bit numbers given as two 32-bit limbs of four bytes each is the bytewise
 xor. -/
@@ -120,15 +117,12 @@ def chunk (x : ℕ → Expr) (k : ℕ) : Expr :=
       (.mul (.const (2 ^ 8)) (x (4 * k + 1)))) (.mul (.const (2 ^ 16)) (x (4 * k + 2))))
     (.mul (.const (2 ^ 24)) (x (4 * k + 3)))
 
-/-- `lookup_assumes(BINARY_TABLE_ID, [b_op, free_in_a[i], free_in_b[i], free_in_c[i]])` -/
-def lookup (i : ℕ) : BusTerm := binaryLookup bOp (freeA i) (freeB i) (freeC i)
+def lookupTable (i : ℕ) : BusTerm := binaryLookup bOp (freeA i) (freeB i) (freeC i)
 
-/-- `proves_operation(op: b_op, a:, b:, c:)` -/
 def proveOp : BusTerm :=
   provesOperation bOp [chunk freeA 0, chunk freeA 1] [chunk freeB 0, chunk freeB 1]
     [chunk freeC 0, chunk freeC 1]
 
-/-- `assumes_padding_operation(op: OP_XOR, padding_size:)` -/
 def padding : BusTerm :=
   assumesPaddingOperation (.const OP_XOR) (paddingSize := .airval 0)
 
@@ -141,43 +135,63 @@ def binaryAir : Air where
   witness := ["b_op"] ++ (List.range 8).map (s!"free_in_a[{·}]") ++
     (List.range 8).map (s!"free_in_b[{·}]") ++ (List.range 8).map (s!"free_in_c[{·}]")
   airvals := ["padding_size"]
-  busTerms := [lookup 0, lookup 1, lookup 2, lookup 3, lookup 4, lookup 5, lookup 6, lookup 7,
+  busTerms := [lookupTable 0, lookupTable 1, lookupTable 2, lookupTable 3, lookupTable 4, lookupTable 5, lookupTable 6, lookupTable 7,
     proveOp, padding]
 
 /-- Binary is sound in every system that gives the operation bus and the binary table bus their
-meanings. -/
+meanings.
+
+Binary relies on the binary table bus and its spec is `True`, so its soundness reduces to its
+interactions meeting their requirements, given that its lookups are honest table rows. On each
+row it makes eight lookups and one operation push, and each instance makes one padding term:
+
+* The lookups `[b_op, a_k, b_k, c_k]` are pulls, with no requirement.
+* The operation push `[b_op, a, b, c]`, with 32-bit limbs rebuilt from four bytes each, must
+  establish the operation's meaning. The lookups say that every `a_k`, `b_k` is a byte and that
+  each `[b_op, a_k, b_k, c_k]` is an xor row or an and row of the table. They share the same
+  `b_op`, and xor and and are different field elements, so they are all of the kind the first
+  one is: say xor, then every `c_k = a_k xor b_k`, and is a byte too. Limbs built from four
+  bytes are below `2³²` and their value is the sum of their bytes, the field not wrapping around
+  since `p > 2³²`; and xor works byte by byte, so `c = a xor b` on 64-bit values. The same holds
+  for and.
+* The padding term carries `0 xor 0 = 0`, which is true whatever its multiplicity. -/
 theorem binaryAir_soundness (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) :
+    (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p) :
     binaryAir.Soundness channels [BINARY_TABLE_BUS_ID] fun _ => True := by
   open Binary in
   apply Air.soundness_of_rows
-  · intro inst _ hg i hi x hx
+  · -- on row `i`, given the guarantees of the lookups
+    intro inst _ hg i hi x hx
     have r : rowAt 2097152 i 0 = i := rowAt_zero hi
-    have hp := (Fact.out : 2 ^ 36 < p)
     have hp' : OP_XOR < p := by simp [OP_XOR]; omega
-    -- every byte triple is in the table, under the row's operation
+    -- every byte triple is in the table, under the row's operation: `a_k`, `b_k` are bytes and
+    -- `[b_op, a_k, b_k, c_k]` is an xor row or an and row
     have byte (k : ℕ) (hk : k < 8) :
         (inst.witness (1 + k) i).val < 2 ^ 8 ∧ (inst.witness (9 + k) i).val < 2 ^ 8 ∧
           ((inst.witness 0 i = (OP_XOR : ZMod p) ∧ (inst.witness (17 + k) i).val =
               (inst.witness (1 + k) i).val ^^^ (inst.witness (9 + k) i).val) ∨
             (inst.witness 0 i = (OP_AND : ZMod p) ∧ (inst.witness (17 + k) i).val =
               (inst.witness (1 + k) i).val &&& (inst.witness (9 + k) i).val)) := by
-      have g := binaryLookup_guarantees h_table (Air.guarantees_of_rowTerm hg (t := lookup k)
-        (by interval_cases k <;> simp [Air.rowTerms, binaryAir, lookup])
-        (by simp [lookup]) hi)
+      have g := binaryLookup_guarantees h_table (Air.guarantees_of_rowTerm hg (t := lookupTable k)
+        (by interval_cases k <;> simp [Air.rowTerms, binaryAir, lookupTable])
+        (by simp [lookupTable]) hi)
       simpa [Expr.eval, Air.env, bOp, freeA, freeB, freeC, rowAt_zero hi] using g
-    simp [Air.rowInteractions, Air.rowTerms, binaryAir, lookup, proveOp, padding] at hx
+    -- the interaction is one of the row's nine terms
+    simp [Air.rowInteractions, Air.rowTerms, binaryAir, lookupTable, proveOp, padding] at hx
     rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     -- the lookups are pulls, with no requirement
     any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _)
-    -- the operation: the first lookup fixes it to xor or and, and every byte agrees
+    -- the operation push: its requirement is the operation's meaning on the rebuilt limbs
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval, Air.env,
       bOp, chunk, freeA, freeB, freeC, r]
+    -- the operands' limbs being 32-bit is not needed: the bytes give it anyway
     intro _ _ _ _
+    -- the first lookup fixes the operation to xor or and, and every other lookup agrees, since
+    -- they share `b_op` and the two op codes are different field elements
     have hne := opAnd_ne_opXor (p := p) hp'
     rcases (byte 0 (by omega)).2.2 with ⟨hop, _⟩ | ⟨hop, _⟩
     · -- xor: every byte is xored
@@ -188,6 +202,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         obtain ⟨ha, hb, ⟨_, hc⟩ | ⟨hop', _⟩⟩ := byte k hk
         · exact ⟨ha, hb, hc⟩
         · exact absurd (hop'.symm.trans hop) hne
+      -- the eight bytes of `a`, `b` and `c`
       obtain ⟨ha0, hb0, hc0⟩ := bytes 0 (by omega)
       obtain ⟨ha1, hb1, hc1⟩ := bytes 1 (by omega)
       obtain ⟨ha2, hb2, hc2⟩ := bytes 2 (by omega)
@@ -197,6 +212,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       obtain ⟨ha6, hb6, hc6⟩ := bytes 6 (by omega)
       obtain ⟨ha7, hb7, hc7⟩ := bytes 7 (by omega)
       simp only [Nat.reduceAdd] at ha0 hb0 hc0 ha1 hb1 hc1 ha2 hb2 hc2 ha3 hb3 hc3 ha4 hb4 hc4 ha5 hb5 hc5 ha6 hb6 hc6 ha7 hb7 hc7
+      -- the bytes of `c` are bytes too
       have hc0' : (inst.witness 17 i).val < 2 ^ 8 := by
         rw [hc0]; exact Nat.xor_lt_two_pow ha0 hb0
       have hc1' : (inst.witness 18 i).val < 2 ^ 8 := by
@@ -213,10 +229,12 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         rw [hc6]; exact Nat.xor_lt_two_pow ha6 hb6
       have hc7' : (inst.witness 24 i).val < 2 ^ 8 := by
         rw [hc7]; exact Nat.xor_lt_two_pow ha7 hb7
+      -- each limb is the sum of its four bytes, with no wrap-around in the field
       simp only [limbs]
-      rw [val_bytes4 ha0 ha1 ha2 ha3, val_bytes4 ha4 ha5 ha6 ha7, val_bytes4 hb0 hb1 hb2 hb3,
-        val_bytes4 hb4 hb5 hb6 hb7, val_bytes4 hc0' hc1' hc2' hc3', val_bytes4 hc4' hc5' hc6' hc7',
+      rw [val_bytes4 hp ha0 ha1 ha2 ha3, val_bytes4 hp ha4 ha5 ha6 ha7, val_bytes4 hp hb0 hb1 hb2 hb3,
+        val_bytes4 hp hb4 hb5 hb6 hb7, val_bytes4 hp hc0' hc1' hc2' hc3', val_bytes4 hp hc4' hc5' hc6' hc7',
         hop, opSpec_xor hp']
+      -- so the result limbs are 32-bit, and the operation works byte by byte
       refine ⟨by omega, by omega, ?_⟩
       rw [xor_eight_bytes ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hb0 hb1 hb2 hb3 hb4 hb5 hb6 hb7,
         hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7]
@@ -228,6 +246,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         obtain ⟨ha, hb, ⟨hop', _⟩ | ⟨_, hc⟩⟩ := byte k hk
         · exact absurd (hop.symm.trans hop') hne
         · exact ⟨ha, hb, hc⟩
+      -- the eight bytes of `a`, `b` and `c`
       obtain ⟨ha0, hb0, hc0⟩ := bytes 0 (by omega)
       obtain ⟨ha1, hb1, hc1⟩ := bytes 1 (by omega)
       obtain ⟨ha2, hb2, hc2⟩ := bytes 2 (by omega)
@@ -237,6 +256,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       obtain ⟨ha6, hb6, hc6⟩ := bytes 6 (by omega)
       obtain ⟨ha7, hb7, hc7⟩ := bytes 7 (by omega)
       simp only [Nat.reduceAdd] at ha0 hb0 hc0 ha1 hb1 hc1 ha2 hb2 hc2 ha3 hb3 hc3 ha4 hb4 hc4 ha5 hb5 hc5 ha6 hb6 hc6 ha7 hb7 hc7
+      -- the bytes of `c` are bytes too
       have hc0' : (inst.witness 17 i).val < 2 ^ 8 := by
         rw [hc0]; exact Nat.and_lt_two_pow _ hb0
       have hc1' : (inst.witness 18 i).val < 2 ^ 8 := by
@@ -253,48 +273,50 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         rw [hc6]; exact Nat.and_lt_two_pow _ hb6
       have hc7' : (inst.witness 24 i).val < 2 ^ 8 := by
         rw [hc7]; exact Nat.and_lt_two_pow _ hb7
+      -- each limb is the sum of its four bytes, with no wrap-around in the field
       simp only [limbs]
-      rw [val_bytes4 ha0 ha1 ha2 ha3, val_bytes4 ha4 ha5 ha6 ha7, val_bytes4 hb0 hb1 hb2 hb3,
-        val_bytes4 hb4 hb5 hb6 hb7, val_bytes4 hc0' hc1' hc2' hc3', val_bytes4 hc4' hc5' hc6' hc7',
+      rw [val_bytes4 hp ha0 ha1 ha2 ha3, val_bytes4 hp ha4 ha5 ha6 ha7, val_bytes4 hp hb0 hb1 hb2 hb3,
+        val_bytes4 hp hb4 hb5 hb6 hb7, val_bytes4 hp hc0' hc1' hc2' hc3', val_bytes4 hp hc4' hc5' hc6' hc7',
         hop, opSpec_and hp']
+      -- so the result limbs are 32-bit, and the operation works byte by byte
       refine ⟨by omega, by omega, ?_⟩
       rw [and_eight_bytes ha0 ha1 ha2 ha3 ha4 ha5 ha6 ha7 hb0 hb1 hb2 hb3 hb4 hb5 hb6 hb7,
         hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7]
   · -- the padding: it pulls `padding_size` copies of `0 xor 0 = 0`; whatever its multiplicity,
     -- that message is true
     intro inst _ _ x hx
-    simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, Binary.lookup,
+    simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, lookupTable,
       Binary.proveOp, Binary.padding] at hx
     subst hx
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
-    have hp := (Fact.out : 2 ^ 36 < p)
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs,
       opSpec_xor (show OP_XOR < p by simp [OP_XOR]; omega)]
-  · intros
+  · -- the spec is `True`
+    intros
     trivial
 
 /-- Binary relies on the binary table bus only, and adds requirements to the operation bus
 only. -/
 def binaryFormal (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) :
+    (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p) :
     FormalAir (ZMod p) channels where
   air := binaryAir
   guaranteeBuses := [BINARY_TABLE_BUS_ID]
-  soundness := binaryAir_soundness channels h_op h_table
+  soundness := binaryAir_soundness channels h_op h_table hp
   requirementBuses := [OPERATION_BUS_ID]
   requirementBuses_complete := by
     intro inst _ x hx hbus
     simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hx
     rcases hx with ⟨i, _, hx⟩ | hx
-    · simp [Air.rowInteractions, Air.rowTerms, binaryAir, Binary.lookup, Binary.proveOp,
+    · simp [Air.rowInteractions, Air.rowTerms, binaryAir, Binary.lookupTable, Binary.proveOp,
         Binary.padding] at hx
       rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _)
       simp [BusTerm.eval] at hbus
-    · simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, Binary.lookup,
+    · simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, Binary.lookupTable,
         Binary.proveOp, Binary.padding] at hx
       subst hx
       simp [BusTerm.eval] at hbus

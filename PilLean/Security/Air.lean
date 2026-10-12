@@ -69,8 +69,19 @@ theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
   obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
 
-/-- Soundness from a proof for each row and one for the once-per-instance terms. Both may use
-the constraints and guarantees of the whole instance. -/
+/-- Soundness from a proof for each row and one for the once-per-instance terms.
+
+`Air.Soundness` asks, for every instance whose constraints and guarantees hold, that every
+interaction of the instance meets its requirement and that the spec holds. The interactions
+of an instance are those of its row-scope terms on each row, followed by those of its
+instance-scope terms, so this theorem splits the goal into three:
+
+* `rows`: on each row `i`, the interactions of that row meet their requirements;
+* `inst_terms`: the once-per-instance interactions meet their requirements;
+* `spec`: the spec holds.
+
+Each of the three may use the constraints and guarantees of the whole instance, not only of
+its own row. -/
 theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
     (Spec : Instance F → Prop)
     (rows : ∀ inst : Instance F, air.ConstraintsHold inst →
@@ -83,8 +94,10 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : 
     (spec : ∀ inst : Instance F, air.ConstraintsHold inst →
       air.Guarantees channels guaranteeBuses inst → Spec inst) :
     air.Soundness channels guaranteeBuses Spec := by
+  -- take an instance whose constraints and guarantees hold; the spec is given directly
   intro inst h_constraints h_guarantees
   refine ⟨?_, spec inst h_constraints h_guarantees⟩
+  -- each of its interactions comes from a row or from the once-per-instance terms
   intro x hx
   simp only [interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hx
   rcases hx with ⟨i, hi, hx⟩ | hx

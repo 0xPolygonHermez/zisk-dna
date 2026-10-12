@@ -8,7 +8,7 @@ import PilLean.Examples.Utils.ZMod
 # The binary table
 
 A cut-down `state-machines/binary/pil/binary_table.pil`: the table of byte operations that the
-Binary AIR looks up, here with xor and and.
+Binary AIR looks up.
 
 ```
 airtemplate BinaryTable(const int N = 2**17) {
@@ -20,8 +20,6 @@ airtemplate BinaryTable(const int N = 2**17) {
     lookup_proves(BINARY_TABLE_ID, [OP, A, B, C], multiplicity);
 }
 ```
-
-The first 2¹⁶ rows hold every pair of bytes with their xor, the next 2¹⁶ with their and.
 -/
 
 namespace PilLean.Examples.Zisk
@@ -100,17 +98,32 @@ def binaryTableAir : Air where
   busTerms := [lookupProves BINARY_TABLE_BUS_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0]
     (.witness 0 0)]
 
-/-- The table is sound in every system that gives its bus the meaning `binaryTable`. -/
+/-- The table is sound in every system that gives its bus the meaning `binaryTable`.
+
+Its soundness reduces to one thing: every interaction of the table must satisfy its
+requirements, since it relies on no bus and its spec is `True`. Its only interaction is, on each
+row `i`, the push of `[OP(i), A(i), B(i), C(i)]` with the prover's multiplicity. Its requirement
+is the channel's predicate on that message, and the message is made of fixed columns only, so
+it holds whatever the multiplicity: `A(i)` and `B(i)` are bytes by construction, and the first
+`2¹⁶` rows hold xors, the others ands. The columns are natural numbers read back from the field
+with `.val`, which needs every value below `p`: all values are bytes, so `2⁸ < p` suffices. -/
 theorem binaryTableAir_soundness (channels : Channels (ZMod p))
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 8 < p) :
     binaryTableAir.Soundness channels [] fun _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · -- The rows: the table relies on no guarantee, so the constraints and guarantees go unused.
+    intro inst _ _ i hi x hx
+    -- Unfold the row interactions for the binary table AIR.
     simp [Air.rowInteractions, Air.rowTerms, binaryTableAir] at hx
+    -- The only interaction of row `i` is the push of `[OP(i), A(i), B(i), C(i)]` on the binary
+    -- table bus, whose channel is `binaryTable`.
     subst hx
     show Interaction.Requirements (channels BINARY_TABLE_BUS_ID) _ _
     rw [h_table]
+    -- The size of the message, and the multiplicity being neither -1 nor 0, are not needed: the
+    -- row satisfies the predicate whatever the multiplicity.
     intro _ _ _
+    -- Establish the bounds and properties of the table's columns for all the rows.
     have hi : i < 131072 := hi
     have r : rowAt 131072 i 0 = i := rowAt_zero hi
     have hA : tableA i < 2 ^ 8 := Nat.mod_lt _ (by norm_num)
@@ -120,18 +133,26 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p))
       split
       · exact Nat.xor_lt_two_pow hA hB
       · exact Nat.and_lt_two_pow _ hB
+    -- The columns are below `p` (bytes, and `2⁸ < p`), so reading them back from the field gives
+    -- the same numbers: the predicate is now about the columns themselves.
     simp [BusTerm.eval, Channel.toRaw, binaryTable, Interaction.msgVector, Air.env, r,
       Nat.mod_eq_of_lt (show tableA i < p by omega),
       Nat.mod_eq_of_lt (show tableB i < p by omega), Nat.mod_eq_of_lt (show tableC i < p by omega)]
+    -- `A(i)` and `B(i)` are bytes.
     refine ⟨hA, hB, ?_⟩
+    -- Prove the requirement for this row based on the established bounds and properties.
     by_cases h : i < 65536
-    · left
+    · -- The first half of the table holds xors.
+      left
       simp [tableOp, tableC, h]
-    · right
+    · -- The second half holds ands.
+      right
       simp [tableOp, tableC, h]
-  · intro inst _ _ x hx
+  · -- The table has no once-per-instance terms.
+    intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryTableAir] at hx
-  · intros
+  · -- The spec is `True`.
+    intros
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `binaryTable`. -/
