@@ -1,0 +1,88 @@
+// Diagrams for the pil-lean talk. Styling lives here, content in main.typ.
+#import "@preview/fletcher:0.5.8" as fletcher: diagram, node, edge
+#import "template.typ": palette
+
+// An AIR box
+#let air-node(pos, label, name: none, tint: palette.accent) = node(
+  pos, label, name: name,
+  fill: tint.transparentize(88%), stroke: 0.8pt + tint,
+  corner-radius: 4pt, inset: 7pt,
+)
+
+// A bus, drawn as a rounded pill
+#let bus-node(pos, label, name: none) = node(
+  pos, text(size: 0.8em, fill: palette.gold, weight: "semibold", label), name: name,
+  fill: palette.light-gold, stroke: (paint: palette.gold, thickness: 0.7pt, dash: "dashed"),
+  corner-radius: 9pt, inset: 5pt,
+)
+
+// A global term (part of the proof as a whole, not of an AIR)
+#let global-node(pos, label, name: none) = node(
+  pos, text(size: 0.8em, label), name: name,
+  fill: palette.corollary-bg, stroke: (paint: palette.muted-ink, thickness: 0.6pt, dash: "dotted"),
+  corner-radius: 3pt, inset: 5pt,
+)
+
+#let push-edge(..args) = edge(..args, "-|>", stroke: 0.9pt + palette.accent)
+#let pull-edge(..args) = edge(..args, "<|-", stroke: (paint: palette.gold, thickness: 0.9pt))
+#let bad-edge(..args) = edge(..args, "-|>", stroke: (paint: red.darken(20%), thickness: 0.9pt, dash: "dashed"))
+
+// Push/pull through a bus
+#let bus-flow = diagram(
+  spacing: (52mm, 8mm),
+  label-sep: 6pt,
+  air-node((0, 0), [*Provider AIR* \ #text(size: 0.8em)[`proves` (push)]], name: <p>),
+  bus-node((1, 0), [bus $b$, meaning $P_b$], name: <b>),
+  air-node((2, 0), [*Consumer AIR* \ #text(size: 0.8em)[`assumes` (pull)]], name: <c>, tint: palette.gold),
+  push-edge(<p>, <b>, text(size: 0.75em)[must *establish* $P_b (v)$], label-side: right),
+  edge(<b>, <c>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt), text(size: 0.75em)[may *assume* $P_b (v)$], label-side: right),
+)
+
+// The circularity problem
+#let circular = diagram(
+  spacing: (16mm, 10mm),
+  air-node((0, 0), [*Liar AIR* \ #text(size: 0.8em)[row $i$: pull $[x_i]$, push $[x_i]$]], name: <l>, tint: red.darken(20%)),
+  bus-node((1.6, 0), [bus: $P(x) =$ "$x$ is prime"], name: <b>),
+  edge(<l>, <b>, "-|>", bend: 30deg, stroke: 0.9pt + red.darken(20%), text(size: 0.72em)[push $[x]$: needs $P(x)$]),
+  edge(<b>, <l>, "-|>", bend: 30deg, stroke: 0.9pt + red.darken(20%), text(size: 0.72em)[pull $[x]$: gets $P(x)$]),
+)
+
+// The ZisK example system, left to right: providers, their buses, operators,
+// the operation bus, Main, its state bus and the global terms.
+#let zisk-system = {
+  set text(size: 0.78em)
+  diagram(
+    spacing: (11mm, 7mm),
+    // providers
+    air-node((0, 0), [RangeTable \ #text(size: 0.85em)[$[0, 2^16 - 1]$]], name: <rt>),
+    air-node((0, 1), [BinaryTable \ #text(size: 0.85em)[xor, and on bytes]], name: <bt>),
+    air-node((0, 2), [Rom \ #text(size: 0.85em)[$[p c, "op"]$]], name: <rom>),
+    // their buses
+    bus-node((1, 0), [range16], name: <brange>),
+    bus-node((1, 1), [binary table], name: <bbt>),
+    bus-node((1, 2), [rom], name: <brom>),
+    // operators
+    air-node((2, 0), [BinaryAdd \ #text(size: 0.85em)[add]], name: <badd>),
+    air-node((2, 1), [Binary \ #text(size: 0.85em)[xor, and]], name: <bin>),
+    bus-node((3, 0.5), [operation], name: <bop>),
+    // main and its state
+    air-node((4, 1), [*Main* \ #text(size: 0.85em)[one step per row]], name: <main>, tint: palette.gold),
+    bus-node((5, 1), [main state], name: <bstate>),
+    global-node((6, 0), [global push \ $[0, a_"in", b_"in"]$], name: <gin>),
+    global-node((6, 2), [global pull \ $["size", dots, c_"out"]$], name: <gout>),
+    // edges
+    push-edge(<rt>, <brange>),
+    push-edge(<bt>, <bbt>),
+    push-edge(<rom>, <brom>),
+    pull-edge(<badd>, <brange>),
+    pull-edge(<bin>, <bbt>),
+    push-edge(<badd>, <bop>),
+    push-edge(<bin>, <bop>),
+    pull-edge(<main>, <bop>),
+    edge(<brange>, (1, -0.75), (4, -0.75), <main>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
+    edge(<brom>, (4, 2), <main>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
+    edge(<main>, <bstate>, "<|-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
+    edge(<gin>, (5, 0), <bstate>, "-|>", stroke: 0.9pt + palette.accent),
+    edge(<bstate>, (5, 2), <gout>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
+  )
+}
