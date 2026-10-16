@@ -4,14 +4,14 @@ A Lean 4 framework for proving that AIRs written in [PIL](https://github.com/0xP
 
 The verifier of a proof system only checks polynomial identities and bus balance. PIL Lean states
 what an AIR is *meant* to establish, and proves that every witness the verifier accepts
-establishes it. For the ZisK example the final statement is about public inputs only: if the
-verifier accepts, the public output is what the program computes.
+establishes it. For ZisK the final statement is about public inputs only: if the verifier
+accepts, the public output is what the program computes.
 
 ## Status
 
-- `lake build` succeeds, with no `sorry`. The main theorems depend only on Lean's standard axioms
-  (`propext`, `Classical.choice`, `Quot.sound`); `PilLean/Axioms.lean` checks this as part of the
-  build, and CI runs it on every push.
+- `lake build` succeeds, with no `sorry`; CI runs it on every push, with warnings as errors. The
+  framework's main theorems depend only on Lean's standard axioms (`propext`, `Classical.choice`,
+  `Quot.sound`), which `PilLean/Axioms.lean` checks as part of the build.
 - AIRs are written by hand in the IR, transcribed from their PIL source, which is quoted in each
   file's docstring. There is no PIL front end yet.
 - Not modelled yet: the PIOP (balance is taken as something the verifier checks, as a lookup
@@ -40,8 +40,10 @@ verifier accepts, the public output is what the program computes.
 
 ## Layout
 
+Three Lean libraries, built together by `lake build`:
+
 ```
-PilLean/
+PilLean/         the framework
   IR/            Expr.lean, Air.lean: expressions, bus terms and AIRs, as data
   Semantics/     Interaction.lean: interactions and bus balance
                  Air.lean: evaluating an AIR on an instance
@@ -49,10 +51,18 @@ PilLean/
   Security/      Channel.lean: channels, guarantees and requirements, normal channels
                  Air.lean: soundness of one AIR, and splitting it into rows
                  System.lean: soundness of an ordered system of AIRs
-  Examples/      
-  Axioms.lean    the trust base: the axioms of the main theorems, checked at build time
+  Std/           the PIL std library: lookups, permutations, direct updates, range checks,
+                 range tables
+  Utils/         arithmetic in ZMod p and on bytes
+  Axioms.lean    the trust base of the framework's theorems, checked at build time
+Zisk/            ZisK, the goal
+  Operations.lean, OperationChannel.lean: the operation bus and its meaning
+  Airs/          Main, Binary, BinaryAdd, BinaryTable, Rom
+  System.lean    the system and its soundness, down to the public inputs
+Examples/        small examples, one feature each
+  FibonacciSq/   squares modulo a public module, with inputs and output through a global term
 docs/
-  presentation/  slides on the current state of the project (Typst), see its README
+  presentation/  slides on the state of the project (Typst), see its README
 ```
 
 ## Building

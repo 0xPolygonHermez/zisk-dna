@@ -8,7 +8,7 @@ Facts about natural-number representatives (`ZMod.val`) that AIR proofs use to m
 equations to equations on numbers, when nothing wraps around `p`.
 -/
 
-namespace PilLean.Examples.Utils
+namespace PilLean.Utils
 
 variable {p : ℕ}
 
@@ -82,4 +82,4 @@ theorem val_le_one_of_bool [Fact p.Prime] {x : ZMod p} (h : x * (1 - x) = 0) : x
   · rw [sub_eq_zero] at h
     rw [← h, ZMod.val_one]
 
-end PilLean.Examples.Utils
+end PilLean.Utils

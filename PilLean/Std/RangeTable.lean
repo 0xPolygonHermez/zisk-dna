@@ -1,6 +1,6 @@
 import Mathlib.Algebra.Field.ZMod
 import PilLean.Security.Air
-import PilLean.Examples.Std.RangeCheck
+import PilLean.Std.RangeCheck
 
 /-!
 # Range tables
@@ -20,7 +20,7 @@ remaining row. Every message it proves is in the range, which needs `min ≤ max
 is complete when `N > max - min`, so that every value of the range has a row.
 -/
 
-namespace PilLean.Examples.Std
+namespace PilLean.Std
 
 variable {p : ℕ}
 
@@ -114,4 +114,4 @@ def rangeTableFormal (min max N : ℕ) (channels : Channels (ZMod p))
   guaranteeBuses := []
   soundness := rangeTableAir_soundness min max N channels h_channel h_le hp
 
-end PilLean.Examples.Std
+end PilLean.Std

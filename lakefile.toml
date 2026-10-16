@@ -1,12 +1,21 @@
 name = "PilLean"
 version = "0.1.0"
-defaultTargets = ["PilLean"]
+defaultTargets = ["PilLean", "Zisk", "Examples"]
 
 [leanOptions]
 autoImplicit = false
 
+# The framework
 [[lean_lib]]
 name = "PilLean"
+
+# ZisK, proved sound with the framework
+[[lean_lib]]
+name = "Zisk"
+
+# Small examples, one feature each
+[[lean_lib]]
+name = "Examples"
 
 [[require]]
 name = "mathlib"

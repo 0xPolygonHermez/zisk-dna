@@ -1,10 +1,10 @@
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import PilLean.Security.Air
-import PilLean.Examples.Std.RangeTable
-import PilLean.Examples.Zisk.OperationChannel
-import PilLean.Examples.Zisk.Airs.Rom
-import PilLean.Examples.Utils.ZMod
+import PilLean.Std.RangeTable
+import Zisk.OperationChannel
+import Zisk.Airs.Rom
+import PilLean.Utils.ZMod
 
 /-!
 # Main
@@ -53,11 +53,13 @@ airtemplate Main(const int N) {
 ```
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 /-! ## Main's state bus
 
@@ -646,4 +648,4 @@ def mainFormal (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channels : Channe
       val_add_one_of_lt (by have := (spec.ops (N - 1) hj).1; omega), spec.pc_val hsize (N - 1) hj]
     omega
 
-end PilLean.Examples.Zisk
+end Zisk

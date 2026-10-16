@@ -1,13 +1,13 @@
 import Mathlib.Data.Nat.Pairing
-import PilLean.Examples.Std.Lookup
+import PilLean.Std.Lookup
 
 /-!
 # Range checks
 
-The table that proves a range is `PilLean.Examples.Std.rangeTableAir`.
+The table that proves a range is `PilLean.Std.rangeTableAir`.
 -/
 
-namespace PilLean.Examples.Std
+namespace PilLean.Std
 
 /-- Bus IDs from here on belong to ranges. -/
 def RANGE_BUS_ID_BASE : ℕ := 2 ^ 20
@@ -41,4 +41,4 @@ theorem rangeBusId_ne_of_lt {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (min m
 @[simp] def rangeCheck (expression : Expr) (min max : ℕ) : BusTerm :=
   lookupAssumes (rangeBusId min max) [expression]
 
-end PilLean.Examples.Std
+end PilLean.Std

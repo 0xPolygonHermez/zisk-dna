@@ -1,9 +1,9 @@
 import Mathlib.Tactic.IntervalCases
 import PilLean.Security.Air
-import PilLean.Examples.Std.RangeTable
-import PilLean.Examples.Std.Permutation
-import PilLean.Examples.Utils.ZMod
-import PilLean.Examples.FibonacciSq.Defs
+import PilLean.Std.RangeTable
+import PilLean.Std.Permutation
+import PilLean.Utils.ZMod
+import Examples.FibonacciSq.Defs
 
 /-!
 # Module
@@ -42,11 +42,13 @@ The range checks make both equations hold on the values, since neither side reac
 `1 ≤ module < 2³²`, and for any other value no row can be proved.
 -/
 
-namespace PilLean.Examples.FibonacciSq
+namespace Examples.FibonacciSq
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ}
 
@@ -190,4 +192,4 @@ def moduleFormal (channels : Channels (ZMod p))
       simp [BusTerm.eval] at hbus
     · simp [Air.instanceInteractions, Air.instanceTerms, moduleAir, ModuleAir.proveRem] at hy
 
-end PilLean.Examples.FibonacciSq
+end Examples.FibonacciSq

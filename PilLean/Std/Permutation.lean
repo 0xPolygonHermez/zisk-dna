@@ -9,7 +9,7 @@ proving side has a free multiplicity, so that one row can serve many. What the v
 is the same balance.
 -/
 
-namespace PilLean.Examples.Std
+namespace PilLean.Std
 
 /-- `permutation_proves(busid, expressions, sel)` -/
 @[simp] def permutationProves (busid : ℕ) (expressions : List Expr) (sel : Expr := 1) : BusTerm :=
@@ -20,4 +20,4 @@ namespace PilLean.Examples.Std
     BusTerm :=
   { kind := .assumes, busId := busid, mult := sel, msg := expressions }
 
-end PilLean.Examples.Std
+end PilLean.Std

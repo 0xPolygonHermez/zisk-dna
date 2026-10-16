@@ -1,5 +1,5 @@
-import PilLean.Examples.Std.Lookup
-import PilLean.Examples.Std.Direct
+import PilLean.Std.Lookup
+import PilLean.Std.Direct
 
 /-!
 # The operation bus
@@ -7,9 +7,11 @@ import PilLean.Examples.Std.Direct
 ZisK's `pil/opids.pil` and the operation-bus helpers of `pil/operations.pil`.
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Std
+open PilLean
+
+open PilLean.Std
 
 /-- The bus ID for operation messages. -/
 def OPERATION_BUS_ID : ℕ := 5000
@@ -51,4 +53,4 @@ per instance. -/
   directUpdateAssumes OPERATION_BUS_ID
     (operationMsg op [.const 0, .const 0] [.const 0, .const 0] [.const 0, .const 0]) paddingSize
 
-end PilLean.Examples.Zisk
+end Zisk

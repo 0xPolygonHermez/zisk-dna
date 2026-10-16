@@ -8,7 +8,7 @@ The number a little-endian list of bytes stands for, and why bitwise operations 
 byte by byte: xor commutes with the decomposition.
 -/
 
-namespace PilLean.Examples.Utils
+namespace PilLean.Utils
 
 /-- The number the little-endian bytes `[b₀, b₁, …]` stand for: `b₀ + 2⁸ b₁ + 2¹⁶ b₂ + …`. -/
 def bytesValue : List ℕ → ℕ
@@ -65,4 +65,4 @@ theorem and_bytesValue :
   | [], _ :: _, hlen, _, _ => by simp at hlen
   | _ :: _, [], hlen, _, _ => by simp at hlen
 
-end PilLean.Examples.Utils
+end PilLean.Utils

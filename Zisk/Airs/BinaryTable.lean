@@ -1,8 +1,8 @@
 import Mathlib.Data.Nat.Bitwise
 import PilLean.Security.Air
-import PilLean.Examples.Std.Lookup
-import PilLean.Examples.Zisk.Operations
-import PilLean.Examples.Utils.ZMod
+import PilLean.Std.Lookup
+import Zisk.Operations
+import PilLean.Utils.ZMod
 
 /-!
 # The binary table
@@ -22,11 +22,13 @@ airtemplate BinaryTable(const int N = 2**17) {
 ```
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ}
 
@@ -163,4 +165,4 @@ def binaryTableFormal (channels : Channels (ZMod p))
   guaranteeBuses := []
   soundness := binaryTableAir_soundness channels h_table hp
 
-end PilLean.Examples.Zisk
+end Zisk

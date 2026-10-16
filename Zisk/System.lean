@@ -1,10 +1,10 @@
 import PilLean.Security.System
-import PilLean.Examples.Std.RangeTable
-import PilLean.Examples.Zisk.Airs.BinaryTable
-import PilLean.Examples.Zisk.Airs.BinaryAdd
-import PilLean.Examples.Zisk.Airs.Binary
-import PilLean.Examples.Zisk.Airs.Rom
-import PilLean.Examples.Zisk.Airs.Main
+import PilLean.Std.RangeTable
+import Zisk.Airs.BinaryTable
+import Zisk.Airs.BinaryAdd
+import Zisk.Airs.Binary
+import Zisk.Airs.Rom
+import Zisk.Airs.Main
 
 /-!
 # The ZisK system
@@ -32,11 +32,13 @@ The prover may use any number of Main instances. The public output is the result
 step of the last one: it is the only push that can match the final state.
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
@@ -304,4 +306,4 @@ theorem ziskSystem_correct (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize
   -- and the second operand of the state after the last step is that step's result
   rw [run, Nat.sub_add_cancel hs, ← g]
 
-end PilLean.Examples.Zisk
+end Zisk

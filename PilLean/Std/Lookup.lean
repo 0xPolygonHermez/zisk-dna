@@ -4,7 +4,7 @@ import PilLean.IR.Air
 # Lookups
 -/
 
-namespace PilLean.Examples.Std
+namespace PilLean.Std
 
 /-- `lookup_proves(busid, expressions, mul)` -/
 @[simp] def lookupProves (busid : ℕ) (expressions : List Expr) (mul : Expr := 1) : BusTerm :=
@@ -14,4 +14,4 @@ namespace PilLean.Examples.Std
 @[simp] def lookupAssumes (busid : ℕ) (expressions : List Expr) (sel : Expr := 1) : BusTerm :=
   { kind := .assumes, busId := busid, mult := sel, msg := expressions }
 
-end PilLean.Examples.Std
+end PilLean.Std

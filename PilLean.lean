@@ -14,11 +14,16 @@ import PilLean.Security.Channel
 import PilLean.Security.Air
 import PilLean.Security.System
 
--- Examples: the ZisK system
-import PilLean.Examples.Zisk.System
+-- Std: the PIL std library (lookups, permutations, direct updates, range checks, range tables)
+import PilLean.Std.Lookup
+import PilLean.Std.Permutation
+import PilLean.Std.Direct
+import PilLean.Std.RangeCheck
+import PilLean.Std.RangeTable
 
--- Examples: FibonacciSq, squares modulo a public module
-import PilLean.Examples.FibonacciSq.System
+-- Utils: arithmetic in `ZMod p` and on bytes
+import PilLean.Utils.ZMod
+import PilLean.Utils.Bytes
 
--- The trust base: the main theorems depend only on Lean's standard axioms
+-- The trust base: the framework's theorems depend only on Lean's standard axioms
 import PilLean.Axioms

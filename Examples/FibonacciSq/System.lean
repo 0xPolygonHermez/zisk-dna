@@ -1,7 +1,7 @@
 import PilLean.Security.System
-import PilLean.Examples.Std.RangeTable
-import PilLean.Examples.FibonacciSq.Module
-import PilLean.Examples.FibonacciSq.Fibonacci
+import PilLean.Std.RangeTable
+import Examples.FibonacciSq.Module
+import Examples.FibonacciSq.Fibonacci
 
 /-!
 # The FibonacciSq system
@@ -21,9 +21,11 @@ instance, whose air values are the public inputs. With none, or with two, the bu
 balance.
 -/
 
-namespace PilLean.Examples.FibonacciSq
+namespace Examples.FibonacciSq
 
-open PilLean.Examples.Std
+open PilLean
+
+open PilLean.Std
 
 variable {p : ℕ}
 
@@ -139,4 +141,4 @@ theorem fibonacciSq_correct (publics : ℕ → ZMod p)
   exact g (by simp [Interaction.SameSize, BusTerm.eval, ioCheck, Channel.toRaw])
     (by simp [BusTerm.eval, BusKind.sign, ioCheck])
 
-end PilLean.Examples.FibonacciSq
+end Examples.FibonacciSq

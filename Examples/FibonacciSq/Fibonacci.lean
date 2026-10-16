@@ -1,6 +1,6 @@
-import PilLean.Examples.FibonacciSq.Defs
-import PilLean.Examples.FibonacciSq.Module
-import PilLean.Examples.Std.Direct
+import Examples.FibonacciSq.Defs
+import Examples.FibonacciSq.Module
+import PilLean.Std.Direct
 
 /-!
 # FibonacciSquare
@@ -30,11 +30,13 @@ input/output bus; the system pulls `[in1, in2, out]` from it with a global term,
 values to the public inputs.
 -/
 
-namespace PilLean.Examples.FibonacciSq
+namespace Examples.FibonacciSq
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ}
 
@@ -269,4 +271,4 @@ def fibonacciSquareFormal (channels : Channels (ZMod p))
       subst hy
       simp [BusTerm.eval] at hbus
 
-end PilLean.Examples.FibonacciSq
+end Examples.FibonacciSq

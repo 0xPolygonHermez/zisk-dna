@@ -16,7 +16,7 @@ public module;
 ```
 -/
 
-namespace PilLean.Examples.FibonacciSq
+namespace Examples.FibonacciSq
 
 /-- The bus ID of the module bus, `MODULE_ID` in the PIL. -/
 def MODULE_BUS_ID : ℕ := 1
@@ -35,4 +35,4 @@ def OUT : ℕ := 2
 /-- `module`: the modulus every step reduces by. -/
 def MODULE : ℕ := 3
 
-end PilLean.Examples.FibonacciSq
+end Examples.FibonacciSq

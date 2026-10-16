@@ -1,9 +1,9 @@
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Ring
 import PilLean.Security.Air
-import PilLean.Examples.Zisk.OperationChannel
-import PilLean.Examples.Utils.Bytes
-import PilLean.Examples.Zisk.Airs.BinaryTable
+import Zisk.OperationChannel
+import PilLean.Utils.Bytes
+import Zisk.Airs.BinaryTable
 
 /-!
 # Binary (xor and and)
@@ -40,11 +40,13 @@ airtemplate Binary(const int N = 2**21) {
 Padding rows are `0 xor 0 = 0`, with `b_op = OP_XOR`.
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ} [Fact p.Prime]
 
@@ -321,4 +323,4 @@ def binaryFormal (channels : Channels (ZMod p))
       subst hx
       simp [BusTerm.eval] at hbus
 
-end PilLean.Examples.Zisk
+end Zisk

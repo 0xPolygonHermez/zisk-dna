@@ -1,7 +1,7 @@
 import Mathlib.Algebra.Field.ZMod
 import PilLean.Security.Channel
-import PilLean.Examples.Zisk.Operations
-import PilLean.Examples.Utils.ZMod
+import Zisk.Operations
+import PilLean.Utils.ZMod
 
 /-!
 # The meaning of the operation bus
@@ -16,9 +16,11 @@ The meaning is split in two:
 * `OpSpec`, what each operation computes. Adding an operation means adding a clause to it.
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
+
+open PilLean.Utils
 
 variable {p : ℕ}
 
@@ -87,4 +89,4 @@ def operation : Channel (ZMod p) where
     v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
       OpSpec v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6])
 
-end PilLean.Examples.Zisk
+end Zisk

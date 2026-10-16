@@ -1,7 +1,7 @@
 import PilLean.Security.Air
-import PilLean.Examples.Std.Lookup
-import PilLean.Examples.Zisk.Operations
-import PilLean.Examples.Utils.ZMod
+import PilLean.Std.Lookup
+import Zisk.Operations
+import PilLean.Utils.ZMod
 
 /-!
 # The ROM
@@ -21,11 +21,13 @@ airtemplate Rom(const int N, const int program[N]) {
 Row `r` proves `[r, program r]`: step `r` of the program runs operation `program r`.
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ}
 
@@ -105,4 +107,4 @@ def romFormal (program : ℕ → ℕ) (size : ℕ) (channels : Channels (ZMod p)
   guaranteeBuses := []
   soundness := romAir_soundness program size channels h_rom hsize
 
-end PilLean.Examples.Zisk
+end Zisk

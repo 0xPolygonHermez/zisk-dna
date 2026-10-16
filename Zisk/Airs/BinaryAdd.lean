@@ -2,9 +2,9 @@ import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
 import PilLean.Security.Air
-import PilLean.Examples.Std.RangeTable
-import PilLean.Examples.Zisk.OperationChannel
-import PilLean.Examples.Utils.ZMod
+import PilLean.Std.RangeTable
+import Zisk.OperationChannel
+import PilLean.Utils.ZMod
 
 /-!
 # BinaryAdd
@@ -43,11 +43,13 @@ Every row proves one addition. The AIR does not range-check `a` and `b`, so what
 conditional: if the operand limbs are below 2³², the result limbs encode the sum modulo 2⁶⁴.
 -/
 
-namespace PilLean.Examples.Zisk
+namespace Zisk
 
-open PilLean.Examples.Utils
+open PilLean
 
-open PilLean.Examples.Std
+open PilLean.Utils
+
+open PilLean.Std
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
@@ -215,4 +217,4 @@ def binaryAddFormal (channels : Channels (ZMod p))
       subst hx
       simp [BusTerm.eval] at hbus
 
-end PilLean.Examples.Zisk
+end Zisk

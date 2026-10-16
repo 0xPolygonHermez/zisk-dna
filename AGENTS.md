@@ -10,24 +10,36 @@ Run this before finishing a change; CI (`.github/workflows/ci.yml`) runs the sam
 lake build --wfail   # warnings fail, including `sorry`
 ```
 
-- `PilLean/Axioms.lean` pins the axioms of the main theorems with `#guard_msgs`. If a theorem
-  there starts to depend on `sorryAx` or a new axiom, the build fails: fix the proof, never the
-  expected message. Add new headline theorems to it.
+- `PilLean/Axioms.lean` pins the axioms of the framework's main theorems with `#guard_msgs`. If a
+  theorem there starts to depend on `sorryAx` or a new axiom, the build fails: fix the proof,
+  never the expected message. ZisK and the examples rely on `--wfail` to catch a `sorry`.
 - A statement may be left as `sorry` while work is in progress, but not on `main`.
 - To try a statement without touching the repo, write a scratch file outside it and run
   `lake env lean <file>`.
 
 ## Layering
 
-Imports go one way: `IR` → `Semantics` → `Security` → `Examples`.
+Three libraries, and imports go one way: `PilLean` → `Zisk`, and `PilLean` → `Examples`. The
+framework never imports ZisK or the examples, and ZisK never imports the examples.
+
+Within `PilLean`: `IR` → `Semantics` → `Security` → `Std`.
 
 - `IR/`: AIRs as data. No field: constants are integers. Nothing about proofs.
 - `Semantics/`: what the verifier checks: evaluation, interactions, balance, `System.Accepts`.
   It never mentions channels.
 - `Security/`: what a proof adds: channels (`Channel.lean`), soundness of one AIR (`Air.lean`)
   and of an ordered system (`System.lean`).
-- `Examples/`: concrete AIRs. Each one is a transcription of PIL, with the PIL source quoted in
-  the file's docstring; keep the two in sync. `Std/` mirrors the PIL std library helpers.
+- `Std/`: the PIL std library helpers, and the range table with its proof. `Utils/`: arithmetic
+  lemmas.
+
+`Zisk/` is the goal: ZisK's buses, AIRs and system (namespace `Zisk`). Its AIRs follow ZisK's PIL,
+quoted in each file's docstring, and may deviate from it where a variant is more efficient or
+easier to verify: say so in the docstring, and why.
+
+`Examples/` are small and self-contained, one feature of the framework each (namespace
+`Examples.<Name>`). They double as tests of the framework.
+
+Code outside `PilLean` sits outside its namespace: start each file with `open PilLean`.
 
 ## Vocabulary
 
@@ -45,17 +57,16 @@ Use these words consistently, in code and docstrings.
 
 ## Adding an AIR
 
-1. Define it in `Examples/…/Airs/<Name>.lean`, quoting its PIL. Name the columns with small `def`s
-   (`a i`, `cout i`, …) rather than raw indices.
+1. Define it in `Zisk/Airs/<Name>.lean`, or in its example's folder, quoting its PIL. Name the
+   columns with small `def`s (`a i`, `cout i`, …) rather than raw indices.
 2. Give each bus it uses a `Channel`, or reuse one, in a file of its own if several AIRs share it.
 3. Prove `<name>Air_soundness` for *every* channel assignment that gives its buses their meaning
    (hypotheses like `h_op : channels OPERATION_BUS_ID = operation.toRaw`). Use
    `Air.soundness_of_rows` when the argument is per row.
 4. Wrap it in a `FormalAir` with the smallest R_k and Q_k the proof allows. Leaving a bus out of
    Q_k means proving `requirementBuses_complete`: its requirements hold from the constraints alone.
-5. Add it to its example's system (`Examples/Zisk/System.lean`, `Examples/FibonacciSq/System.lean`),
-   then repair the `…_ordered` theorem and the `arity` field. Providers come before the AIRs that
-   rely on them.
+5. Add it to its system (`Zisk/System.lean`, `Examples/<Name>/System.lean`), then repair the
+   `…_ordered` theorem and the `arity` field. Providers come before the AIRs that rely on them.
 
 ## Style
 

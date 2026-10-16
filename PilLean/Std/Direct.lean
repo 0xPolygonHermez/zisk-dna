@@ -4,7 +4,7 @@ import PilLean.IR.Air
 # Direct updates
 -/
 
-namespace PilLean.Examples.Std
+namespace PilLean.Std
 
 /-- `direct_update_proves(busid, expressions, mul)` -/
 @[simp] def directUpdateProves (busid : ℕ) (expressions : List Expr) (mul : Expr := 1) :
@@ -16,4 +16,4 @@ namespace PilLean.Examples.Std
     BusTerm :=
   { kind := .assumes, busId := busid, scope := .instance, mult := sel, msg := expressions }
 
-end PilLean.Examples.Std
+end PilLean.Std
