@@ -43,6 +43,38 @@ theorem val_bytes4 [Fact p.Prime] (hp : 2 ^ 32 < p) {x0 x1 x2 x3 : ZMod p}
       ZMod.natCast_zmod_val]
   rw [e, val_natCast_of_lt (by omega)]
 
+/-- A value from a 16-bit low chunk and a high chunk below `B`, when it stays below `p`. -/
+theorem val_lo_hi [Fact p.Prime] {B : ℕ} (hp : 2 ^ 16 * B ≤ p) {lo hi : ZMod p}
+    (hlo : lo.val < 2 ^ 16) (hhi : hi.val < B) :
+    (lo + 2 ^ 16 * hi).val = lo.val + 2 ^ 16 * hi.val := by
+  have e : lo + 2 ^ 16 * hi = ((lo.val + 2 ^ 16 * hi.val : ℕ) : ZMod p) := by
+    push_cast
+    rw [ZMod.natCast_zmod_val, ZMod.natCast_zmod_val]
+    norm_num
+  rw [e, val_natCast_of_lt (by omega)]
+
+/-- Division with remainder in the field: if `m = r + d + 1` and `x = q * m + r`, with `r < R`,
+`d < D` and `q < Q`, and the bounds keep `q * m + r` below `p`, then `r` is the remainder of `x`
+modulo `m`. Both equations then hold on the values, since neither side reaches `p`. -/
+theorem rem_of_bounds [Fact p.Prime] {x q r d m : ZMod p} {R D Q : ℕ}
+    (hx : x = q * m + r) (hm : m = r + d + 1)
+    (hr : r.val < R) (hd : d.val < D) (hq : q.val < Q)
+    (hRD : R + D ≤ p) (hQ : (Q - 1) * (R + D - 1) + R ≤ p) :
+    r.val < m.val ∧ r.val = x.val % m.val := by
+  -- `m = r + d + 1` does not wrap around: `r < m < R + D`
+  have hmv : m.val = r.val + d.val + 1 := by
+    rw [hm, ZMod.val_add, ZMod.val_add, ZMod.val_one,
+      Nat.mod_eq_of_lt (show r.val + d.val < p by omega),
+      Nat.mod_eq_of_lt (show r.val + d.val + 1 < p by omega)]
+  -- nor does `q * m + r`
+  have hprod : q.val * m.val ≤ (Q - 1) * (R + D - 1) := Nat.mul_le_mul (by omega) (by omega)
+  have hxv : x.val = q.val * m.val + r.val := by
+    rw [hx, ZMod.val_add, ZMod.val_mul, Nat.mod_eq_of_lt (show q.val * m.val < p by omega),
+      Nat.mod_eq_of_lt (show q.val * m.val + r.val < p by omega)]
+  -- so `x = q * m + r` with `r < m`: `r` is the remainder
+  refine ⟨by omega, ?_⟩
+  rw [hxv, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
+
 /-- A boolean field element is `0` or `1`. -/
 theorem val_le_one_of_bool [Fact p.Prime] {x : ZMod p} (h : x * (1 - x) = 0) : x.val ≤ 1 := by
   rcases mul_eq_zero.1 h with h | h

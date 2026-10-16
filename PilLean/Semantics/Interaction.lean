@@ -7,9 +7,6 @@ import Mathlib.Tactic.Ring
 /-!
 # Interactions and bus balance
 
-Based on Clean (`Clean/Circuit/Channel.lean` and `Clean/Air/Balance.lean`), MIT License,
-Copyright (c) 2024-2025 zkSecurity, LLC.
-
 An interaction is one contribution to a bus: `mult` copies of a message. The verifier checks
 that every bus _balances_: treating the interactions of one bus as a multiset, every message has
 total multiplicity 0. This module defines balance and proves what follows from it, whatever the

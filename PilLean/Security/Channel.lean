@@ -3,9 +3,6 @@ import PilLean.Semantics.Interaction
 /-!
 # Channels
 
-Based on Clean (`Clean/Circuit/Channel.lean` and `Clean/Air/Balance.lean`), MIT License,
-Copyright (c) 2024-2025 zkSecurity, LLC.
-
 A channel is the meaning a proof gives to a bus. The verifier knows nothing of channels: it only
 checks balance.
 
