@@ -19,3 +19,6 @@ import PilLean.Examples.Zisk.System
 
 -- Examples: FibonacciSq, squares modulo a public module
 import PilLean.Examples.FibonacciSq.System
+
+-- The trust base: the main theorems depend only on Lean's standard axioms
+import PilLean.Axioms

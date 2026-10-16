@@ -11,11 +11,11 @@
     // `typst compile --input notes=true` prints the speaker notes to the right of each slide
     show-notes-on-second-screen: if sys.inputs.at("notes", default: "false") == "true" { right } else { none },
   ),
-  footer: [PIL Lean — state of the project],
+  footer: [],
   config-info(
-    title: [PIL Lean],
-    subtitle: [Proving PIL AIRs Sound in Lean],
-    author: [Héctor Masip Ardevol],
+    title: [Formal Verification of AIR Systems],
+    subtitle: [Introduction to security notions with Lean],
+    author: [Héctor Masip-Ardevol],
     institution: [ZisK],
     // date: datetime(year: 2026, month: 10, day: 12),
   ),
