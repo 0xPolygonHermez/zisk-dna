@@ -28,7 +28,7 @@ variable {p : ℕ}
 def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   name := "range"
   arity := 1
-  Guarantees _ v := min ≤ v[0].val ∧ v[0].val ≤ max
+  Predicate _ v := min ≤ v[0].val ∧ v[0].val ≤ max
 
 /-- A channel assignment that gives every range bus ID its range's meaning, and every other bus
 the meaning `other` gives it. -/

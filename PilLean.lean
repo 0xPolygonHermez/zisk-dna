@@ -2,14 +2,15 @@
 import PilLean.IR.Expr
 import PilLean.IR.Air
 
--- Buses: interactions, channels (guarantees and requirements) and multiset balance
-import PilLean.Bus.Channel
-import PilLean.Bus.Balance
-
--- Semantics: evaluating an AIR on an instance (constraints and the interactions it adds)
+-- Semantics: interactions and bus balance, evaluating an AIR on an instance (constraints and the
+-- interactions it adds), and what the verifier accepts from a system of AIRs
+import PilLean.Semantics.Interaction
 import PilLean.Semantics.Air
+import PilLean.Semantics.System
 
--- Security: soundness of one AIR, and of an ordered system of AIRs
+-- Security: channels (guarantees and requirements), soundness of one AIR, and of an ordered
+-- system of AIRs
+import PilLean.Security.Channel
 import PilLean.Security.Air
 import PilLean.Security.System
 

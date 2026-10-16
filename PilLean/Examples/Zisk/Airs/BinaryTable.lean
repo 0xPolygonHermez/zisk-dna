@@ -39,7 +39,7 @@ table with an operation column learns from it that the column holds one of these
 def binaryTable : Channel (ZMod p) where
   name := "binary table"
   arity := 4
-  Guarantees _ v := v[1].val < 2 ^ 8 ∧ v[2].val < 2 ^ 8 ∧
+  Predicate _ v := v[1].val < 2 ^ 8 ∧ v[2].val < 2 ^ 8 ∧
     ((v[0] = (OP_XOR : ZMod p) ∧ v[3].val = v[1].val ^^^ v[2].val) ∨
       (v[0] = (OP_AND : ZMod p) ∧ v[3].val = v[1].val &&& v[2].val))
 

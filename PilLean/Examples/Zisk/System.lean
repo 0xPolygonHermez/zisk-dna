@@ -46,7 +46,7 @@ variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 def unused : Channel (ZMod p) where
   name := "unused"
   arity := 0
-  Guarantees _ _ := True
+  Predicate _ _ := True
 
 /-- Every range bus means its range (`withRanges`); the operation bus means `operation`, the
 binary table bus `binaryTable`, the ROM bus the ROM of `program`, which has `size` steps, and the

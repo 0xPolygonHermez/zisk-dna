@@ -1,4 +1,5 @@
 import PilLean.Semantics.Air
+import PilLean.Security.Channel
 
 /-!
 # Soundness of one AIR
@@ -32,6 +33,13 @@ def Guarantees (channels : Channels F) (air : Air) (buses : List ℕ) (inst : In
 /-- Every interaction of the instance meets its channel's requirements. -/
 def Requirements (channels : Channels F) (air : Air) (inst : Instance F) : Prop :=
   ∀ x ∈ air.interactions inst, x.Requirements (channels x.busId) inst.publics
+
+/-- With a channel assigned to each bus, every interaction of the instance has its channel's
+arity. -/
+theorem interactions_sameSize (air : Air) (inst : Instance F) (channel : ℕ → RawChannel F)
+    (h : air.RespectsArity (fun b => (channel b).arity)) :
+    ∀ x ∈ air.interactions inst, x.SameSize (channel x.busId) :=
+  air.interactions_size inst h
 
 /-- An AIR is sound with respect to `channels` and `Spec`, relying on the guarantees of
 `guaranteeBuses`, when every instance whose constraints hold, and whose guarantees on those

@@ -3,21 +3,33 @@ import Mathlib.Algebra.BigOperators.Group.List.Basic
 import Mathlib.Algebra.Order.Group.Nat
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
-import PilLean.Bus.Channel
 
 /-!
-# Bus balance
+# Interactions and bus balance
 
-Based on Clean (`Clean/Air/Balance.lean`), MIT License, Copyright (c) 2024-2025
-zkSecurity, LLC.
+Based on Clean (`Clean/Circuit/Channel.lean` and `Clean/Air/Balance.lean`), MIT License,
+Copyright (c) 2024-2025 zkSecurity, LLC.
 
-This module treats the interactions of one bus as a multiset and asks what follows from
-_balance_: every message has total multiplicity 0.
+An interaction is one contribution to a bus: `mult` copies of a message. The verifier checks
+that every bus _balances_: treating the interactions of one bus as a multiset, every message has
+total multiplicity 0. This module defines balance and proves what follows from it, whatever the
+messages mean; what they mean is given by channels (`PilLean.Security.Channel`).
 -/
 
 namespace PilLean
 
-variable {F : Type} [Field F] [DecidableEq F]
+variable {F : Type}
+
+/-- One contribution to a bus: `mult` copies of `msg`. -/
+structure Interaction (F : Type) where
+  /-- The bus this interaction is on. -/
+  busId : ℕ
+  /-- The multiplicity of the interaction. -/
+  mult : F
+  /-- The message carried by the interaction. -/
+  msg : Array F
+
+variable [Field F] [DecidableEq F]
 
 /--
 Balance of one element of an interaction list.
@@ -28,7 +40,6 @@ def balanceOf (interactions : List (Interaction F)) (msg : Array F) : F :=
 
 /--
 Balance: for any message, the sum of multiplicities is 0.
-We also require a side condition that ensures the interaction count does not overflow.
 -/
 def BalancedInteractions (interactions : List (Interaction F)) : Prop :=
   (interactions.length < ringChar F ∨ ringChar F = 0) ∧
@@ -56,14 +67,13 @@ lemma balanceOf_eq_of_const_mult {interactions : List (Interaction F)} {msg : Ar
   simp only [List.mem_filter, decide_eq_true_eq] at a_mem_filter
   apply constant_mult a <;> simp_all
 
-/--
-Special case of `balanceOf_eq_of_const_mult` for when the exact message doesn't matter.
--/
+/-- Special case of `balanceOf_eq_of_const_mult` for when the exact message doesn't matter. -/
 lemma balanceOf_eq_of_const_mult' {interactions : List (Interaction F)} {msg : Array F} {mult : F} :
     (∀ i ∈ interactions, i.mult = mult) →
     balanceOf interactions msg = mult * ↑(interactions.countP (·.msg = msg)) :=
   fun constant_mult => balanceOf_eq_of_const_mult (fun i hi _ => constant_mult i hi)
 
+/-- The balance of a list of interactions is zero if all multiplicities are zero. -/
 lemma balanceOf_eq_of_const_zero {interactions : List (Interaction F)} {msg : Array F} :
     (∀ i ∈ interactions, i.mult = 0) → balanceOf interactions msg = 0 := by
   intro const_zero
@@ -154,84 +164,5 @@ theorem exists_push_of_pull (interactions : List (Interaction F))
   rcases count_lt_ringChar with count_lt_ringChar | ringChar_zero
   · simp_all [Lean.Grind.IsCharP.natCast_eq_zero_iff_of_lt _ count_lt_ringChar]
   · simp_all [CharP.ringChar_zero_iff_CharZero]
-
-/- ## Conditions on channels that strengthen the implications of balance. -/
-
-namespace RawChannel
-
-/--
-A channel is "consistent" if balance + requirements on all interactions
-imply guarantees on all interactions.
-
-This can be proved for individual channels without reference to any constraints;
-it essentially says that requirements and guarantees are reasonably related.
--/
-class Consistent (channel : RawChannel F) : Prop where
-  consistent : ∀ (publics : ℕ → F) (interactions : List (Interaction F)),
-    BalancedInteractions interactions →
-    (∀ i ∈ interactions, i.Requirements channel publics) →
-    (∀ i ∈ interactions, i.Guarantees channel publics)
-
-/--
-A "normal" channel is one where:
-- The requirements for a push interaction imply the guarantees of the corresponding pull.
-- Only pull interactions cause guarantees to be added.
--/
-class Normal (channel : RawChannel F) : Prop where
-  grts_of_reqs : ∀ (publics : ℕ → F) (msg : Vector F channel.arity) (mult : F), mult ≠ 0 →
-    mult ≠ -1 → channel.Requirements publics mult msg → channel.Guarantees publics (-1) msg
-  grts_of_ne_neg_one : ∀ (publics : ℕ → F) (msg : Vector F channel.arity) (mult : F),
-    mult ≠ -1 → channel.Guarantees publics mult msg
-
-/-- Channels given by a predicate are normal by definition. -/
-instance (channel : Channel F) : Normal channel.toRaw where
-  grts_of_reqs := by
-    intro publics msg mult mult_ne_zero mult_ne_neg_one reqs
-    simp only [Channel.toRaw] at reqs ⊢
-    exact fun _ => reqs mult_ne_neg_one mult_ne_zero
-  grts_of_ne_neg_one := by
-    intro publics msg mult mult_ne_neg_one
-    simp only [Channel.toRaw]
-    exact fun h => absurd h mult_ne_neg_one
-
-/-- On a normal channel, an interaction gets its guarantee as soon as the pushes of its message
-meet their requirements: balance supplies such a push for every pull, and only pulls are
-guaranteed anything. -/
-theorem guarantees_of_pushes (channel : RawChannel F) [channel.Normal] (publics : ℕ → F)
-    (interactions : List (Interaction F)) (balance : BalancedInteractions interactions)
-    (a : Interaction F) (a_mem : a ∈ interactions)
-    (reqs : ∀ b ∈ interactions, b.msg = a.msg → b.mult ≠ 0 → b.mult ≠ -1 →
-      b.Requirements channel publics) :
-    a.Guarantees channel publics := by
-  simp only [Interaction.Guarantees]
-  intro a_size
-  by_cases a_mult : a.mult = -1
-  -- if the multiplicity is not -1, this is trivial by `grts_of_ne_neg_one`
-  case neg => exact RawChannel.Normal.grts_of_ne_neg_one _ _ a.mult a_mult
-  -- if the multiplicity is -1, we get the corresponding push and apply `grts_of_reqs`
-  rw [a_mult]
-  have ⟨ b, b_mem, b_msg_eq, b_mult_ne_zero, b_mult_ne_neg_one ⟩ :=
-    exists_push_of_pull interactions balance a a_mem a_mult
-  -- the push carries the same message, so it has the channel's arity too
-  have b_size : b.SameSize channel := by
-    simp only [Interaction.SameSize] at a_size ⊢
-    rw [b_msg_eq]; exact a_size
-  have msg_eq : a.msgVector channel a_size = b.msgVector channel b_size := by
-    simp [Interaction.msgVector, b_msg_eq]
-  apply RawChannel.Normal.grts_of_reqs _ _ b.mult b_mult_ne_zero b_mult_ne_neg_one
-  rw [msg_eq]
-  exact reqs b b_mem b_msg_eq b_mult_ne_zero b_mult_ne_neg_one b_size
-
-/-- Normal channels are consistent. -/
-theorem consistent_of_normal (channel : RawChannel F) [channel.Normal] :
-    channel.Consistent :=
-  ⟨fun publics interactions balance reqs a a_mem =>
-    guarantees_of_pushes channel publics interactions balance a a_mem
-      fun b b_mem _ _ _ => reqs b b_mem⟩
-
-instance (channel : RawChannel F) [channel.Normal] : channel.Consistent :=
-  consistent_of_normal channel
-
-end RawChannel
 
 end PilLean

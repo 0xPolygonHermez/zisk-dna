@@ -98,7 +98,7 @@ inputs `a_in = (publics 0, publics 1)` and `b_in = (publics 2, publics 3)`. -/
 def mainStateChannel (program : ℕ → ℕ) : Channel (ZMod p) where
   name := "main state"
   arity := 5
-  Guarantees publics v := Reachable program (limbs (publics 0) (publics 1))
+  Predicate publics v := Reachable program (limbs (publics 0) (publics 1))
     (limbs (publics 2) (publics 3)) v[0] v[1] v[2] v[3] v[4]
 
 /-- The rank of a state: its step `pc`. -/

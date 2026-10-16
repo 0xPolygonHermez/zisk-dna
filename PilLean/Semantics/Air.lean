@@ -1,7 +1,7 @@
 import Mathlib.Algebra.Ring.Int.Defs
 import Mathlib.Data.Int.Cast.Basic
 import PilLean.IR.Air
-import PilLean.Bus.Channel
+import PilLean.Semantics.Interaction
 
 /-!
 # Semantics of an AIR
@@ -112,14 +112,13 @@ namespace BusKind
 def sign : BusKind → ℤ
   | proves => 1
   | assumes => -1
-  | free => 1
 
 end BusKind
 
 /-- The interaction a bus term contributes on row `i`. -/
 def BusTerm.eval (t : BusTerm) (env : Env F) (i : ℕ) : Interaction F where
   busId := t.busId
-  mult := (t.kind.sign : F) * t.sel.eval env i
+  mult := (t.kind.sign : F) * t.mult.eval env i
   msg := (t.msg.map (·.eval env i)).toArray
 
 @[simp] lemma BusTerm.eval_busId (t : BusTerm) (env : Env F) (i : ℕ) :
@@ -175,13 +174,6 @@ theorem interactions_size (air : Air) (inst : Instance F) {arity : ℕ → ℕ}
   simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
     List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
   rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> simp [h t ht]
-
-/-- With a channel assigned to each bus, every interaction of the instance has its channel's
-arity. -/
-theorem interactions_sameSize (air : Air) (inst : Instance F) (channel : ℕ → RawChannel F)
-    (h : air.RespectsArity (fun b => (channel b).arity)) :
-    ∀ x ∈ air.interactions inst, x.SameSize (channel x.busId) :=
-  air.interactions_size inst h
 
 end Air
 

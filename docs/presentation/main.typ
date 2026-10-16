@@ -11,18 +11,23 @@
     // `typst compile --input notes=true` prints the speaker notes to the right of each slide
     show-notes-on-second-screen: if sys.inputs.at("notes", default: "false") == "true" { right } else { none },
   ),
-  footer: [pil-lean — state of the project],
+  footer: [PIL Lean — state of the project],
   config-info(
-    title: [pil-lean],
-    subtitle: [Proving PIL AIRs sound in Lean: models, intuitions and examples],
+    title: [PIL Lean],
+    subtitle: [Proving PIL AIRs Sound in Lean],
     author: [Héctor Masip Ardevol],
     institution: [ZisK],
-    date: datetime(year: 2026, month: 10, day: 12),
+    // date: datetime(year: 2026, month: 10, day: 12),
   ),
 )
 
 #set text(font: ("Avenir Next", "Helvetica Neue"), size: 17pt)
 #show raw: set text(font: ("Menlo", "Monaco"), size: 0.92em)
+
+// Notation: the public inputs
+#let pub = $sans("pub")$
+// Notation: the value of an expression or bus term on a row, ⟦e⟧_i
+#let sem(x) = $bracket.l.stroked #x bracket.r.stroked$
 
 #show: codly-init.with()
 
@@ -67,17 +72,17 @@
   Seven parts. The middle ones (channels, local soundness, ordering) are the core ideas; the ZisK part shows they compose into a real end-to-end statement.
 ]
 
-= The question
+= The Question
 
-== What are we trying to prove?
+== What Are We Trying to Prove?
 
 #cols(columns: (1.1fr, 1fr), gutter: 1.4em)[
   The verifier checks polynomial identities and bus balance. It never sees what the program *meant*.
 
   #theorem-box([Soundness (informal)], [
-    If the verifier accepts a proof with public inputs $pi$, then the *intended statement about $pi$* holds.
+    If the verifier accepts a proof with public inputs $pub$, then the *intended statement about $pub$* holds.
 
-    For ZisK: "$c_"out"$ is the result of running the program on $a_"in", b_"in"$".
+    For ZisK: "Some input $x$ makes a program $P$ run to completion with public output $y$".
   ])
 
   Under-constrained circuits are exactly the failures of this implication: the verifier accepts, the statement is false.
@@ -90,7 +95,7 @@
     *Arithmetization:* such a witness ⇒ the intended statement. _(This is pil-lean.)_
   ])
 
-  #corollary-note([Not covered], [
+  #corollary-note([Not covered yet], [
     Completeness (an honest prover can always produce a proof) is not modelled.
   ])
 ]
@@ -98,7 +103,7 @@
   Split the end-to-end claim into the cryptographic half and the arithmetization half. pil-lean is entirely about the second: from "constraints hold and buses balance" to "the computation is right". We say "soundness" for that implication throughout.
 ]
 
-== Lean in one slide
+== Lean in One Slide
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([A proof assistant], [
@@ -126,7 +131,7 @@
 
 = Modelling an AIR
 
-== An AIR is data
+== An AIR Is Data
 
 #cols(columns: (1fr, 1.15fr), gutter: 1.4em)[
   #definition-block([Expressions], [
@@ -135,93 +140,91 @@
           | & "airval"(j) | "pub"(j) \
           | & e + e | e - e | e dot e | -e
     $
-    - $k in ZZ$ is a *row offset*: $k = 1$ is `col'`, $k = -1$ is `'col`.
+    - $k in ZZ$ is the *row offset*.
     - Constants are integers, so the IR is *field-agnostic*: we pick the field only when we evaluate.
   ])
 ][
   #definition-block([AIR], [
-    An AIR is a record with
-    - a number of rows $N$,
-    - witness columns (names only),
-    - fixed columns, given in *closed form* as functions $"row" -> ZZ$,
-    - air values (one value per instance),
-    - a list of *constraints* (expressions that must vanish),
-    - a list of *bus terms*.
+    An AIR is a record with:
+    - A number of rows $N$.
+    - Witness columns.
+    - Fixed columns, given as functions $"row" -> ZZ$.
+    - Air values (one value per instance).
+    - A list of *constraints* (expressions that must vanish).
+    - A list of *bus terms*.
   ])
 
   #corollary-note([Why "data"?], [
-    Because the AIR is a value, we can state theorems _about_ it, and later generate it from PIL.
+    Because the AIR is a value so that we can reason and state theorems _about_ it.
   ])
 ]
 #speaker-note[
   The IR mirrors what pilout contains: expressions over witness/fixed columns with row offsets, air values, public inputs. Fixed columns are functions of the row, e.g. L1(i) = [i = 0], so proofs can reason about them symbolically instead of over a 2^21-row table.
 ]
 
-== In Lean: expressions and AIRs
+== In Lean: Expressions and AIRs
 
 #cols(columns: (1fr, 1.25fr), gutter: 1.2em)[
-```lean
-inductive Expr where
-  | const (c : ℤ)
-  | witness (col : ℕ) (offset : ℤ)
-  | fixed (col : ℕ) (offset : ℤ)
-  | airval (idx : ℕ)
-  | pub (idx : ℕ)
-  | add (a b : Expr)
-  | sub (a b : Expr)
-  | mul (a b : Expr)
-  | neg (a : Expr)
-```
+  ```lean
+  inductive Expr where
+    | const (c : ℤ)
+    | witness (col : ℕ) (offset : ℤ)
+    | fixed (col : ℕ) (offset : ℤ)
+    | airval (idx : ℕ)
+    | pub (idx : ℕ)
+    | add (a b : Expr)
+    | sub (a b : Expr)
+    | mul (a b : Expr)
+    | neg (a : Expr)
+  ```
 
-#corollary-note([Reading it], [
-  `inductive` lists every way to build an expression: the grammar of the previous slide, one constructor per case.
-])
+  #corollary-note([Reading it], [
+    `inductive` lists every way to build an expression: the grammar of the previous slide, one constructor per case.
+  ])
 ][
-```lean
-structure BusTerm where
-  scope : BusScope := .row
-  kind : BusKind      -- proves | assumes | free
-  busId : ℕ
-  sel : Expr := 1
-  msg : List Expr
+  ```lean
+  structure BusTerm where
+    scope : BusScope := .row   -- row | instance
+    kind : BusKind   -- proves | assumes
+    busId : ℕ
+    mult : Expr := 1
+    msg : List Expr
 
-structure Air where
-  name : String
-  N : ℕ
-  witness : List String
-  fixed : List FixedColumn := []
-  airvals : List String := []
-  constraints : List Expr := []
-  busTerms : List BusTerm := []
-```
+  structure Air where
+    name : String
+    N : ℕ
+    witness : List String
+    fixed : List FixedColumn := []
+    airvals : List String := []
+    constraints : List Expr := []
+    busTerms : List BusTerm := []
+  ```
 ]
 #speaker-note[
   This is the actual code in PilLean/IR (doc comments removed). A structure is a record; `:= []` is a default value. Note that an AIR is plain data: nothing here mentions a field, a trace or a proof. Those come in the semantics.
 ]
 
-== Bus terms
+== Bus Terms
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([A bus term], [
     $
-      (#h(0.15em) "kind", #h(0.3em) "bus" b, #h(0.3em) "selector" s, #h(0.3em) "message" (e_1, dots, e_n), #h(0.3em) "scope" #h(0.15em))
+      (#h(0.15em) "scope", #h(0.3em) "kind", #h(0.3em) "bus" b, #h(0.3em) "multiplicity" mu, #h(0.3em) "message" (e_1, dots, e_n) #h(0.15em))
     $
-    - *kind* $in {$ `proves`, `assumes`, `free` $}$, with sign $+1, -1, +1$.
+    - *kind* $in {$ `proves`, `assumes` $}$, with sign $+1, -1$.
     - *scope* $in {$ row, instance $}$: added once per row, or once per instance.
   ])
 
-  On row $i$ a term contributes the *interaction*
-  $ (b, #h(0.4em) "sign" dot s(i), #h(0.4em) (e_1(i), dots, e_n(i))) $
-  i.e. bus, multiplicity, message.
+  Evaluated on a row, a term becomes an *interaction*: a bus, a multiplicity and a message. The semantics slides make this precise.
 ][
-  #example-panel([PIL helpers, as bus terms], [
+  #example-panel([STD helpers, as bus terms], [
     #set text(size: 0.88em)
     #table(
       columns: (auto, 1fr),
       stroke: none,
       inset: (x: 4pt, y: 5pt),
-      [`lookup_proves(b, v, mul)`], [proves, row, $s =$ mul],
-      [`lookup_assumes(b, v, sel)`], [assumes, row, $s =$ sel],
+      [`lookup_proves(b, v, mul)`], [proves, row, $mu =$ mul],
+      [`lookup_assumes(b, v, sel)`], [assumes, row, $mu =$ sel],
       [`direct_update_*`], [same, instance scope],
       [`range_check(e, lo, hi)`], [assumes $[e]$ on the range bus of $["lo", "hi"]$],
       [`proves_operation(op, a, b, c)`], [proves $["op", a, b, c]$ on the operation bus],
@@ -232,86 +235,117 @@ structure Air where
   Every std/ZisK helper used so far is a thin wrapper producing one of these records. Scope "instance" covers direct updates such as assumes_padding_operation, which read air values but no columns.
 ]
 
-== Semantics: when does a trace satisfy an AIR?
+== Semantics: Evaluating an Expression
 
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+#cols(columns: (1fr, 1.15fr), gutter: 1.4em)[
   #definition-block([Instance], [
-    An instance of an AIR over a ring $F$ is
-    - a trace $w : "col" times "row" -> F$,
-    - air values $alpha : "idx" -> F$,
-    - the public inputs $pi : "idx" -> F$.
+    An *instance* of an AIR over a ring $F$ is:
+    - The public inputs $pub : "idx" -> F$.
+    - A trace $w : "col" times "row" -> F$.
+    - Air values $alpha : "idx" -> F$.
 
-    Rows *wrap around*: offset $+1$ on row $N - 1$ reads row $0$.
-  ])
-
-  #formula-display[
-    *ConstraintsHold:* #h(0.4em) #box[$forall c in "constraints", #h(0.3em) forall i < N, #h(0.4em) c(i) = 0$]
-  ]
-][
-  #definition-block([Interactions of an instance], [
-    Every row-scope term evaluated on every row $i < N$, followed by every instance-scope term evaluated once:
-    $
-      "interactions" = & [#h(0.2em) t(i) | i < N, #h(0.3em) t "a row term" #h(0.2em)] \
-                    ++ & [#h(0.2em) t | t "an instance term" #h(0.2em)]
-    $
+    Fixed columns are not part of it: they come with the AIR, as functions $f_j : "row" -> ZZ$.
   ])
 
   #corollary-note([Field], [
-    Evaluation works in any commutative ring. Examples use $FF_p = ZZ \/ p ZZ$ with $p$ prime and $p > 2^36$ (Goldilocks qualifies).
+    Evaluation works in any commutative ring. Later, the examples fix $F = FF_p$ and add the bounds on $p$ that their proofs need.
+  ])
+][
+  #definition-block([Value of $e$ on row $i < N$], [
+    $
+                    sem(c)_i & = c quad "(an integer, cast into" F")" \
+      sem("witness"(j, k))_i & = w(j, #h(0.2em) (i + k) mod N) \
+        sem("fixed"(j, k))_i & = f_j ((i + k) mod N) \
+          sem("airval"(j))_i & = alpha_j \
+             sem("pub"(j))_i & = pub_j \
+         sem(e_1 star e_2)_i & = sem(e_1)_i star sem(e_2)_i quad (star in {+, -, dot}) \
+                   sem(-e)_i & = -sem(e)_i
+    $
+    Rows *wrap around*: offset $+1$ on row $N - 1$ reads row $0$.
   ])
 ]
 #speaker-note[
-  This is the "denotational semantics": a function from (AIR, instance) to a proposition (constraints hold) and to a list of interactions. Wrap-around matters for constraints with offsets on the last row; that is why our chain constraints are multiplied by (1 - LN).
+  Evaluation is a recursive function: one equation per case of the grammar. This is the only place where the field, the trace, the air values and the public inputs enter; the AIR itself is field-agnostic data. The mod N is why constraints with offsets need selectors such as (1 - LN): otherwise the last row would be constrained against row 0.
 ]
 
-== Semantics: when does the verifier accept?
+== Semantics: Constraints and Interactions
 
-#cols(columns: (1.1fr, 1fr), gutter: 1.4em)[
-  #definition-block([System and witness], [
-    A *system* is a list of AIRs plus *global bus terms* (which read only public inputs).
-
-    A *witness* gives, for each AIR, a list of instances: the prover chooses *how many*, including zero.
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([Constraints], [
+    A *constraint* is an expression $c$ that must vanish on every row where it its defined.
   ])
 
-  #theorem-box([Accepts($pi$, $w$)], [
-    + every instance satisfies its AIR's constraints;
-    + every instance sees the same public inputs $pi$;
-    + every bus is *balanced*.
+  #formula-display[
+    *ConstraintsHold:* #h(0.4em) #box[$forall c in "constraints", #h(0.3em) forall i < N, #h(0.4em) sem(c)_i = 0$]
+  ]
+][
+  #definition-block([Interactions], [
+    A bus term $t = ("scope", "kind", b, s, (e_1, dots, e_n))$ evaluates on row $i$ to the interaction
+    $ sem(t)_i = (b, #h(0.3em) "sign"("kind") dot sem(mu)_i, #h(0.3em) (sem(e_1)_i, dots, sem(e_n)_i)) $
+    i.e. bus, multiplicity, message.
+
+    An instance adds
+    $
+      "interactions" = & [#h(0.2em) sem(t)_0 | t "an instance term" #h(0.2em)] \
+                 union & [#h(0.2em) sem(t)_i | i < N, #h(0.3em) t "a row term" #h(0.2em)]
+    $
+    as multisets.
+  ])
+]
+#speaker-note[
+  Constraints and bus terms are both evaluated with the same function. ConstraintsHold is a proposition about one instance; the list of interactions is what the instance adds to the buses, and it is what balance is checked on. Instance-scope terms are evaluated once, at row 0, which is harmless because well-formedness forbids them from reading columns.
+]
+
+== Semantics: When Does the Verifier Accept?
+
+#cols(columns: (1.15fr, 1fr), gutter: 1.4em)[
+  #definition-block([System and witness], [
+    A *system* is a list of AIRs plus *global bus terms*, which read only the public inputs and are evaluated once.
+
+    A *witness* $w$ gives, for each AIR, a list of instances: the prover chooses *how many*, including zero.
+  ])
+
+  #definition-block([Interactions of a witness], [
+    $
+      "interactions"(w) = & [#h(0.2em) sem(t)_0 | t "a global term" #h(0.2em)] \
+                    union & [#h(0.2em) x | x in "interactions"("inst"), #h(0.3em) "inst" in w #h(0.2em)]
+    $
   ])
 ][
   #definition-block([Balance], [
-    Treat a bus as a multiset of messages. It is balanced when
-    $ forall v, quad sum_("interactions with message" v) "mult" = 0 $
-    and the number of interactions is $< "char"(F)$.
+    Bus $b$ is *balanced* when, among the interactions on $b$:
+    $ forall v, quad sum_("message" v) "mult" = 0 $
+    and there are fewer than $"char"(F)$ of them.
   ])
 
-  #corollary-note([Where LogUp fits], [
-    Balance is what LogUp establishes. Here it is simply part of what the verifier checks.
+  #theorem-box([Accepts($pub$, $w$)], [
+    + Every instance satisfies its AIR's constraints.
+    + Every instance sees the same public inputs $pub$.
+    + Every bus is *balanced*.
   ])
 ]
 #speaker-note[
-  The side condition "fewer interactions than the characteristic" is essential: without it, p copies of a pull would sum to zero in the field. In practice it is a bound on total trace size. Not yet modelled: airgroups, proof values, global constraints.
+  The interactions of a witness are the global terms followed by every interaction of every instance of every AIR; balance is checked bus by bus on that list. Global terms are how the public inputs enter the buses: in ZisK, the initial and final states. Balance is what LogUp establishes; here it is simply part of what the verifier checks. The side condition "fewer interactions than the characteristic" is essential: without it, p copies of a pull would sum to zero in the field. In practice it is a bound on total trace size. Not yet modelled: airgroups, proof values, global constraints.
 ]
 
-= Giving buses a meaning
+= Giving Buses a Meaning
 
-== A bus means nothing until we say what it means
+== A Bus Means Nothing Until We Say What It Means
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   The AIRs only ever exchange tuples of field elements. *Correctness lives in what we decide those tuples mean.*
 
   #definition-block([Channel], [
-    A *channel* is a name, an arity $n$, and a predicate
-    $ P(pi, v) quad "for" v in F^n $
+    A *channel* is an arity $n$ and a predicate:
+    $ P(pub, v) quad "for" v in F^n $
     stating what a message on the bus *means*. A proof assigns a channel to every bus id.
   ])
 ][
-  #example-panel([Channels used so far], [
+  #example-panel([Examples of Predicates], [
     #set text(size: 0.9em)
     - *range*$["lo", "hi"]$: #h(0.2em) $[x]$ means $"lo" <= x <= "hi"$.
     - *binary table*: #h(0.2em) $["op", a, b, c]$: $a, b$ bytes and $("op" = "XOR" and c = a xor b) or ("op" = "AND" and c = a and b)$.
     - *rom*: #h(0.2em) $[p c, "op"]$: $p c < "size"$, $"op" = "program"(p c)$.
-    - *operation*: #h(0.2em) $["op", a_0, a_1, b_0, b_1, c_0, c_1]$: if the operand limbs are 32-bit, so are the result limbs and $c = "op"(a, b)$ on 64-bit values.
     - *main state*: #h(0.2em) $[p c, a, b]$: the state is *reachable* from the public inputs.
   ])
 ]
@@ -319,7 +353,7 @@ structure Air where
   This is the single most important abstraction. The same AIR can be "sound" or "unsound" depending on which channel we assign to its buses. Writing the channel is writing the spec of the interface between AIRs. Note how the operation channel is conditional on the operand limbs being 32-bit: we will see why with BinaryAdd.
 ]
 
-== Guarantees and requirements
+== Guarantees and Requirements
 
 #align(center, bus-flow)
 
@@ -334,31 +368,31 @@ structure Air where
   ])
 ][
   #corollary-note([Pushes and pulls are decided by the _value_ of $m$], [
-    Not by the PIL keyword. An `assumes` with selector $2$ has $m = -2$: it is a *push in disguise* and must establish $P$. A `proves` whose multiplicity is $-1$ is a pull and gets nothing for free.
+    Not by the PIL keyword. An `assumes` with selector $2$ has $m = -2$: it is a *push in disguise* and must establish $P$. A `proves` whose multiplicity the prover sets to $-1$ is a pull: it no longer establishes $P$, so balance needs someone else's push of $v$, and nothing false gets through.
   ])
 ]
 #speaker-note[
   This is borrowed from zkSecurity's Clean framework (MIT). A pull is multiplicity exactly -1; anything else non-zero is treated as a push. This is why proofs about lookups with selectors need the selector to be boolean: otherwise the "assumes" term carries a proof obligation.
 ]
 
-== In Lean: channels
+== In Lean: Channels
 
 ```lean
 structure Channel (F : Type) where
   name : String
   arity : ℕ
-  Guarantees : (ℕ → F) → Vector F arity → Prop   -- a predicate on (publics, message)
+  Predicate : (ℕ → F) → Vector F arity → Prop   -- on (publics, message)
 
 def Channel.toRaw (channel : Channel F) : RawChannel F where
   name := channel.name
   arity := channel.arity
-  Guarantees publics mult msg := mult = -1 → channel.Guarantees publics msg
-  Requirements publics mult msg := mult ≠ -1 → mult ≠ 0 → channel.Guarantees publics msg
+  Guarantees publics mult msg := mult = -1 → channel.Predicate publics msg
+  Requirements publics mult msg := mult ≠ -1 → mult ≠ 0 → channel.Predicate publics msg
 
 def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   name := "range"
   arity := 1
-  Guarantees _ v := min ≤ v[0].val ∧ v[0].val ≤ max
+  Predicate _ v := min ≤ v[0].val ∧ v[0].val ≤ max
 ```
 
 #corollary-note([Reading it], [
@@ -368,10 +402,10 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   The two lines of toRaw are exactly the guarantee and requirement rules of the previous slide. A concrete channel, like the range channel, only has to give the predicate.
 ]
 
-== Why balance transfers truth
+== Why Balance Transfers Truth
 
 #cols(columns: (1.05fr, 1fr), gutter: 1.4em)[
-  #theorem-box([Lemma (every pull has a push)], [
+  #theorem-box([Lemma (Every Pull has a Push)], [
     If a bus is balanced, then for every interaction with multiplicity $-1$ and message $v$ there is another interaction with message $v$ and multiplicity $in.not {0, -1}$.
   ])
 
@@ -379,7 +413,7 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
     Suppose not: every non-zero entry for $v$ is $-1$. With $k >= 1$ such entries, balance gives $-k = 0$ in $F$. But $k <$ total interactions $< "char"(F)$, so $k = 0$: contradiction.
   ]
 ][
-  #theorem-box([Corollary (channel consistency)], [
+  #theorem-box([Corollary (Channel Consistency)], [
     If a bus is balanced and every push meets its requirement, then every interaction meets its guarantee.
   ])
 
@@ -391,23 +425,23 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   This is where the characteristic bound is used. The corollary is the whole reason buses are useful for proofs: truth flows from pushes to pulls. Channels built from one predicate as on the previous slide are automatically consistent in this sense ("normal" channels in the code).
 ]
 
-= Soundness of one AIR
+= Soundness of One AIR
 
-== Local soundness
+== Local Soundness
 
-#theorem-box([Definition (AIR soundness w.r.t. channels, relied buses $R$ and Spec)], [
+#theorem-box([Definition (AIR Soundness)], [
   For every instance:
   $
-    "ConstraintsHold" and underbrace("guarantees of its interactions on" R, "everything I looked up is true") #h(0.4em) ==> #h(0.4em) underbrace("requirements of all its interactions", "everything I publish is true") and "Spec"
+    "constraints hold" and underbrace("guarantees of its interactions", "everything I looked up is true") #h(0.4em) ==> #h(0.4em) underbrace("requirements of all its interactions", "everything I publish is true") and "specification"
   $
 ])
 
 #cols(columns: (1fr, 1fr, 1fr), gutter: 0.9em)[
-  #example-panel([Relied buses $R$], [
+  #example-panel([Relied Buses], [
     The buses whose guarantees the proof uses: by default, the buses the AIR `assumes` on.
   ])
 ][
-  #example-panel([Spec], [
+  #example-panel([Specification], [
     Anything the AIR establishes beyond its pushes, e.g. "row $i+1$ continues row $i$" for Main.
   ])
 ][
@@ -419,7 +453,7 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   This is assume-guarantee reasoning, one AIR at a time. The proof of an AIR never mentions other AIRs: it only sees channels. That is what makes the approach modular: changing the Binary AIR does not touch the proof of Main, as long as the operation channel is unchanged.
 ]
 
-== In Lean: AIR soundness
+== In Lean: AIR Soundness
 
 ```lean
 def ConstraintsHold (air : Air) (inst : Instance F) : Prop :=
@@ -440,48 +474,160 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 ```
 
 #corollary-note([Reading it], [
-  These are definitions of statements, not proofs: `Soundness` is the implication of the previous slide, word for word. Proving an AIR sound means giving a proof of this `Prop` for that AIR.
+  These are definitions of statements, not proofs. Proving an AIR sound means giving a proof of this `Prop` for that AIR.
 ])
 #speaker-note[
   All four live in namespace Air, so they are written air.ConstraintsHold and so on. `Channels F` is a function from bus id to channel: the meaning a proof gives to every bus.
 ]
 
-== Four shapes of AIR
+== Splitting Soundness into Rows
 
-#cols(columns: (1fr, 1fr, 1fr, 1fr), gutter: 0.7em)[
-  #example-panel([1. Table], [
-    *RangeTable, BinaryTable, Rom*
+// The picture of an instance: one band per row, or for its once-per-instance terms
+#let trace-band(label, tint) = block(
+  width: 100%,
+  height: 1.45em,
+  fill: tint.transparentize(86%),
+  stroke: 0.7pt + tint,
+  radius: 3pt,
+  inset: (x: 0.6em),
+  align(horizon, text(size: 0.68em, fill: tint, weight: "semibold", label)),
+)
+// The case of the proof that covers the bands beside it: a bracket and a tag
+#let trace-case(tag, tint) = grid.cell(
+  stroke: (left: 1.5pt + tint),
+  inset: (left: 0.5em),
+  align: horizon,
+  lecture-tag(tag, color: tint),
+)
 
-    Relies on nothing. Pushes fixed columns.
+#cols(columns: (1fr, 1.15fr), gutter: 1.4em)[
+  #theorem-box([Splitting a Soundness Proof], [
+    An AIR is sound if, for every instance whose constraints and guarantees hold:
+    + *rows:* on every row $i$, the interactions of row $i$ meet their requirements.
+    + *instance terms:* the once-per-instance interactions meet theirs.
+    + *spec:* the specification holds.
+    Each case may use the constraints and guarantees of the *whole instance*, not only of its row.
   ])
 ][
-  #example-panel([2. Pure constraints], [
-    *BinaryAdd*
+  #set align(top)
+  #text(size: 0.7em, weight: "semibold", fill: palette.muted-ink, tracking: 0.06em)[ONE INSTANCE]
+  #v(-0.3em)
+  #grid(
+    columns: (1fr, 7.2em),
+    column-gutter: 0.6em,
+    row-gutter: 0.55em,
+    stack(
+      spacing: 0.3em,
+      trace-band([row 0], palette.accent),
+      trace-band([row 1], palette.accent),
+      align(center, text(fill: palette.accent)[$dots.v$]),
+      trace-band([row $N - 1$], palette.accent),
+    ),
+    trace-case([rows], palette.accent),
 
-    Relies only on range checks. The arithmetic is in the constraints.
-  ])
-][
-  #example-panel([3. Built on a table], [
-    *Binary*
-
-    Proves operations by looking up byte-wise results in a table.
-  ])
-][
-  #example-panel([4. Consumer with state], [
-    *Main*
-
-    Relies on everything; carries state across instances.
-  ])
+    trace-band([instance-scope terms, e.g. padding: once], palette.gold), trace-case([instance terms], palette.gold),
+  )
+  #v(0.3em)
+  #text(
+    size: 0.72em,
+    fill: palette.muted-ink,
+  )[It only reorganises the goal: an instance's interactions are its row-scope terms on every row, then its instance-scope terms once.]
 ]
 
-#formula-display[
-  Each one is proved *for every channel assignment* that gives its buses the intended meanings; the system later fixes one assignment.
+#v(0.4em)
+#cols(columns: (1fr, 1fr), gutter: 0.9em)[
+  #corollary-note([Row-local: tables, BinaryAdd, Binary], [
+    Row $i$'s requirements follow from row $i$'s constraints and lookups. Padding is the only once-per-instance term, and $0 + 0 = 0$ holds anyway.
+  ])
+][
+  #corollary-note([Not row-local: Main], [
+    Its constraints read the *next row*, and its push on the last row needs an induction from row $0$: #box($p c_i = p c_0 + i$), and every row's state is reachable.
+  ])
 ]
+#speaker-note[
+  This is the helper `Air.soundness_of_rows` in Security/Air.lean. It only reorganises the goal: an instance's interactions are its row-scope terms on every row, then its instance-scope terms once, so soundness splits into three obligations, all under the same hypotheses about the whole instance. For tables and gadgets each case is a proof about one row. For Main the row case calls MainSpec.pc_val and MainSpec.reachable, which are inductions over the rows of the instance.
+]
+
+== Some Shapes of AIR
+
+// One shape of AIR: the shape, the AIR, what it relies on and the idea of its proof
+#let shape-card(shape, air, relies, idea, tint: palette.accent) = block(
+  width: 100%,
+  height: 100%,
+  fill: palette.panel-fill,
+  stroke: (paint: palette.frost-stroke, thickness: 1pt),
+  radius: 6pt,
+  inset: (x: 0.9em, top: 0.9em, bottom: 0.8em),
+  clip: true,
+)[
+  #set align(top + left)
+  #block(width: 100%, stroke: (top: 2.5pt + tint), inset: (top: 0.6em))[
+    #text(size: 0.62em, weight: "bold", fill: tint, tracking: 0.08em, upper(shape))
+  ]
+  #v(-0.1em)
+  #text(size: 1.15em, weight: "bold", fill: palette.ink, air)
+  #v(0.5em)
+  #text(size: 0.6em, weight: "semibold", fill: palette.muted-ink, tracking: 0.06em)[RELIES ON]
+  #v(-0.45em)
+  #relies.map(r => lecture-tag(r, color: if r == [nothing] { palette.muted-ink } else { tint })).join(h(0.25em))
+  #v(0.4em)
+  #set text(size: 0.74em, fill: palette.ink)
+  #set par(leading: 0.55em)
+  #idea
+]
+
+#grid(
+  columns: (1fr, 1fr, 1fr, 1fr),
+  rows: 14.5em,
+  column-gutter: 0.8em,
+  shape-card([Table], [RangeTable], ([nothing],))[
+    Pushes *fixed columns*: sound whatever multiplicity the prover picks.
+  ],
+  shape-card([Pure constraints], [BinaryAdd], ([range],))[
+    The arithmetic is in the *constraints*: carries over 16-bit chunks.
+  ],
+  shape-card([Built on a table], [Binary], ([binary table],))[
+    Proves an operation *byte by byte*, looking each byte up in a table.
+  ],
+  shape-card([Consumer with state], [Main], ([range], [ROM], [operation], [state]), tint: palette.gold)[
+    Depends on the rest. Pulls its start state, pushes its end.
+  ],
+)
+#v(0.7em)
+// The spectrum: a gradient bar with one numbered badge under each card
+#let spectrum = gradient.linear(palette.accent, palette.gold)
+#box(width: 100%, {
+  place(horizon, block(width: 100%, height: 4pt, radius: 2pt, fill: spectrum))
+  grid(
+    columns: (1fr, 1fr, 1fr, 1fr),
+    column-gutter: 0.8em,
+    ..range(4).map(k => {
+      let tint = spectrum.sample(k * 100% / 3)
+      align(center, circle(radius: 0.8em, fill: palette.bg, stroke: 2pt + tint, align(center + horizon, text(
+        size: 0.85em,
+        weight: "bold",
+        fill: tint,
+        str(k + 1),
+      ))))
+    }),
+  )
+})
+#v(0.2em)
+#grid(
+  columns: (1fr, auto, 1fr),
+  text(size: 0.7em, fill: palette.accent, weight: "semibold")[relies on less],
+  text(
+    size: 0.7em,
+    fill: palette.muted-ink,
+  )[the order of the system proof: each AIR relies on earlier ones, or on its own earlier steps],
+  align(right, text(size: 0.7em, fill: palette.gold, weight: "semibold")[relies on more]),
+)
+
 #speaker-note[
   These are the four examples in the repo. They cover the main proof patterns we expect for ZisK: tables, arithmetic gadgets, table-based decomposition, and the main state machine with continuations.
 ]
 
-== Example 1 — a table: RangeTable
+== Example 1 — A Table: RangeTable
 
 #cols(columns: (1fr, 1.1fr), gutter: 1.4em)[
   #definition-block([The AIR], [
@@ -508,7 +654,7 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
   The side condition hi < p is the only field-dependent part: the channel talks about natural numbers (the canonical representative, .val in Lean), so the fixed values must not wrap around. BinaryTable and Rom are proved the same way.
 ]
 
-== In Lean: RangeTable, from PIL to a theorem
+== In Lean: RangeTable, from PIL to a Theorem
 
 ```pil
 airtemplate RangeTable(const int N, const int min, const int max) {
@@ -536,10 +682,10 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   Top: the PIL. Bottom: its transcription and the theorem. The hypotheses are arguments: h_channel says "in whatever system this table is used, its bus means the range channel". Relied buses are the empty list, and the spec is True. The proof, hidden here, is about twenty lines.
 ]
 
-== Example 2 — pure constraints: BinaryAdd
+== Example 2 — Pure Constraints: BinaryAdd
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([The AIR (one row = one 64-bit add)], [
+  #definition-block([The AIR], [
     For $i in {0, 1}$:
     $ "cout"_i (1 - "cout"_i) = 0 $
     $ a_i + b_i + "cout"_(i-1) = "cout"_i dot 2^32 + c_(2i+1) dot 2^16 + c_(2i) $
@@ -552,18 +698,18 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   ])
 
   #proof-block[
-    Carries are bits; chunks are $< 2^16$. Each limb equation has both sides $< 2^34 < p$, so the *field* equation is an *integer* equation. Then it is schoolbook addition with carries.
+    Carries are bits; chunks are $< 2^16$. Each limb equation has both sides $< 2^33 < p$, so the *field* equation is an *integer* equation. Then it is schoolbook addition with carries.
   ]
 ]
 
 #corollary-note([Why the channel is conditional], [
-  BinaryAdd does not range-check $a$, $b$ (as in ZisK). So it can only promise the sum _for 32-bit operands_; making sure operands are 32-bit is the caller's job. The channel states that contract explicitly.
+  BinaryAdd does not range-check $a$, $b$. So it can only promise the sum _for 32-bit operands_; making sure operands are 32-bit is the caller's job. The channel states that contract explicitly.
 ])
 #speaker-note[
   This is the typical "no wrap-around" argument. The bound p > 2^36 is where the field size enters. The conditional channel captures a real design choice in ZisK: Main range-checks the operand chunks, so it can discharge the condition.
 ]
 
-== Example 3 — built on a table: Binary
+== Example 3 — Built on a Table: Binary
 
 #cols(columns: (1fr, 1.05fr), gutter: 1.4em)[
   #definition-block([The AIR], [
@@ -588,44 +734,45 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   Subtle point found while writing the proof: the table's channel must say which operations it contains, not only what each one computes. Otherwise a lookup with an unknown op code would tell us nothing. Also, the op codes must be distinct as field elements, which needs p larger than the codes.
 ]
 
-== Example 4 — a consumer: Main
+// == Example 4 — A Consumer: Main
 
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([The AIR (simplified ZisK Main)], [
-    Row $i$ runs step $c_i = "op"_i (a_i, b_i)$:
-    - `lookup_assumes(ROM, [pc, op])`
-    - `assumes_operation(op, a, b, c)`
-    - range checks on the 16-bit chunks of $a, b$
-    - chaining, off the last row: \ #box[$a' = b$], #h(0.3em) #box[$b' = c$], #h(0.3em) #box[$p c' = p c + 1$]
-    - pull state $[p c, a, b]$ on the first row, push $[p c + 1, b, c]$ on the last.
-  ])
-][
-  #theorem-box([Spec (MainSpec), from constraints + guarantees], [
-    + every row computes what `OpSpec` says for its op;
-    + consecutive rows chain;
-    + $p c$ increments by one per row;
-    + row $i$ runs `program(pc)`.
-  ])
+// #cols(columns: (1fr, 1fr), gutter: 1.4em)[
+//   #definition-block([The AIR (simplified ZisK Main)], [
+//     Row $i$ runs step $c_i = "op"_i (a_i, b_i)$:
+//     - `lookup_assumes(ROM, [pc, op])`
+//     - `assumes_operation(op, a, b, c)`
+//     - range checks on the 16-bit chunks of $a, b$
+//     - chaining, off the last row: \ #box[$a' = b$], #h(0.3em) #box[$b' = c$], #h(0.3em) #box[$p c' = p c + 1$]
+//     - pull state $[p c, a, b]$ on the first row, push $[p c + 1, b, c]$ on the last.
+//   ])
+// ][
+//   #theorem-box([Spec (MainSpec), from constraints + guarantees], [
+//     + every row computes what `OpSpec` says for its op;
+//     + consecutive rows chain;
+//     + $p c$ increments by one per row;
+//     + row $i$ runs `program(pc)`.
+//   ])
 
-  #proof-block[
-    Range checks give 32-bit operands, which discharges the condition of the operation channel. The rest is reading the constraints with the selectors $L_1$, $L_N$ evaluated on each row.
-  ]
-]
-#speaker-note[
-  Main relies on four buses: range, operation, ROM and its own state bus. Its only push is the end state, so its requirements are on the state bus only. The fact that it both pulls and pushes on the same bus is new, and needs the machinery of the next section.
-]
+//   #proof-block[
+//     Range checks give 32-bit operands, which discharges the condition of the operation channel. The rest is reading the constraints with the selectors $L_1$, $L_N$ evaluated on each row.
+//   ]
+// ]
+// #speaker-note[
+//   Main relies on four buses: range, operation, ROM and its own state bus. Its only push is the end state, so its requirements are on the state bus only. The fact that it both pulls and pushes on the same bus is new, and needs the machinery of the next section.
+// ]
 
-= From AIRs to a system
+= From AIRs to a System
 
-== Local soundness + balance is _not_ enough
+== Local Soundness + Balance Is _Not_ Enough
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #align(center, circular)
 
-  #theorem-box([The liar AIR], [
+  #theorem-box([The Liar AIR], [
     On every row, pull $[x_i]$ and push $[x_i]$ on the same bus.
     - It *balances by itself*.
     - It is *locally sound* for any predicate: its pushes need $P(x_i)$, which its pulls give it.
+    - So with $x_i = 4$ the verifier accepts and every proof goes through, yet $4$ is not prime.
   ])
 ][
   #definition-block([What went wrong], [
@@ -633,7 +780,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   ])
 
   #corollary-note([Fix], [
-    Every guarantee must be backed by requirements that were *established before*, not by ones that depend on it.
+    Every guarantee must only be backed by a push whose proof does *not use that guarantee*: a push from an AIR proved *earlier*, or one at an *earlier step*.
   ])
 ]
 #speaker-note[
@@ -642,36 +789,40 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 
 == Ordering the AIRs
 
-#definition-block([Formal system], [
+#definition-block([Formal System], [
   A channel per bus, a list of formally-sound AIRs, global terms whose requirements hold outright, all channels "normal". Each AIR declares:
-  - $R_k$, the buses it *relies on* (guarantees it uses);
-  - $Q_k$, the buses where its requirements *may depend* on guarantees. On other buses, its interactions meet their requirements from the constraints alone (e.g. pure pulls).
+  - $R_k$, the buses it *relies on* (guarantees it uses).
+  - $Q_k$, the buses where its requirements *may depend* on guarantees.
+  // On other buses, its interactions meet their requirements from the constraints alone (e.g. pure pulls).
 ])
 
 #theorem-box([Ordered], [
   If AIR $i$ relies on bus $b$ and AIR $j$ may add requirements to $b$, then $j < i$, or $j = i$ and $b$ is a *state bus* of $i$.
 ])
 
-#formula-display[
-  ZisK order: #h(0.3em) RangeTable, BinaryTable, Rom #h(0.3em) $<$ #h(0.3em) BinaryAdd, Binary #h(0.3em) $<$ #h(0.3em) Main
-]
+#corollary-note([Why the Liar AIR fails], [
+  Its pushes on $b$ are proved from its own pulls on $b$, so $b in R_k$ and $b in Q_k$. Taking $i = j = k$, Ordered asks for $k < k$, which is impossible, or for $b$ to be a state bus.
+])
+
+// #formula-display[
+//   ZisK order: #h(0.3em) RangeTable, BinaryTable, Rom #h(0.3em) $<$ #h(0.3em) BinaryAdd, Binary #h(0.3em) $<$ #h(0.3em) Main
+// ]
 #speaker-note[
   Providers come first. The ordering is checked mechanically on the concrete system by case analysis over the six AIRs. The liar AIR is rejected because it relies on, and adds requirements to, the same bus without being a well-founded state bus.
 ]
 
-== The main theorem
+== The Main Theorem
 
-#theorem-box([Theorem (system soundness)], [
-  For an ordered formal system, whenever the verifier accepts $(pi, w)$:
-  + *every* interaction on *every* bus meets its channel's guarantee, and
-  + *every* instance of *every* AIR satisfies its Spec,
-
+#theorem-box([Theorem (System Soundness)], [
+  For an *ordered* formal system, whenever the verifier accepts $(pub, w)$:
+  + *every* instance of *every* AIR satisfies its Spec, and
+  + *every* interaction on *every* bus meets its channel's guarantee,
   for any number of instances of each AIR.
 ])
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #proof-block[
-    *Phase 1*, strong induction on the AIR index $k$: AIR $k$'s relied guarantees come, via balance, from pushes by global terms, by earlier AIRs (induction), or by AIRs that need no guarantees. So local soundness of $k$ fires.
+    *Phase 1*, strong induction on the AIR index $k$: AIR $k$'s relied guarantees come, via balance, from pushes by global terms, by earlier AIRs (induction), or from constraints alone. So local soundness of $k$ fires.
   ]
 ][
   #proof-block[
@@ -682,7 +833,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   This is the theorem everything else plugs into. Once each AIR has a local proof and the ordering is checked, global soundness is free. Phase 2 matters for the global terms: the final-state pull is a global term, and its guarantee is what gives us the public output statement.
 ]
 
-== In Lean: system soundness
+== In Lean: System Soundness
 
 ```lean
 def Accepts (publics : ℕ → F) (w : sys.Witness F) : Prop :=
@@ -706,7 +857,7 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   Accepts and Soundness are in namespace System, Ordered and soundness in FormalSystem. The theorem takes a formal system and a proof that it is ordered, and returns the soundness of the underlying system. Fin n is the type of indices below n.
 ]
 
-== State buses and ranks: continuations
+== State Buses and Ranks: Continuations
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([The problem], [
@@ -730,9 +881,9 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   The rank is "time". It rules out the liar pattern on state buses: a state can only be justified by an earlier state. Every message on the state bus means "reachable", and reachability is proved by induction along the rank.
 ]
 
-= ZisK, end to end
+= WIP:ZisK, End to End
 
-== The example system
+== The Example System
 
 #align(center, zisk-system)
 
@@ -749,7 +900,7 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   Six AIRs, five buses. Every arrow corresponds to a bus term in the IR. Main is the only AIR that both pulls and pushes on the same bus, and that bus is declared as its state bus. The order used for the system is: the three tables, then BinaryAdd and Binary, then Main.
 ]
 
-== Main state: from segments to a whole run
+== Main State: From Segments to a Whole Run
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([Reachable states], [
@@ -773,12 +924,12 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   This is how continuations become a statement about the whole run: the bus between segments carries the invariant "reachable", the global push is the base case, each Main instance is an inductive step, and the global pull reads off the final state.
 ]
 
-== The end-to-end theorem
+== The End-to-End Theorem
 
 #theorem-box([Theorem (ZisK example is correct)], [
-  Let $p > 2^36$ prime, a program with $0 < "size" <= 2^32$ steps using only ADD, XOR, AND. If the verifier accepts with public inputs $pi$, then
+  Let $p > 2^36$ prime, a program with $0 < "size" <= 2^32$ steps using only ADD, XOR, AND. If the verifier accepts with public inputs $pub$, then
   $ c_"out" = "run"("program", #h(0.2em) a_"in", #h(0.2em) b_"in")("size" - 1) $
-  where $a_"in" = (pi_0, pi_1)$, $b_"in" = (pi_2, pi_3)$, $c_"out" = (pi_4, pi_5)$ as 32-bit limbs.
+  where $a_"in" = (pub_0, pub_1)$, $b_"in" = (pub_2, pub_3)$, $c_"out" = (pub_4, pub_5)$ as 32-bit limbs.
 ])
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
@@ -796,32 +947,7 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   This is the payoff: a statement purely about public inputs and the program, with all the trace freedom quantified away. The proof is about twenty lines on top of system soundness: take the final-state pull's guarantee and unfold "reachable".
 ]
 
-== In Lean: the end-to-end statement
-
-```lean
-def operands (program : ℕ → ℕ) (a b : ℕ) : ℕ → ℕ × ℕ
-  | 0 => (a, b)
-  | i + 1 => ((operands program a b i).2,
-      opResult (program i) (operands program a b i).1 (operands program a b i).2)
-
-def run (program : ℕ → ℕ) (a b i : ℕ) : ℕ := (operands program a b (i + 1)).2
-
-variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
-
-theorem ziskSystem_correct (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize : size ≤ 2 ^ 32)
-    (hprog : ∀ i < size, program i = OP_ADD ∨ program i = OP_XOR ∨ program i = OP_AND)
-    (hs : 0 < size) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N program size hsize hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N program size hsize hprog).system.Accepts publics w) :
-    limbs (publics 4) (publics 5) =
-      run program (limbs (publics 0) (publics 1)) (limbs (publics 2) (publics 3)) (size - 1) := by
-  ...
-```
-#speaker-note[
-  `run` is the reference semantics, an ordinary recursive function on natural numbers with no field and no trace. The theorem quantifies over every witness w the verifier accepts. The variable line is how the field assumptions (p prime, p > 2^36) enter every statement in the file.
-]
-
-== What we trust, precisely
+== What We Trust, Precisely
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([Trusted (must be reviewed)], [
@@ -845,9 +971,9 @@ theorem ziskSystem_correct (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize
   Be explicit: the guarantee is only as good as the IR matching the real PIL and the channels saying what we mean. Automating the PIL-to-IR step would remove the first trusted item.
 ]
 
-= Status and next steps
+= Status and Next Steps
 
-== Where pil-lean stands
+== Where pil-lean Stands
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([Framework (done)], [
@@ -871,7 +997,7 @@ theorem ziskSystem_correct (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize
   Summary of what exists in the repo today. The framework is small; most of the effort so far has gone into getting the abstractions right (channels, ordering, state buses) so that the examples are routine.
 ]
 
-== Lessons from the proofs
+== Lessons from the Proofs
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #example-panel([Multiplicities are values, not keywords], [
@@ -894,7 +1020,7 @@ theorem ziskSystem_correct (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize
   These are the things that writing the proofs forced us to make precise. Each of them corresponds to an assumption that is implicit in the PIL and explicit in Lean.
 ]
 
-== Possible next steps
+== Possible Next Steps
 
 #cols(columns: (1fr, 1fr, 1fr), gutter: 0.9em)[
   #definition-block([Coverage], [

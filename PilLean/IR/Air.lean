@@ -23,8 +23,6 @@ structure FixedColumn where
 inductive BusKind where
   | proves
   | assumes
-  /-- the selector is a signed multiplicity chosen by the author -/
-  | free
   deriving Repr, DecidableEq
 
 /-- Whether a bus term is added once per row or once per AIR instance. -/
@@ -41,8 +39,8 @@ structure BusTerm where
   kind : BusKind
   /-- The bus this term contributes to. -/
   busId : ℕ
-  /-- The selector expression for this bus term. -/
-  sel : Expr := 1
+  /-- How many copies of the message this term adds. -/
+  mult : Expr := 1
   /-- The list of message expressions sent by this bus term. -/
   msg : List Expr
 
@@ -86,9 +84,9 @@ terms that read no column. -/
 structure WellFormed (air : Air) : Prop where
   N_pos : 0 < air.N
   constraints : ∀ c ∈ air.constraints, air.ExprWellScoped c
-  sel : ∀ t ∈ air.busTerms, air.ExprWellScoped t.sel
+  mult : ∀ t ∈ air.busTerms, air.ExprWellScoped t.mult
   msg : ∀ t ∈ air.busTerms, ∀ e ∈ t.msg, air.ExprWellScoped e
-  instance_degree : ∀ t ∈ air.instanceTerms, t.sel.degree = 0 ∧ ∀ e ∈ t.msg, e.degree = 0
+  instance_degree : ∀ t ∈ air.instanceTerms, t.mult.degree = 0 ∧ ∀ e ∈ t.msg, e.degree = 0
 
 /-- Every bus term sends messages of its bus's arity. The arities come from the channels a
 proof assigns to the buses, so this is a condition on the whole system rather than part of

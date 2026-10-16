@@ -34,7 +34,7 @@ program and `op` its operation. -/
 def romChannel (program : ℕ → ℕ) (size : ℕ) : Channel (ZMod p) where
   name := "rom"
   arity := 2
-  Guarantees _ v := v[0].val < size ∧ v[1] = (program v[0].val : ZMod p)
+  Predicate _ v := v[0].val < size ∧ v[1] = (program v[0].val : ZMod p)
 
 /-! ## Looking up the ROM -/
 
