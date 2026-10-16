@@ -16,3 +16,6 @@ import PilLean.Security.System
 
 -- Examples: the ZisK system
 import PilLean.Examples.Zisk.System
+
+-- Examples: FibonacciSq, squares modulo a public module
+import PilLean.Examples.FibonacciSq.System
