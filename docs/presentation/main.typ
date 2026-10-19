@@ -137,8 +137,8 @@
   #definition-block([Expressions], [
     $
       e ::= & c in ZZ | "witness"(j, k) | "fixed"(j, k) \
-          | & "airval"(j) | "pub"(j) \
-          | & e + e | e - e | e dot e | -e
+            & | "airval"(j) | "pub"(j) \
+            & | e + e | e - e | e dot e | -e
     $
     - $k in ZZ$ is the *row offset*.
     - Constants are integers, so the IR is *field-agnostic*: we pick the field only when we evaluate.
@@ -207,7 +207,7 @@
 == Bus Terms
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([A bus term], [
+  #definition-block([A Bus Term], [
     $
       (#h(0.15em) "scope", #h(0.3em) "kind", #h(0.3em) "bus" b, #h(0.3em) "multiplicity" mu, #h(0.3em) "message" (e_1, dots, e_n) #h(0.15em))
     $
@@ -217,7 +217,7 @@
 
   Evaluated on a row, a term becomes an *interaction*: a bus, a multiplicity and a message. The semantics slides make this precise.
 ][
-  #example-panel([STD helpers, as bus terms], [
+  #example-panel([Example: STD Helpers], [
     #set text(size: 0.88em)
     #table(
       columns: (auto, 1fr),
@@ -299,13 +299,13 @@
 == Semantics: When Does the Verifier Accept?
 
 #cols(columns: (1.15fr, 1fr), gutter: 1.4em)[
-  #definition-block([System and witness], [
+  #definition-block([System and Witness], [
     A *system* is a list of AIRs plus *global bus terms*, which read only the public inputs and are evaluated once.
 
     A *witness* $w$ gives, for each AIR, a list of instances: the prover chooses *how many*, including zero.
   ])
 
-  #definition-block([Interactions of a witness], [
+  #definition-block([Interactions of a Witness], [
     $
       "interactions"(w) = & [#h(0.2em) sem(t)_0 | t "a global term" #h(0.2em)] \
                     union & [#h(0.2em) x | x in "interactions"("inst"), #h(0.3em) "inst" in w #h(0.2em)]
@@ -319,8 +319,8 @@
   ])
 
   #theorem-box([Accepts($pub$, $w$)], [
+    // + Every instance sees the same public inputs $pub$.
     + Every instance satisfies its AIR's constraints.
-    + Every instance sees the same public inputs $pub$.
     + Every bus is *balanced*.
   ])
 ]
@@ -619,7 +619,7 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
   text(
     size: 0.7em,
     fill: palette.muted-ink,
-  )[the order of the system proof: each AIR relies on earlier ones, or on its own earlier steps],
+  )[the order of the system proof: each AIR relies on earlier ones],
   align(right, text(size: 0.7em, fill: palette.gold, weight: "semibold")[relies on more]),
 )
 
@@ -687,7 +687,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([The AIR], [
     For $i in {0, 1}$:
-    $ "cout"_i (1 - "cout"_i) = 0 $
+    $ "cout"_i dot (1 - "cout"_i) = 0 $
     $ a_i + b_i + "cout"_(i-1) = "cout"_i dot 2^32 + c_(2i+1) dot 2^16 + c_(2i) $
     with every 16-bit chunk $c_j$ range-checked, and
     `proves_operation(ADD, a, b, c)`.
@@ -783,25 +783,25 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 == Local Soundness + Balance Is _Not_ Enough
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #align(center, circular)
+  #align(center, scale(92%, reflow: true, circular))
 
   #theorem-box([The Liar AIR], [
-    On every row, pull $[x_i]$ and push $[x_i]$ on the same bus.
-    - It *balances by itself*.
-    - It is *locally sound* for any predicate: its pushes need $P(x_i)$, which its pulls give it.
-    - So with $x_i = 4$ the verifier accepts and every proof goes through, yet $4$ is not prime: the system is not sound.
+    On every row, pull $[x]$ and push $[x]$ with a multiplicity $"mul"$ the prover picks.
+    - It is *locally sound* for *any* predicate: its push needs $P(x)$, which its pull gives it.
+    - A *Consumer* pulls $[y]$. With $x = y = 4$ and $"mul" = 2$, the bus balances: $-1 - 1 + 2 = 0$.
+    - The verifier accepts, every proof goes through, and the Consumer believes $4$ is prime.
   ])
 ][
   #definition-block([What went wrong], [
-    The guarantee justifying the push came from the push itself. Truth was never _produced_, only passed around in a circle.
+    The guarantee justifying the Liar's push came from its own pull. Truth was never _produced_, only passed around in a circle, and *amplified*: one unfounded fact became two, and the Consumer got one.
   ])
 
   #corollary-note([Fix], [
-    Every guarantee must only be backed by a push whose proof does *not use that guarantee*: a push from an AIR proved *earlier*, or one at an *earlier step*.
+    *Well-foundedness*: every guarantee must be backed by a push whose proof does *not depend on that guarantee*, through any chain of pushes and pulls. *Ordering* the AIRs is how we ensure it.
   ])
 ]
 #speaker-note[
-  This is the classic problem with assume-guarantee reasoning: circular dependencies. In ZK terms, a bus with a cycle can certify anything. The framework rules this out with an ordering on AIRs.
+  This is the classic problem with assume-guarantee reasoning: circular dependencies. With multiplicity 1 the Liar would cancel itself out and only its own guarantee would be false; the free multiplicity is what lets it supply other AIRs, and local soundness never looks at multiplicities. Two AIRs proving each other's facts in a cycle do the same. So "local soundness plus balance implies soundness" is false as a general theorem. What is needed is well-foundedness; ordering is one checkable way to state it, not the only one.
 ]
 
 == Ordering the AIRs
@@ -828,23 +828,52 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   Providers come first. The ordering is checked mechanically on the concrete system by case analysis over the six AIRs. The liar AIR is rejected because it relies on, and adds requirements to, the same bus without being a well-founded state bus.
 ]
 
+== State Buses and Ranks
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([State Bus], [
+    A bus an AIR both *relies on* and *adds requirements to*: its instances pass something on to each other, such as a running state, an accumulator, or a segment of a longer computation.
+
+    Each instance pulls what it starts from and pushes what it ends with.
+  ])
+
+  #definition-block([Rank], [
+    The AIR gives each message of the bus a rank in $NN$, and proves, within one instance:
+    $ "rank"("every pull") < "rank"("every push") $
+    Whatever it pushes is _later_ than what it pulled to justify it.
+  ])
+][
+  #theorem-box([Inner Induction on the Rank], [
+    A pull of rank $r$ is backed, by balance, by a push of the same message. If an instance of the same AIR made it, that push relied only on pulls of rank $< r$. Ranks are natural numbers, so the chain ends: at a global term, or at a push of another AIR.
+  ])
+
+  #example-panel([Example: ZisK's Main], [
+    Segments of one run. The state is $[p c, a, b]$ with rank $p c$: an instance pulls $p c_0$ on its first row and pushes $p c_0 + N$ on its last.
+  ])
+]
+#speaker-note[
+  The rank is "time". It rules out the liar pattern on the AIR's own bus: a message can only be justified by an earlier one. Main is one instance of the pattern; the RunningSum example is the same idea in isolation, with the step i as rank. In Lean, a FormalAir declares its state buses and its rank, and proves rank_lt; the condition "Ordered" then allows j = i on those buses.
+]
+
 == The Main Theorem
 
 #theorem-box([Theorem (System Soundness)], [
-  An *ordered* formal system is *sound*.
+  Take a system where every AIR is *locally sound*, every global term meets its requirement, and the AIRs are *ordered*. Then for any public inputs $pub$ and any witness $w$ the verifier accepts, with any number of instances of each AIR:
+  + Every *guarantee* holds: every message pulled from a bus satisfies the bus's meaning.
+  + Every instance of every AIR satisfies its *Spec*.
 ])
 
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+#cols(columns: (1.15fr, 1fr), gutter: 1.4em)[
   #proof-block[
-    *Phase 1*, strong induction on the AIR index $k$: AIR $k$'s relied guarantees come, via balance, from pushes by global terms, by earlier AIRs (induction), or from constraints alone. So local soundness of $k$ fires.
+    *Phase 1*, by strong induction on the AIR index $k$: every instance of AIR $k$ meets its *requirements* and its *Spec*. Its local soundness needs the guarantees it relies on. A pull of $v$ on such a bus is matched, by *balance*, by a push of $v$, whose requirement is the pull's guarantee. That push came from a *global term* (true outright), from an AIR whose requirements need no guarantee (constraints alone), from an *earlier* AIR (induction: this is where *Ordered* is used), or from AIR $k$ itself on a state bus, at a *lower rank*.
   ]
 ][
   #proof-block[
-    *Phase 2*: now every requirement in the witness holds, so by balance every guarantee holds, also on buses no AIR relied on.
+    *Phase 2*: now every requirement in the witness holds, so by balance every pull gets its guarantee, on every bus. That includes the pulls of *global terms* and on buses no AIR relies on (e.g., the padding).
   ]
 ]
 #speaker-note[
-  This is the theorem everything else plugs into. Once each AIR has a local proof and the ordering is checked, global soundness is free. Phase 2 matters for the global terms: the final-state pull is a global term, and its guarantee is what gives us the public output statement.
+  This is the theorem everything else plugs into. Once each AIR has a local proof and the ordering is checked, global soundness is free. Phase 1 is the only place ordering is used: a push an AIR relies on was made by an AIR whose requirements are already known, never by the AIR itself through the guarantee being proved; on a state bus, the rank plays that role. There is no separate base case: for the first AIR the earlier-AIR case cannot occur. Phase 2 needs no induction.
 ]
 
 == In Lean: System Soundness
@@ -869,30 +898,6 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
 ```
 #speaker-note[
   Accepts and Soundness are in namespace System, Ordered and soundness in FormalSystem. The theorem takes a formal system and a proof that it is ordered, and returns the soundness of the underlying system. Fin n is the type of indices below n.
-]
-
-== State Buses and Ranks: Continuations
-
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([The problem], [
-    Main pulls the state it *starts* from and pushes the state it *ends* in, on the same bus. Instance $n + 1$ relies on instance $n$, but both are the _same_ AIR: ordering AIRs cannot help.
-  ])
-
-  #definition-block([State bus with a rank], [
-    The AIR declares a rank on messages of its state bus and proves, within one instance:
-    $ "rank"("every pull") < "rank"("every push") $
-  ])
-][
-  #theorem-box([Inner induction on the rank], [
-    A pulled state of rank $r$ is backed by a push of the same message from some Main instance, whose own pull has rank $< r$. Well-founded, so no circle.
-  ])
-
-  #example-panel([For Main], [
-    rank$[p c, a, b] = p c$. Pull at row $0$ has $p c_0$, push at row $N - 1$ has $p c_0 + N$. Proved from the $p c$ constraint and $"size" <= 2^32$ (no wrap).
-  ])
-]
-#speaker-note[
-  The rank is "time". It rules out the liar pattern on state buses: a state can only be justified by an earlier state. Every message on the state bus means "reachable", and reachability is proved by induction along the rank.
 ]
 
 = WIP:ZisK, End to End

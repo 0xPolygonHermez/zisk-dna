@@ -1,26 +1,38 @@
 // Diagrams for the pil-lean talk. Styling lives here, content in main.typ.
-#import "@preview/fletcher:0.5.8" as fletcher: diagram, node, edge
+#import "@preview/fletcher:0.5.8" as fletcher: diagram, edge, node
 #import "template.typ": palette
 
 // An AIR box
 #let air-node(pos, label, name: none, tint: palette.accent) = node(
-  pos, label, name: name,
-  fill: tint.transparentize(88%), stroke: 0.8pt + tint,
-  corner-radius: 4pt, inset: 7pt,
+  pos,
+  label,
+  name: name,
+  fill: tint.transparentize(88%),
+  stroke: 0.8pt + tint,
+  corner-radius: 4pt,
+  inset: 7pt,
 )
 
 // A bus, drawn as a rounded pill
 #let bus-node(pos, label, name: none) = node(
-  pos, text(size: 0.8em, fill: palette.gold, weight: "semibold", label), name: name,
-  fill: palette.light-gold, stroke: (paint: palette.gold, thickness: 0.7pt, dash: "dashed"),
-  corner-radius: 9pt, inset: 5pt,
+  pos,
+  text(size: 0.8em, fill: palette.gold, weight: "semibold", label),
+  name: name,
+  fill: palette.light-gold,
+  stroke: (paint: palette.gold, thickness: 0.7pt, dash: "dashed"),
+  corner-radius: 9pt,
+  inset: 5pt,
 )
 
 // A global term (part of the proof as a whole, not of an AIR)
 #let global-node(pos, label, name: none) = node(
-  pos, text(size: 0.8em, label), name: name,
-  fill: palette.corollary-bg, stroke: (paint: palette.muted-ink, thickness: 0.6pt, dash: "dotted"),
-  corner-radius: 3pt, inset: 5pt,
+  pos,
+  text(size: 0.8em, label),
+  name: name,
+  fill: palette.corollary-bg,
+  stroke: (paint: palette.muted-ink, thickness: 0.6pt, dash: "dotted"),
+  corner-radius: 3pt,
+  inset: 5pt,
 )
 
 #let push-edge(..args) = edge(..args, "-|>", stroke: 0.9pt + palette.accent)
@@ -35,16 +47,38 @@
   bus-node((1, 0), [bus $b$, meaning $P_b$], name: <b>),
   air-node((2, 0), [*Consumer AIR* \ #text(size: 0.8em)[`assumes` (pull)]], name: <c>, tint: palette.gold),
   push-edge(<p>, <b>, text(size: 0.75em)[must *establish* $P_b (v)$], label-side: right),
-  edge(<b>, <c>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt), text(size: 0.75em)[may *assume* $P_b (v)$], label-side: right),
+  edge(
+    <b>,
+    <c>,
+    "-|>",
+    stroke: (paint: palette.gold, thickness: 0.9pt),
+    text(size: 0.75em)[may *assume* $P_b (v)$],
+    label-side: right,
+  ),
 )
 
-// The circularity problem
+// The circularity problem: a liar that amplifies a guarantee it never had, and a consumer that
+// believes it
 #let circular = diagram(
-  spacing: (16mm, 10mm),
-  air-node((0, 0), [*Liar AIR* \ #text(size: 0.8em)[row $i$: pull $[x_i]$, push $[x_i]$]], name: <l>, tint: red.darken(20%)),
+  spacing: (16mm, 7mm),
+  air-node(
+    (0, 0),
+    [*Liar AIR* \ #text(size: 0.8em)[pull $[x]$, push $[x] times "mul"$]],
+    name: <l>,
+    tint: red.darken(20%),
+  ),
   bus-node((1.6, 0), [bus: $P(x) =$ "$x$ is prime"], name: <b>),
+  air-node((1.6, 1.65), [*Consumer AIR* \ #text(size: 0.8em)[pull $[y]$]], name: <c>, tint: palette.gold),
   edge(<l>, <b>, "-|>", bend: 30deg, stroke: 0.9pt + red.darken(20%), text(size: 0.72em)[push $[x]$: needs $P(x)$]),
-  edge(<b>, <l>, "-|>", bend: 30deg, stroke: 0.9pt + red.darken(20%), text(size: 0.72em)[pull $[x]$: gets $P(x)$]),
+  edge(<b>, <l>, "-|>", bend: 30deg, stroke: 0.9pt + red.darken(20%), text(size: 0.72em)[pull $[x]$: gets $P(x)$], label-pos: 0.7),
+  edge(
+    <b>,
+    <c>,
+    "-|>",
+    stroke: (paint: palette.gold, thickness: 0.9pt),
+    text(size: 0.72em)[pull $[y]$: gets $P(y)$],
+    label-side: left,
+  ),
 )
 
 // The ZisK example system, left to right: providers, their buses, operators,

@@ -159,7 +159,7 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
   /-- The AIR relies on its state buses. -/
   stateBuses_relied : ∀ bus ∈ stateBuses, bus ∈ guaranteeBuses := by
     intros; simp_all
-  /-- The rank of a message on a state bus, such as the step counter of a state. -/
+  /-- The rank of a message on a state bus. -/
   rank : ℕ → Array F → ℕ := fun _ _ => 0
   /-- Within an instance, every pull on a state bus has a lower rank than every push on one,
   given the guarantees on the AIR's other buses. This is what rules out circular reasoning on
