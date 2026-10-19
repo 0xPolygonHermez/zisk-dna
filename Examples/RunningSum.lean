@@ -2,7 +2,9 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import PilLean.Security.System
+import PilLean.Security.BusTerm
 import PilLean.Std.RangeTable
+import PilLean.Std.Fixed
 import PilLean.Utils.ZMod
 
 /-!
@@ -98,7 +100,7 @@ def runningSumAir (N : ℕ) : Air where
   name := "RunningSum"
   N := N
   witness := ["i", "s"]
-  fixed := [{ name := "L1", value := fun r => if r = 0 then 1 else 0 }]
+  fixed := [firstRow]
   constraints := [
     .sub (.mul (.sub (.sub i' i) (.const 1)) (.sub (.const 1) LN)) (.const 0),
     .sub (.mul (.sub (.sub s' s) i) (.sub (.const 1) LN)) (.const 0) ]
@@ -106,58 +108,36 @@ def runningSumAir (N : ℕ) : Air where
 
 namespace SumAir
 
-variable [Fact p.Prime] {N : ℕ} {inst : Instance (ZMod p)} {r : ℕ}
+variable {N : ℕ} {inst : Instance (ZMod p)} {r : ℕ}
 
-/-! What an expression reads on a row: the row count and the witness. -/
-
-omit [Fact p.Prime] in
-theorem env_N : ((runningSumAir N).env inst).N = N := rfl
-omit [Fact p.Prime] in
-theorem env_witness : ((runningSumAir N).env inst).witness = inst.witness := rfl
-
-/-- `L1` is 1 on the first row and 0 on the others. -/
-theorem eval_L1 (hr : r < N) :
-    L1.eval ((runningSumAir N).env inst) r = if r = 0 then 1 else 0 := by
-  simp [L1, Air.env, runningSumAir, rowAt_zero hr]
-
-/-- `LN` is 1 on the last row and 0 on the others. -/
-theorem eval_LN (hr : r < N) :
-    LN.eval ((runningSumAir N).env inst) r = if r = N - 1 then 1 else 0 := by
-  by_cases h : r + 1 < N
-  · have e : rowAt N r 1 = r + 1 := rowAt_of_lt h
-    simp [LN, Air.env, runningSumAir, e, show r ≠ N - 1 by omega]
-  · have hr' : r = N - 1 := by omega
-    subst hr'
-    have e : rowAt N (N - 1) 1 = 0 := rowAt_last_one (by omega)
-    simp [LN, Air.env, runningSumAir, e]
+theorem hL1 : (runningSumAir N).fixed[0]? = some firstRow := rfl
+theorem hN : (runningSumAir N).N = N := rfl
 
 /-- The step on a row is below `2¹⁶`, by its range check. -/
-theorem range {channels : Channels (ZMod p)}
+theorem range [Fact p.Prime] {channels : Channels (ZMod p)}
     (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     {buses : List ℕ} (hbus : rangeBusId 0 (2 ^ 16 - 1) ∈ buses)
     (hg : (runningSumAir N).Guarantees channels buses inst) (hr : r < N) :
     (inst.witness 0 r).val < 2 ^ 16 := by
   have g := rangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
     (t := rangeCheck i 0 (2 ^ 16 - 1)) (by simp [Air.rowTerms, runningSumAir]) hbus hr)
-  simp [Air.env, i, runningSumAir, rowAt_zero hr] at g
+  rw [i, Air.eval_witness_cur _ _ hr] at g
   omega
 
 /-- Off the last row, the next row is one step further, and adds the step to the sum. -/
 theorem step (hc : (runningSumAir N).ConstraintsHold inst) (hr : r + 1 < N) :
     inst.witness 0 (r + 1) = inst.witness 0 r + 1 ∧
       inst.witness 1 (r + 1) = inst.witness 1 r + inst.witness 0 r := by
-  have hr' : r < N := by omega
   have h1 := hc (.sub (.mul (.sub (.sub i' i) (.const 1)) (.sub (.const 1) LN)) (.const 0))
-    (by simp [runningSumAir]) r hr'
+    (by simp [runningSumAir]) r (by rw [hN]; omega)
   have h2 := hc (.sub (.mul (.sub (.sub s' s) i) (.sub (.const 1) LN)) (.const 0))
-    (by simp [runningSumAir]) r hr'
-  have e0 : rowAt N r 0 = r := rowAt_zero hr'
-  have e1 : rowAt N r 1 = r + 1 := rowAt_of_lt hr
-  simp only [Expr.eval, eval_LN hr', show r ≠ N - 1 by omega, ite_false, i, i', s, s', env_N,
-    env_witness, e0, e1, Int.cast_one, Int.cast_zero, sub_zero, mul_one] at h1 h2
+    (by simp [runningSumAir]) r (by rw [hN]; omega)
+  simp [Expr.eval, i, i', s, s', LN, firstRow_fixed hL1,
+    rowAt_zero (show r < (runningSumAir N).N by rw [hN]; omega),
+    rowAt_one (show r + 1 < (runningSumAir N).N by rw [hN]; omega)] at h1 h2
   exact ⟨by linear_combination h1, by linear_combination h2⟩
 
-variable [Fact (2 ^ 17 < p)]
+variable [Fact p.Prime] [Fact (2 ^ 17 < p)]
 
 /-- The step does not wrap around: row `r` is `r` steps after row 0. -/
 theorem step_val (hc : (runningSumAir N).ConstraintsHold inst)
@@ -189,41 +169,7 @@ theorem sum_rows (hc : (runningSumAir N).ConstraintsHold inst)
       Nat.mod_eq_of_lt (by have := range r (by omega); omega), sumBelow, sumBelow,
       Finset.sum_range_succ, ZMod.natCast_zmod_val]
 
-omit [Fact p.Prime] [Fact (2 ^ 17 < p)] in
-/-- The rank of the state pulled on row `r`: its step. -/
-theorem rank_pullStart (hr : r < N) :
-    stateRank (pullStart.eval ((runningSumAir N).env inst) r).msg = (inst.witness 0 r).val := by
-  simp [stateRank, pullStart, BusTerm.eval, i, env_N, env_witness, rowAt_zero hr]
-
-omit [Fact (2 ^ 17 < p)] in
-/-- The rank of the state pushed on row `r`: one more than its step. -/
-theorem rank_pushEnd (hr : r < N) :
-    stateRank (pushEnd.eval ((runningSumAir N).env inst) r).msg =
-      (inst.witness 0 r + 1).val := by
-  simp [stateRank, pushEnd, BusTerm.eval, Expr.eval, i, env_N, env_witness, rowAt_zero hr]
-
 end SumAir
-
-/-- Every interaction on the state bus is the start pull or the end push, on some row. -/
-theorem runningSumAir_mem_state {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
-    (hx : x ∈ (runningSumAir N).interactions inst) (h_bus : x.busId = STATE_BUS_ID) :
-    ∃ r < N, x = SumAir.pullStart.eval ((runningSumAir N).env inst) r ∨
-      x = SumAir.pushEnd.eval ((runningSumAir N).env inst) r := by
-  simp only [Air.interactions, Air.rowInteractions, Air.instanceInteractions, Air.rowTerms,
-    Air.instanceTerms, List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map,
-    List.mem_filter] at hx
-  rcases hx with ⟨r, hr, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, hscope⟩, rfl⟩
-  · refine ⟨r, hr, ?_⟩
-    simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exfalso
-      simp [BusTerm.eval] at h_bus
-      exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
-    · exact .inl rfl
-    · exact .inr rfl
-  · simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl <;>
-      simp_all [SumAir.pullStart, SumAir.pushEnd]
 
 section Soundness
 
@@ -239,7 +185,6 @@ theorem runningSumAir_soundness (N : ℕ) (channels : Channels (ZMod p))
       fun _ => True := by
   apply Air.soundness_of_rows
   · intro inst hc hg r hr x hx
-    have hr : r < N := hr
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, _⟩, rfl⟩ := hx
     simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -247,34 +192,29 @@ theorem runningSumAir_soundness (N : ℕ) (channels : Channels (ZMod p))
     · -- the range check is a pull, with no requirement
       exact rangeCheck_requirements h_range _ _ _
     · -- the start pull has selector 0 or 1, so it adds no requirement
-      show Interaction.Requirements (channels STATE_BUS_ID) _ _
-      rw [h_state]
-      intro _ hne h0
-      simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, eval_L1 hr] at hne h0
-      split_ifs at hne h0 <;> simp_all
+      exact BusTerm.assumes_requirements h_state rfl
+        (by rw [pullStart, lookupAssumes, L1, eval_firstRow hL1 hr]; split <;> simp)
     · -- the end push, on the last row: the state after the segment has the right sum
-      show Interaction.Requirements (channels STATE_BUS_ID) _ _
-      rw [h_state]
-      intro _ _ hne
-      simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, eval_LN hr] at hne
-      have hl : r = N - 1 := by by_contra h; simp [h] at hne
+      apply BusTerm.proves_requirements h_state rfl rfl
+      intro hne
+      rw [pushEnd, lookupProves, LN, eval_firstRow_next hL1 hr] at hne
+      have hl : r = N - 1 := by by_contra h; simp [hN, h] at hne
       subst hl
-      have hN : 0 < N := by omega
+      have hr' : N - 1 < N := hr
+      have hN0 : 0 < N := by omega
       have range := fun r (hr : r < N) => SumAir.range h_range (by simp) hg hr
       -- the state the segment started from has the right sum
-      have g := Air.guarantees_of_rowTerm hg (t := pullStart)
-        (by simp [Air.rowTerms, runningSumAir, pullStart]) (by simp [pullStart]) (i := 0) hN
-      change Interaction.Guarantees (channels STATE_BUS_ID) _ _ at g
-      rw [h_state] at g
-      have g0 := g (by simp [Interaction.SameSize, BusTerm.eval, pullStart, Channel.toRaw,
-        stateChannel]) (by simp [pullStart, BusTerm.eval, BusKind.sign, eval_L1 hN])
-      simp [Channel.toRaw, stateChannel, Interaction.msgVector, BusTerm.eval, pullStart, i, s,
-        Air.env, runningSumAir, rowAt_zero hN] at g0
-      have hsum := sum_rows hc range g0 (N - 1) hr
-      simp [Channel.toRaw, stateChannel, Interaction.msgVector, BusTerm.eval, pushEnd, Expr.eval,
-        i, s, Air.env, runningSumAir, rowAt_zero hr]
+      have g0 := BusTerm.assumes_guarantees h_state rfl
+        (by rw [pullStart, lookupAssumes, L1, eval_firstRow hL1 (show 0 < (runningSumAir N).N from hN0)]; simp) rfl
+        (Air.guarantees_of_rowTerm hg (t := pullStart)
+          (by simp [Air.rowTerms, runningSumAir, pullStart]) (by simp [pullStart]) (i := 0) hN0)
+      simp [stateChannel, pullStart, i, s,
+        Air.eval_witness_cur _ _ (show 0 < (runningSumAir N).N from hN0)] at g0
+      have hsum := sum_rows hc range g0 (N - 1) hr'
+      simp [stateChannel, pushEnd, i, s,
+        Air.eval_witness_cur _ _ (show N - 1 < (runningSumAir N).N from hr')]
       rw [hsum, ZMod.val_add, ZMod.val_one,
-        Nat.mod_eq_of_lt (by have := range (N - 1) hr; have := (Fact.out : 2 ^ 17 < p); omega),
+        Nat.mod_eq_of_lt (by have := range (N - 1) hr'; have := (Fact.out : 2 ^ 17 < p); omega),
         sumBelow, sumBelow, Finset.sum_range_succ, ZMod.natCast_zmod_val]
   · intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, runningSumAir, pullStart, pushEnd] at hx
@@ -291,17 +231,12 @@ def runningSumFormal (N : ℕ) (channels : Channels (ZMod p))
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), STATE_BUS_ID]
   soundness := runningSumAir_soundness N channels h_range h_state
   requirementBuses := [STATE_BUS_ID]
-  requirementBuses_complete := by
-    intro inst _ x hx h_bus
-    simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hx
-    rcases hx with ⟨r, _, hx⟩ | hx
-    · simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
-      obtain ⟨t, ⟨ht, _⟩, rfl⟩ := hx
-      simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl
-      · exact rangeCheck_requirements h_range _ _ _
-      all_goals simp [BusTerm.eval, pullStart, pushEnd] at h_bus
-    · simp [Air.instanceInteractions, Air.instanceTerms, runningSumAir, pullStart, pushEnd] at hx
+  requirementBuses_complete := Air.requirements_of_terms (by
+    intro t ht hQ inst _ r _
+    simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl
+    · exact rangeCheck_requirements h_range _ _ _
+    all_goals simp [pullStart, pushEnd] at hQ)
   stateBuses := [STATE_BUS_ID]
   stateBuses_relied := by simp
   rank _ msg := stateRank msg
@@ -312,32 +247,46 @@ def runningSumFormal (N : ℕ) (channels : Channels (ZMod p))
     -- the range guarantees: the range bus is not the state bus
     have hne : rangeBusId 0 (2 ^ 16 - 1) ≠ STATE_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
     have range := fun r (hr : r < N) => SumAir.range h_range (by simp; exact hne) hg hr
-    have one_ne : (1 : ZMod p) ≠ -1 := by
-      intro h
-      have h2 : ((2 : ℕ) : ZMod p) = 0 := by push_cast; linear_combination h
-      rw [ZMod.natCast_eq_zero_iff] at h2
-      have := Nat.le_of_dvd (by norm_num) h2
-      omega
+    have one_ne := one_ne_neg_one (p := p) (by omega)
+    -- every interaction on the state bus is the start pull or the end push, on some row
+    have state (z : Interaction (ZMod p)) (hz : z ∈ (runningSumAir N).interactions inst)
+        (hb : z.busId = STATE_BUS_ID) : ∃ r < N,
+          z = pullStart.eval ((runningSumAir N).env inst) r ∨
+          z = pushEnd.eval ((runningSumAir N).env inst) r := by
+      obtain ⟨t, ht, ⟨-, r, hr, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hz
+      · simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+        rcases ht with rfl | rfl | rfl
+        · exact absurd hb (by simpa using rangeBusId_ne_of_lt (by decide) _ _)
+        · exact ⟨r, hr, .inl rfl⟩
+        · exact ⟨r, hr, .inr rfl⟩
+      · simp only [runningSumAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+        rcases ht with rfl | rfl | rfl <;> simp [pullStart, pushEnd] at hs
     -- the pull is the start pull, on the first row
-    obtain ⟨r, hr, rfl | rfl⟩ := runningSumAir_mem_state hx hx_bus
+    obtain ⟨r, hr, rfl | rfl⟩ := state x hx hx_bus
     swap
     · exfalso
-      simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, eval_LN hr] at hx_pull
+      simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, LN,
+        eval_firstRow_next hL1 (show r < (runningSumAir N).N from hr)] at hx_pull
       split at hx_pull <;> simp_all
-    simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, eval_L1 hr] at hx_pull
+    simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, L1,
+      eval_firstRow hL1 (show r < (runningSumAir N).N from hr)] at hx_pull
     have hr0 : r = 0 := by by_contra h; simp [h] at hx_pull
     subst hr0
     -- the push is the end push, on the last row
-    obtain ⟨q, hq, rfl | rfl⟩ := runningSumAir_mem_state hy hy_bus
+    obtain ⟨q, hq, rfl | rfl⟩ := state y hy hy_bus
     · exfalso
-      simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, eval_L1 hq]
-        at hy_zero hy_pull
+      simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, L1,
+        eval_firstRow hL1 (show q < (runningSumAir N).N from hq)] at hy_zero hy_pull
       split at hy_zero <;> simp_all
-    simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, eval_LN hq] at hy_zero
-    have hqN : q = N - 1 := by by_contra h; simp [h] at hy_zero
+    simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, LN,
+      eval_firstRow_next hL1 (show q < (runningSumAir N).N from hq)] at hy_zero
+    have hqN : q = N - 1 := by by_contra h; simp [hN, h] at hy_zero
     subst hqN
     -- and the step is one further for each row in between
-    rw [rank_pullStart hr, rank_pushEnd hq, ZMod.val_add, ZMod.val_one,
+    simp [stateRank, pullStart, pushEnd, BusTerm.eval, Expr.eval, i,
+      rowAt_zero (show 0 < (runningSumAir N).N from hr),
+      rowAt_zero (show N - 1 < (runningSumAir N).N from hq)]
+    rw [ZMod.val_add, ZMod.val_one,
       Nat.mod_eq_of_lt (by have := range (N - 1) hq; omega), step_val hc range (N - 1) hq]
     omega
 
@@ -397,10 +346,7 @@ def runningSumSystem (N : ℕ) : FormalSystem (ZMod p) where
       simp [BusTerm.eval, initialState, stateChannel, Channel.toRaw, Interaction.msgVector,
         sumBelow]
     · -- the final state is a pull
-      show Interaction.Requirements (channels STATE_BUS_ID) _ _
-      rw [channels_state]
-      intro _ hne
-      simp [BusTerm.eval, BusKind.sign, finalState] at hne
+      exact BusTerm.assumes_requirements channels_state rfl (by simp [finalState])
 
 /-- The range table relies on nothing; RunningSum relies on the range bus, which only the table
 adds requirements to, and on its own state bus. -/

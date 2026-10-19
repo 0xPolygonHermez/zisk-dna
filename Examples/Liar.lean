@@ -1,5 +1,6 @@
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Data.Nat.Prime.Defs
+import PilLean.Security.BusTerm
 import PilLean.Security.System
 import PilLean.Std.Lookup
 
@@ -69,10 +70,7 @@ theorem liarAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels 
     simp [Air.rowInteractions, Air.rowTerms, liarAir, pull, push] at hy
     rcases hy with rfl | rfl
     · -- the pull: multiplicity `-1`, no requirement
-      show Interaction.Requirements (channels LIAR_BUS_ID) _ _
-      rw [h]
-      intro _ hne
-      simp [BusTerm.eval, BusKind.sign] at hne
+      exact BusTerm.assumes_requirements h rfl (by simp)
     · -- the push: its requirement is the pull's guarantee, on the same message
       show Interaction.Requirements (channels LIAR_BUS_ID) _ _
       change Interaction.Guarantees (channels LIAR_BUS_ID) _ _ at g

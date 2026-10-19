@@ -13,6 +13,7 @@ import PilLean.Semantics.System
 import PilLean.Security.Channel
 import PilLean.Security.Air
 import PilLean.Security.System
+import PilLean.Security.BusTerm
 
 -- Std: the PIL std library (lookups, permutations, direct updates, range checks, range tables)
 import PilLean.Std.Lookup
@@ -20,6 +21,7 @@ import PilLean.Std.Permutation
 import PilLean.Std.Direct
 import PilLean.Std.RangeCheck
 import PilLean.Std.RangeTable
+import PilLean.Std.Fixed
 
 -- Utils: arithmetic in `ZMod p` and on bytes
 import PilLean.Utils.ZMod

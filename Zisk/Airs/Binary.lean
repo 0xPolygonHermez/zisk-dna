@@ -309,18 +309,11 @@ def binaryFormal (channels : Channels (ZMod p))
   guaranteeBuses := [BINARY_TABLE_BUS_ID]
   soundness := binaryAir_soundness channels h_op h_table hp
   requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := by
-    intro inst _ x hx hbus
-    simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hx
-    rcases hx with ⟨i, _, hx⟩ | hx
-    · simp [Air.rowInteractions, Air.rowTerms, binaryAir, Binary.lookupTable, Binary.proveOp,
-        Binary.padding] at hx
-      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _)
-      simp [BusTerm.eval] at hbus
-    · simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, Binary.lookupTable,
-        Binary.proveOp, Binary.padding] at hx
-      subst hx
-      simp [BusTerm.eval] at hbus
+  requirementBuses_complete := Air.requirements_of_terms (by
+    intro t ht hQ inst _ i _
+    simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _)
+    all_goals simp [Binary.proveOp, Binary.padding] at hQ)
 
 end Zisk

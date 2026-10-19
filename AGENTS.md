@@ -76,16 +76,3 @@ Use these words consistently, in code and docstrings.
   chunks`). Match the comment density of the surrounding code.
 - Use `omit [Fact p.Prime] … in` for instance variables a declaration does not use.
 - `autoImplicit` is off: declare every variable.
-
-## Lean pitfalls
-
-- `simp` normalises numerals, `2 ^ 8` into `256`, so row facts such as
-  `rowAt 256 i 0 = i` must be stated in the normalised form, or the AIR written with `N := 256`.
-- Unfolding `Air.env` in `simp` hides `fibonacciSquareAir.N` and stops lemmas about
-  `e.eval (air.env inst) i` from firing. Prefer small `rfl` lemmas for the environment's fields.
-- `[MOD` is a token (Mathlib's `a ≡ b [MOD n]`): write `[ MODULE_BUS_ID]` with a space.
-- A channel whose predicate iterates (`f^[255]`) must not be unfolded by `simp`, which unrolls
-  the iteration until it hits the recursion limit. Give its arity a `rfl` lemma, and use its
-  guarantee by applying it rather than by simplifying it (`fibonacciSq_correct`).
-- Instance variables such as `[Fact p.Prime]` are included in every declaration that mentions `p`.
-  Declare them after the definitions that do not need them, or use `omit … in`.

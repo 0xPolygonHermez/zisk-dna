@@ -43,6 +43,9 @@ theorem rowAt_of_lt {N i k : ℕ} (h : i + k < N) : rowAt N i k = i + k := by
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   omega
 
+/-- Offset `1` reads the next row, off the last row. -/
+theorem rowAt_one {N i : ℕ} (h : i + 1 < N) : rowAt N i 1 = i + 1 := rowAt_of_lt h
+
 /-- Offset `1` on the last row wraps around to row `0`. -/
 theorem rowAt_last_one {N : ℕ} (h : 0 < N) : rowAt N (N - 1) 1 = 0 := by
   simp only [rowAt]
@@ -92,6 +95,15 @@ def eval (env : Env F) (i : ℕ) : Expr → F
 @[simp] lemma eval_mul (env : Env F) (i : ℕ) (a b : Expr) :
     (a * b).eval env i = a.eval env i * b.eval env i := rfl
 @[simp] lemma eval_neg (env : Env F) (i : ℕ) (a : Expr) : (-a).eval env i = -a.eval env i := rfl
+/-! The same, for expressions written with the constructors. -/
+@[simp] lemma eval_add' (env : Env F) (i : ℕ) (a b : Expr) :
+    (Expr.add a b).eval env i = a.eval env i + b.eval env i := rfl
+@[simp] lemma eval_sub' (env : Env F) (i : ℕ) (a b : Expr) :
+    (Expr.sub a b).eval env i = a.eval env i - b.eval env i := rfl
+@[simp] lemma eval_mul' (env : Env F) (i : ℕ) (a b : Expr) :
+    (Expr.mul a b).eval env i = a.eval env i * b.eval env i := rfl
+@[simp] lemma eval_neg' (env : Env F) (i : ℕ) (a : Expr) :
+    (Expr.neg a).eval env i = -a.eval env i := rfl
 @[simp] lemma eval_ofNat (env : Env F) (i n : ℕ) [n.AtLeastTwo] :
     (OfNat.ofNat n : Expr).eval env i = (OfNat.ofNat n : F) := by
   change ((n : ℤ) : F) = _
@@ -129,6 +141,30 @@ def BusTerm.eval (t : BusTerm) (env : Env F) (i : ℕ) : Interaction F where
   simp [BusTerm.eval]
 
 namespace Air
+
+/-! ## Reading an instance
+
+What an expression reads in an instance: the AIR's row count and fixed columns, and the instance's
+witness, air values and public inputs. -/
+
+@[simp] theorem env_N (air : Air) (inst : Instance F) : (air.env inst).N = air.N := rfl
+@[simp] theorem env_witness (air : Air) (inst : Instance F) :
+    (air.env inst).witness = inst.witness := rfl
+@[simp] theorem env_airval (air : Air) (inst : Instance F) :
+    (air.env inst).airval = inst.airval := rfl
+@[simp] theorem env_publics (air : Air) (inst : Instance F) :
+    (air.env inst).publics = inst.publics := rfl
+
+/-- A witness column at offset 0 reads the current row. -/
+theorem eval_witness_cur (air : Air) (inst : Instance F) {c r : ℕ} (hr : r < air.N) :
+    (Expr.witness c 0).eval (air.env inst) r = inst.witness c r := by
+  simp [rowAt_zero hr]
+
+/-- A witness column at offset 1 reads the next row, off the last row. -/
+theorem eval_witness_next (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
+    (Expr.witness c 1).eval (air.env inst) r = inst.witness c (r + 1) := by
+  show inst.witness c (rowAt air.N r 1) = _
+  rw [show rowAt air.N r 1 = r + 1 from rowAt_of_lt hr]
 
 /-- Every constraint vanishes on every row. -/
 def ConstraintsHold (air : Air) (inst : Instance F) : Prop :=

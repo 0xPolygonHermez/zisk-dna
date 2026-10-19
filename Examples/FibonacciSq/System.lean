@@ -1,3 +1,4 @@
+import PilLean.Security.BusTerm
 import PilLean.Security.System
 import PilLean.Std.RangeTable
 import Examples.FibonacciSq.Module
@@ -93,10 +94,7 @@ def fibonacciSqSystem : FormalSystem (ZMod p) where
     intro publics t ht
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
     subst ht
-    show Interaction.Requirements (channels IO_BUS_ID) _ _
-    rw [channels_io]
-    intro _ hne
-    simp [BusTerm.eval, BusKind.sign, ioCheck] at hne
+    exact BusTerm.assumes_requirements channels_io rfl (by simp [ioCheck])
 
 /-- The range tables rely on nothing; Module relies on the two range buses, which only the tables
 add requirements to; FibonacciSquare relies on the module bus, which only Module adds requirements

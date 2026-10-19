@@ -204,17 +204,11 @@ def binaryAddFormal (channels : Channels (ZMod p))
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1)]
   soundness := binaryAddAir_soundness channels h_op h_range
   requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := by
-    intro inst _ x hx hbus
-    simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hx
-    rcases hx with ⟨i, _, hx⟩ | hx
-    · simp [Air.rowInteractions, Air.rowTerms, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd] at hx
-      rcases hx with rfl | rfl | rfl | rfl | rfl
-      any_goals (exact rangeCheck_requirements h_range _ _ _)
-      simp [BusTerm.eval] at hbus
-    · simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, BinaryAdd.padding,
-        BinaryAdd.proveAdd] at hx
-      subst hx
-      simp [BusTerm.eval] at hbus
+  requirementBuses_complete := Air.requirements_of_terms (by
+    intro t ht hQ inst _ i _
+    simp only [binaryAddAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl
+    any_goals (exact rangeCheck_requirements h_range _ _ _)
+    all_goals simp [BinaryAdd.proveAdd, BinaryAdd.padding] at hQ)
 
 end Zisk

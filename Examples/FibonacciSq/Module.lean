@@ -181,15 +181,12 @@ def moduleFormal (channels : Channels (ZMod p))
   soundness := moduleAir_soundness channels h_mod h16 h15
   -- a space after `[`: `[MOD` starts Mathlib's `a ≡ b [MOD n]` notation
   requirementBuses := [ MODULE_BUS_ID]
-  requirementBuses_complete := by
-    intro inst _ y hy hbus
-    simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hy
-    rcases hy with ⟨i, _, hy⟩ | hy
-    · simp [Air.rowInteractions, Air.rowTerms, moduleAir, ModuleAir.proveRem] at hy
-      rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      any_goals (exact rangeCheck_requirements h16 _ _ _)
-      any_goals (exact rangeCheck_requirements h15 _ _ _)
-      simp [BusTerm.eval] at hbus
-    · simp [Air.instanceInteractions, Air.instanceTerms, moduleAir, ModuleAir.proveRem] at hy
+  requirementBuses_complete := Air.requirements_of_terms (by
+    intro t ht hQ inst _ i _
+    simp only [moduleAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    any_goals (exact rangeCheck_requirements h16 _ _ _)
+    any_goals (exact rangeCheck_requirements h15 _ _ _)
+    simp [ModuleAir.proveRem] at hQ)
 
 end Examples.FibonacciSq

@@ -75,6 +75,20 @@ theorem rem_of_bounds [Fact p.Prime] {x q r d m : ZMod p} {R D Q : ℕ}
   refine ⟨by omega, ?_⟩
   rw [hxv, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
 
+/-- `1` and `-1` are different when `p > 2`. -/
+theorem one_ne_neg_one [Fact p.Prime] (hp : 2 < p) : (1 : ZMod p) ≠ -1 := by
+  intro h
+  have h11 : (1 : ZMod p) + 1 = 0 := by
+    nth_rewrite 2 [h]
+    exact add_neg_cancel 1
+  have h2 : ((2 : ℕ) : ZMod p) = 0 := by
+    push_cast
+    rw [← one_add_one_eq_two]
+    exact h11
+  rw [ZMod.natCast_eq_zero_iff] at h2
+  have := Nat.le_of_dvd (by norm_num) h2
+  omega
+
 /-- A boolean field element is `0` or `1`. -/
 theorem val_le_one_of_bool [Fact p.Prime] {x : ZMod p} (h : x * (1 - x) = 0) : x.val ≤ 1 := by
   rcases mul_eq_zero.1 h with h | h

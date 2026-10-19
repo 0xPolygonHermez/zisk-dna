@@ -70,6 +70,33 @@ theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
   obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
 
+/-- Every interaction is one of the AIR's bus terms, evaluated on a row: a row-scope term on some
+row of the trace, or an instance-scope term, evaluated once. -/
+theorem mem_interactions_terms {air : Air} {inst : Instance F} {x : Interaction F}
+    (hx : x ∈ air.interactions inst) :
+    ∃ t ∈ air.busTerms, (t.scope = .row ∧ ∃ r < air.N, x = t.eval (air.env inst) r) ∨
+      (t.scope = .instance ∧ x = t.eval (air.env inst) 0) := by
+  simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
+    List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map, List.mem_filter,
+    decide_eq_true_eq] at hx
+  rcases hx with ⟨r, hr, t, ⟨ht, hs⟩, rfl⟩ | ⟨t, ⟨ht, hs⟩, rfl⟩
+  · exact ⟨t, ht, .inl ⟨hs, r, hr, rfl⟩⟩
+  · exact ⟨t, ht, .inr ⟨hs, rfl⟩⟩
+
+/-- The requirements of an AIR's interactions on the buses outside `Q`, term by term: it is
+enough that each bus term outside `Q` meets its requirement, by the constraints alone, on every
+row of the trace (a row-scope term) or once (an instance-scope term, on row 0). -/
+theorem requirements_of_terms {channels : Channels F} {air : Air} {Q : List ℕ}
+    (h : ∀ t ∈ air.busTerms, t.busId ∉ Q → ∀ inst : Instance F, air.ConstraintsHold inst →
+      ∀ r, (t.scope = .row → r < air.N) →
+        (t.eval (air.env inst) r).Requirements (channels t.busId) inst.publics) :
+    ∀ inst : Instance F, air.ConstraintsHold inst → ∀ x ∈ air.interactions inst,
+      x.busId ∉ Q → x.Requirements (channels x.busId) inst.publics := by
+  intro inst hc x hx hQ
+  obtain ⟨t, ht, ⟨-, r, hr, rfl⟩ | ⟨hs, rfl⟩⟩ := mem_interactions_terms hx
+  · exact h t ht hQ inst hc r fun _ => hr
+  · exact h t ht hQ inst hc 0 fun h' => absurd (h'.symm.trans hs) (by decide)
+
 /-- Soundness from a proof for each row and one for the once-per-instance terms.
 
 `Air.Soundness` asks, for every instance whose constraints and guarantees hold, that every

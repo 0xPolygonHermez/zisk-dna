@@ -1,7 +1,9 @@
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.LinearCombination
 import PilLean.Security.Air
+import PilLean.Security.BusTerm
 import PilLean.Std.RangeTable
+import PilLean.Std.Fixed
 import Zisk.OperationChannel
 import Zisk.Airs.Rom
 import PilLean.Utils.ZMod
@@ -118,9 +120,7 @@ theorem pullMainState_guarantees {program : ℕ → ℕ} {channels : Channels (Z
     (hsel : sel.eval env i = 1) :
     Reachable program (limbs (publics 0) (publics 1)) (limbs (publics 2) (publics 3))
       (pc.eval env i) (a0.eval env i) (a1.eval env i) (b0.eval env i) (b1.eval env i) := by
-  rw [h_state] at g
-  simpa [Interaction.Guarantees, BusTerm.eval, BusKind.sign, Channel.toRaw, mainStateChannel,
-    Interaction.msgVector, Interaction.SameSize, hsel] using g
+  simpa [mainStateChannel] using BusTerm.assumes_guarantees h_state rfl hsel rfl g
 
 /-- A pull whose selector is 0 or 1 adds no requirement. -/
 theorem pullMainState_requirements {program : ℕ → ℕ} {channels : Channels (ZMod p)}
@@ -128,11 +128,8 @@ theorem pullMainState_requirements {program : ℕ → ℕ} {channels : Channels 
     {pc a0 a1 b0 b1 sel : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (hsel : sel.eval env i = 0 ∨ sel.eval env i = 1) :
     ((lookupAssumes MAIN_STATE_BUS_ID [pc, a0, a1, b0, b1] sel).eval env i
-      ).Requirements (channels MAIN_STATE_BUS_ID) publics := by
-  rw [h_state]
-  intro _ hne h0
-  simp only [BusTerm.eval, BusKind.sign, lookupAssumes] at hne h0
-  rcases hsel with h | h <;> simp_all
+      ).Requirements (channels MAIN_STATE_BUS_ID) publics :=
+  BusTerm.assumes_requirements h_state rfl hsel
 
 /-- What a push of a state must establish, on a row where its multiplicity is not 0: the
 state is reachable. -/
@@ -143,12 +140,8 @@ theorem pushMainState_requirements {program : ℕ → ℕ} {channels : Channels 
       Reachable program (limbs (publics 0) (publics 1)) (limbs (publics 2) (publics 3))
         (pc.eval env i) (a0.eval env i) (a1.eval env i) (b0.eval env i) (b1.eval env i)) :
     ((lookupProves MAIN_STATE_BUS_ID [pc, a0, a1, b0, b1] mul).eval env i
-      ).Requirements (channels MAIN_STATE_BUS_ID) publics := by
-  rw [h_state]
-  intro _ _ h0
-  simp only [BusTerm.eval, BusKind.sign, lookupProves] at h0
-  simp only [mainStateChannel, Interaction.msgVector, BusTerm.eval]
-  exact h (by simpa using h0)
+      ).Requirements (channels MAIN_STATE_BUS_ID) publics :=
+  BusTerm.proves_requirements h_state rfl rfl fun h0 => by simpa [mainStateChannel] using h h0
 
 end
 
@@ -235,7 +228,7 @@ def mainAir (N : ℕ) : Air where
   N := N
   witness := ["op", "a_chunks[0]", "a_chunks[1]", "a_chunks[2]", "a_chunks[3]", "b_chunks[0]",
     "b_chunks[1]", "b_chunks[2]", "b_chunks[3]", "c[0]", "c[1]", "pc"]
-  fixed := [{ name := "L1", value := fun r => if r = 0 then 1 else 0 }]
+  fixed := [firstRow]
   constraints := [chainA 0, chainB 0, chainA 1, chainB 1, pcStep]
   busTerms := [
     rangeCheck (aChunks 0) 0 (2 ^ 16 - 1), rangeCheck (bChunks 0) 0 (2 ^ 16 - 1),
@@ -273,20 +266,14 @@ theorem eval_c (hi : i < N) (k : ℕ) : (c k).eval ((mainAir N).env inst) i = cV
 omit [Fact (2 ^ 36 < p)] in
 /-- `L1` is 1 on the first row and 0 on the others. -/
 theorem eval_L1 (hi : i < N) :
-    L1.eval ((mainAir N).env inst) i = if i = 0 then 1 else 0 := by
-  simp [L1, Air.env, mainAir, rowAt_zero hi]
+    L1.eval ((mainAir N).env inst) i = if i = 0 then 1 else 0 :=
+  eval_firstRow rfl hi
 
 omit [Fact (2 ^ 36 < p)] in
 /-- `LN` is 1 on the last row and 0 on the others. -/
 theorem eval_LN (hi : i < N) :
-    LN.eval ((mainAir N).env inst) i = if i = N - 1 then 1 else 0 := by
-  by_cases h : i + 1 < N
-  · have r : rowAt N i 1 = i + 1 := rowAt_of_lt h
-    simp [LN, Air.env, mainAir, r, show i ≠ N - 1 by omega]
-  · have hi' : i = N - 1 := by omega
-    subst hi'
-    have r : rowAt N (N - 1) 1 = 0 := rowAt_last_one (by omega)
-    simp [LN, Air.env, mainAir, r]
+    LN.eval ((mainAir N).env inst) i = if i = N - 1 then 1 else 0 :=
+  eval_firstRow_next rfl hi
 
 end Main
 
@@ -369,7 +356,7 @@ theorem mainSpec_of (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channels : C
     have eb0 := holds (chainB 0) (by simp [mainAir]) hi0
     have ea1 := holds (chainA 1) (by simp [mainAir]) hi0
     have eb1 := holds (chainB 1) (by simp [mainAir]) hi0
-    simp [chainA, chainB, Expr.eval, Air.env, mainAir, a', b', b, c, aChunks', bChunks',
+    simp [chainA, chainB, Expr.eval, Air.env, mainAir, firstRow, a', b', b, c, aChunks', bChunks',
       bChunks, LN, r0, r1, sub_eq_zero] at ea0 eb0 ea1 eb1
     intro k hk
     interval_cases k <;> simp [aVal, bVal, cVal] <;> constructor <;>
@@ -381,7 +368,7 @@ theorem mainSpec_of (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channels : C
     have r0 : rowAt N i 0 = i := rowAt_zero hi0
     have r1 : rowAt N i 1 = i + 1 := rowAt_of_lt hi
     have e := holds pcStep (by simp [mainAir]) hi0
-    simp [pcStep, Expr.eval, Air.env, mainAir, pc, pc', LN, r0, r1] at e
+    simp [pcStep, Expr.eval, Air.env, mainAir, firstRow, pc, pc', LN, r0, r1] at e
     simp only [pcVal]
     linear_combination e
   · -- every row: the ROM's guarantee
@@ -494,10 +481,7 @@ theorem mainAir_mem_state {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction 
     (hx : x ∈ (mainAir N).interactions inst) (h_bus : x.busId = MAIN_STATE_BUS_ID) :
     ∃ i < N, x = pullStart.eval ((mainAir N).env inst) i ∨
       x = pushEnd.eval ((mainAir N).env inst) i := by
-  simp only [Air.interactions, Air.rowInteractions, Air.instanceInteractions, Air.rowTerms,
-    Air.instanceTerms, List.mem_append, List.mem_flatMap, List.mem_range, List.mem_map,
-    List.mem_filter] at hx
-  rcases hx with ⟨i, hi, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, hscope⟩, rfl⟩
+  obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · refine ⟨i, hi, ?_⟩
     simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -542,10 +526,7 @@ theorem mainAir_soundness (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channe
     -- the range checks, the ROM lookup and the operation are pulls, with no requirement
     any_goals (exact rangeCheck_requirements h_range _ _ _)
     · exact romLookup_requirements h_rom _ _ _ _
-    · show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
-      rw [h_op]
-      intro _ hne
-      simp [BusTerm.eval, BusKind.sign, assumeOp] at hne
+    · exact BusTerm.assumes_requirements h_op rfl (by simp [assumeOp])
     · -- the start pull has selector 0 or 1
       exact pullMainState_requirements h_state (by rw [eval_L1 hi]; split <;> simp)
     · -- the end push, on the last row: the state after the segment is reachable
@@ -585,23 +566,14 @@ def mainFormal (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channels : Channe
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_STATE_BUS_ID]
   soundness := mainAir_soundness N program size channels h_op h_range h_rom h_state hsize hprog
   requirementBuses := [MAIN_STATE_BUS_ID]
-  requirementBuses_complete := by
-    intro inst _ x hx h_bus
-    simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hx
-    rcases hx with ⟨i, _, hx⟩ | hx
-    · simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
-      obtain ⟨t, ⟨ht, _⟩, rfl⟩ := hx
-      simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      any_goals (exact rangeCheck_requirements h_range _ _ _)
-      · exact romLookup_requirements h_rom _ _ _ _
-      · show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
-        rw [h_op]
-        intro _ hne
-        simp [BusTerm.eval, BusKind.sign, assumeOp] at hne
-      all_goals simp [BusTerm.eval, pullStart, pushEnd] at h_bus
-    · simp [Air.instanceInteractions, Air.instanceTerms, mainAir, readRom, assumeOp, pullStart,
-        pushEnd] at hx
+  requirementBuses_complete := Air.requirements_of_terms (by
+    intro t ht hQ inst _ i _
+    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    any_goals (exact rangeCheck_requirements h_range _ _ _)
+    · exact romLookup_requirements h_rom _ _ _ _
+    · exact BusTerm.assumes_requirements h_op rfl (by simp [assumeOp])
+    all_goals simp [pullStart, pushEnd] at hQ)
   stateBuses := [MAIN_STATE_BUS_ID]
   stateBuses_relied := by simp
   rank _ msg := mainStateRank msg
@@ -619,12 +591,7 @@ def mainFormal (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (channels : Channe
       · exact ⟨.inl rfl, h_range_ne⟩
       · exact ⟨.inr (.inl rfl), by simp [OPERATION_BUS_ID, MAIN_STATE_BUS_ID]⟩
       · exact ⟨.inr (.inr (.inl rfl)), by simp [ROM_BUS_ID, MAIN_STATE_BUS_ID]⟩))
-    have one_ne : (1 : ZMod p) ≠ -1 := by
-      intro h
-      have h2 : ((2 : ℕ) : ZMod p) = 0 := by push_cast; linear_combination h
-      rw [ZMod.natCast_eq_zero_iff] at h2
-      have := Nat.le_of_dvd (by norm_num) h2
-      omega
+    have one_ne := one_ne_neg_one (p := p) (by omega)
     -- the pull is the start pull, on the first row
     obtain ⟨i, hi, rfl | rfl⟩ := mainAir_mem_state hx hx_bus
     swap

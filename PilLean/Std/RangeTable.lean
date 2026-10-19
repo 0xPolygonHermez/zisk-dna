@@ -1,5 +1,6 @@
 import Mathlib.Algebra.Field.ZMod
 import PilLean.Security.Air
+import PilLean.Security.BusTerm
 import PilLean.Std.RangeCheck
 
 /-!
@@ -51,21 +52,15 @@ theorem rangeCheck_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
     (g : ((rangeCheck e min max).eval env i).Guarantees (channels (rangeCheck e min max).busId)
       publics) :
     min ≤ (e.eval env i).val ∧ (e.eval env i).val ≤ max := by
-  simp only [rangeCheck, lookupAssumes] at g
-  rw [h_channel] at g
-  simpa [Interaction.Guarantees, BusTerm.eval, BusKind.sign, Channel.toRaw, rangeChannel,
-    Interaction.msgVector, Interaction.SameSize] using g
+  simpa [rangeChannel] using BusTerm.assumes_guarantees h_channel rfl (by simp) rfl g
 
 /-- A range check is a pull: it adds no requirement. -/
 theorem rangeCheck_requirements {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (e : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((rangeCheck e min max).eval env i).Requirements (channels (rangeCheck e min max).busId)
-      publics := by
-  simp only [rangeCheck, lookupAssumes]
-  rw [h_channel]
-  intro _ hne
-  simp [BusTerm.eval, BusKind.sign] at hne
+      publics :=
+  BusTerm.assumes_requirements h_channel rfl (by simp)
 
 /-- The value of `RANGE` on row `i`: `min, …, max`, then `max` on every remaining row. -/
 def rangeValue (min max i : ℕ) : ℕ := min + Min.min i (max - min)

@@ -1,3 +1,4 @@
+import PilLean.Security.BusTerm
 import PilLean.Security.System
 import PilLean.Std.RangeTable
 import Zisk.Airs.BinaryTable
@@ -162,10 +163,7 @@ def ziskSystem (N : ℕ) (program : ℕ → ℕ) (size : ℕ) (hsize : size ≤ 
       rw [Int.cast_zero, ZMod.val_zero]
       rfl
     · -- the final state is a pull
-      show Interaction.Requirements (channels program size MAIN_STATE_BUS_ID) _ _
-      rw [channels_mainState]
-      intro _ hne
-      simp [BusTerm.eval, BusKind.sign, finalState] at hne
+      exact BusTerm.assumes_requirements channels_mainState rfl (by simp [finalState])
 
 /-- On the range bus, the binary table bus and the ROM bus, the tables come first; on the
 operation bus, BinaryAdd and Binary come before Main; Main's state bus is its own state bus. -/

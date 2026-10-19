@@ -1,6 +1,8 @@
 import Examples.FibonacciSq.Defs
 import Examples.FibonacciSq.Module
 import PilLean.Std.Direct
+import PilLean.Std.Fixed
+import PilLean.Security.BusTerm
 
 /-!
 # FibonacciSquare
@@ -88,7 +90,7 @@ def fibonacciSquareAir : Air where
   name := "FibonacciSquare"
   N := 256  -- `2**8`
   witness := ["a", "b"]
-  fixed := [{ name := "L1", value := fun i => if i = 0 then 1 else 0 }]
+  fixed := [firstRow]
   airvals := ["a_first", "b_first", "b_last"]
   constraints := [
     .sub (.mul L1 (.sub a aFirst)) (.const 0),
@@ -101,61 +103,35 @@ namespace FibonacciSquare
 
 variable [Fact p.Prime] {inst : Instance (ZMod p)} {i : ℕ}
 
-/-! What an expression reads on a row: the row count, the witness, the air values and the public
-inputs. -/
-
 omit [Fact p.Prime] in
-theorem env_N : (fibonacciSquareAir.env inst).N = 256 := rfl
+theorem hL1 : fibonacciSquareAir.fixed[0]? = some firstRow := rfl
 omit [Fact p.Prime] in
-theorem env_witness : (fibonacciSquareAir.env inst).witness = inst.witness := rfl
-omit [Fact p.Prime] in
-theorem env_airval : (fibonacciSquareAir.env inst).airval = inst.airval := rfl
-omit [Fact p.Prime] in
-theorem env_publics : (fibonacciSquareAir.env inst).publics = inst.publics := rfl
-
-/-- `L1` is 1 on the first row and 0 on the others. -/
-theorem eval_L1 (hi : i < 256) :
-    L1.eval (fibonacciSquareAir.env inst) i = if i = 0 then 1 else 0 := by
-  have r : rowAt 256 i 0 = i := rowAt_zero hi
-  simp [L1, Air.env, fibonacciSquareAir, r]
-
-/-- `L1'` is 1 on the last row and 0 on the others. -/
-theorem eval_L1' (hi : i < 256) :
-    L1'.eval (fibonacciSquareAir.env inst) i = if i = 255 then 1 else 0 := by
-  by_cases h : i + 1 < 256
-  · have r : rowAt 256 i 1 = i + 1 := rowAt_of_lt h
-    simp [L1', Air.env, fibonacciSquareAir, r, show i ≠ 255 by omega]
-  · have hi' : i = 255 := by omega
-    subst hi'
-    have r : rowAt 256 255 1 = 0 := rowAt_last_one (N := 256) (by norm_num)
-    simp [L1', Air.env, fibonacciSquareAir, r]
+theorem hN : fibonacciSquareAir.N = 256 := rfl
 
 /-- The pull is a pull or nothing: its selector `1 - L1'` is 1 or 0, so it adds no
 requirement. -/
 theorem pullRem_requirements {channels : Channels (ZMod p)}
-    (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i < 256) :
+    (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i < fibonacciSquareAir.N) :
     (pullRem.eval (fibonacciSquareAir.env inst) i).Requirements (channels MODULE_BUS_ID)
-      inst.publics := by
-  rw [h_mod]
-  intro _ hne h0
-  simp only [pullRem, permutationAssumes, BusTerm.eval, BusKind.sign, Expr.eval, eval_L1' hi]
-    at hne h0
-  split_ifs at hne h0 <;> simp_all
+      inst.publics :=
+  BusTerm.assumes_requirements h_mod rfl
+    (by rw [pullRem, permutationAssumes, Expr.eval_sub', L1', eval_firstRow_next hL1 hi]
+        split <;> simp)
 
 /-- The guarantee of the pull on a row other than the last: the next row's `b` is the remainder
 of `a² + b²`. -/
 theorem pullRem_guarantees {channels : Channels (ZMod p)}
-    (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i + 1 < 256)
+    (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i + 1 < fibonacciSquareAir.N)
     (g : (pullRem.eval (fibonacciSquareAir.env inst) i).Guarantees (channels MODULE_BUS_ID)
       inst.publics) :
     inst.witness 1 (i + 1) =
       (fibStep (inst.publics MODULE) (inst.witness 0 i, inst.witness 1 i)).2 := by
-  rw [h_mod] at g
-  have r0 : rowAt 256 i 0 = i := rowAt_zero (by omega)
-  have r1 : rowAt 256 i 1 = i + 1 := rowAt_of_lt hi
-  simp [Interaction.Guarantees, BusTerm.eval, BusKind.sign, Channel.toRaw, moduleChannel,
-    Interaction.msgVector, Interaction.SameSize, pullRem, a, b, b', L1', Expr.eval, Air.env,
-    fibonacciSquareAir, r0, r1] at g
+  have hi' : i < fibonacciSquareAir.N := by omega
+  have g := BusTerm.assumes_guarantees h_mod rfl
+    (by rw [pullRem, permutationAssumes, Expr.eval_sub', L1', eval_firstRow_next hL1 hi']
+        simp [hN, show i ≠ 255 by rw [hN] at hi; omega]) rfl g
+  simp [moduleChannel, pullRem, a, b, b', Air.eval_witness_cur _ _ hi',
+    Air.eval_witness_next _ _ hi] at g
   show inst.witness 1 (i + 1) = (((inst.witness 0 i * inst.witness 0 i +
     inst.witness 1 i * inst.witness 1 i).val % (inst.publics MODULE).val : ℕ) : ZMod p)
   rw [← g, ZMod.natCast_zmod_val]
@@ -168,35 +144,27 @@ theorem fib_rows {channels : Channels (ZMod p)}
     (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] inst) :
     ∀ i < 256, (inst.witness 0 i, inst.witness 1 i) =
       (fibStep (inst.publics MODULE))^[i] (inst.airval 0, inst.airval 1) := by
-  -- each constraint, on a row
-  have holds (e : Expr) (he : e ∈ fibonacciSquareAir.constraints) {j : ℕ} (hj : j < 256) :
-      e.eval (fibonacciSquareAir.env inst) j = 0 := hc e he j hj
   intro i
   induction i with
   | zero =>
     -- row 0 holds the inputs
     intro h0
-    have e1 := holds (.sub (.mul L1 (.sub a aFirst)) (.const 0))
-      (by simp [fibonacciSquareAir]) h0
-    have e2 := holds (.sub (.mul L1 (.sub b bFirst)) (.const 0))
-      (by simp [fibonacciSquareAir]) h0
-    have r : rowAt 256 0 0 = 0 := rowAt_zero h0
-    simp [Expr.eval, eval_L1 h0, a, b, aFirst, bFirst, env_N, env_witness, env_airval, r,
-      sub_eq_zero] at e1 e2
+    have h0' : 0 < fibonacciSquareAir.N := by rw [hN]; omega
+    have e1 := hc (.sub (.mul L1 (.sub a aFirst)) (.const 0)) (by simp [fibonacciSquareAir]) 0 h0'
+    have e2 := hc (.sub (.mul L1 (.sub b bFirst)) (.const 0)) (by simp [fibonacciSquareAir]) 0 h0'
+    simp [L1, a, b, aFirst, bFirst, firstRow_fixed hL1, rowAt_zero h0', sub_eq_zero] at e1 e2
     simp [e1, e2]
   | succ i ih =>
     intro hi
+    have hi' : i + 1 < fibonacciSquareAir.N := by rw [hN]; omega
     -- `a` on the next row is `b`, off the last row
-    have e4 := holds (.sub (.mul (.sub a' b) (.sub (.const 1) L1')) (.const 0))
-      (by simp [fibonacciSquareAir]) (show i < 256 by omega)
-    have r0 : rowAt 256 i 0 = i := rowAt_zero (by omega)
-    have r1 : rowAt 256 i 1 = i + 1 := rowAt_of_lt hi
-    simp [Expr.eval, eval_L1' (show i < 256 by omega), a', b, env_N, env_witness, r0, r1,
-      show i ≠ 255 by omega, sub_eq_zero] at e4
+    have e4 := hc (.sub (.mul (.sub a' b) (.sub (.const 1) L1')) (.const 0))
+      (by simp [fibonacciSquareAir]) i (by omega)
+    simp [L1', a', b, firstRow_fixed hL1, rowAt_zero (show i < fibonacciSquareAir.N by omega),
+      rowAt_one hi', sub_eq_zero] at e4
     -- `b` on the next row is the remainder, by the guarantee of the pull
-    have hb := pullRem_guarantees h_mod hi (Air.guarantees_of_rowTerm hg (t := pullRem)
-      (by simp [Air.rowTerms, fibonacciSquareAir, pullRem]) (by simp [pullRem])
-      (show i < fibonacciSquareAir.N by simp only [fibonacciSquareAir]; omega))
+    have hb := pullRem_guarantees h_mod hi' (Air.guarantees_of_rowTerm hg (t := pullRem)
+      (by simp [Air.rowTerms, fibonacciSquareAir, pullRem]) (by simp [pullRem]) (by omega))
     rw [Function.iterate_succ_apply', ← ih (by omega), e4, hb]
     rfl
 
@@ -210,17 +178,14 @@ theorem pushIO_requirements {channels : Channels (ZMod p)}
     (pushIO.eval (fibonacciSquareAir.env inst) 0).Requirements (channels IO_BUS_ID)
       inst.publics := by
   -- `b_last` is `b` on the last row, which is the last step
-  have hlast : 255 < 256 := by norm_num
-  have e3 := hc (.sub (.mul L1' (.sub b bLast)) (.const 0))
-    (by simp [fibonacciSquareAir]) _ hlast
-  have r0 : rowAt 256 255 0 = 255 := rowAt_zero hlast
-  simp [Expr.eval, eval_L1' hlast, b, bLast, env_N, env_witness, env_airval, r0,
-    sub_eq_zero] at e3
-  have hrow := fib_rows h_mod hc hg _ hlast
-  rw [h_io]
-  intro _ _ _
-  simp only [pushIO, directUpdateProves, BusTerm.eval, Channel.toRaw, ioChannel,
-    Interaction.msgVector]
+  have hlast : 255 < fibonacciSquareAir.N := by rw [hN]; omega
+  have e3 := hc (.sub (.mul L1' (.sub b bLast)) (.const 0)) (by simp [fibonacciSquareAir]) _ hlast
+  rw [Expr.eval_sub', Expr.eval_mul', L1', eval_firstRow_next hL1 hlast] at e3
+  simp [hN, b, bLast, sub_eq_zero] at e3
+  have hrow := fib_rows h_mod hc hg 255 (by omega)
+  -- the push has multiplicity 1, and its message is `[a_first, b_first, b_last]`
+  apply BusTerm.proves_requirements h_io rfl rfl
+  intro _
   show inst.airval 2 = ((fibStep (inst.publics MODULE))^[255] (inst.airval 0, inst.airval 1)).2
   rw [← hrow, ← e3]
 
@@ -249,6 +214,7 @@ theorem fibonacciSquareAir_soundness (channels : Channels (ZMod p))
   · intros
     trivial
 
+open FibonacciSquare in
 /-- FibonacciSquare relies on the module bus, and adds requirements to the input/output bus only:
 its other interactions are pulls. -/
 def fibonacciSquareFormal (channels : Channels (ZMod p))
@@ -258,17 +224,11 @@ def fibonacciSquareFormal (channels : Channels (ZMod p))
   guaranteeBuses := [ MODULE_BUS_ID]
   soundness := fibonacciSquareAir_soundness channels h_mod h_io
   requirementBuses := [IO_BUS_ID]
-  requirementBuses_complete := by
-    intro inst _ y hy hbus
-    simp only [Air.interactions, List.mem_append, List.mem_flatMap, List.mem_range] at hy
-    rcases hy with ⟨i, hi, hy⟩ | hy
-    · simp [Air.rowInteractions, Air.rowTerms, fibonacciSquareAir, FibonacciSquare.pullRem,
-        FibonacciSquare.pushIO] at hy
-      subst hy
-      exact FibonacciSquare.pullRem_requirements h_mod hi
-    · simp [Air.instanceInteractions, Air.instanceTerms, fibonacciSquareAir,
-        FibonacciSquare.pullRem, FibonacciSquare.pushIO] at hy
-      subst hy
-      simp [BusTerm.eval] at hbus
+  requirementBuses_complete := Air.requirements_of_terms (by
+    intro t ht hQ inst _ r hr
+    simp only [fibonacciSquareAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl
+    · exact pullRem_requirements h_mod (hr rfl)
+    · simp [pushIO] at hQ)
 
 end Examples.FibonacciSq

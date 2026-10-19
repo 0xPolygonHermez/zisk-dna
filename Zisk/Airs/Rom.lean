@@ -1,4 +1,5 @@
 import PilLean.Security.Air
+import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import Zisk.Operations
 import PilLean.Utils.ZMod
@@ -51,20 +52,14 @@ theorem romLookup_guarantees {program : ℕ → ℕ} {size : ℕ} {channels : Ch
     {pc op : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((romLookup pc op).eval env i).Guarantees (channels (romLookup pc op).busId) publics) :
     (pc.eval env i).val < size ∧ op.eval env i = (program (pc.eval env i).val : ZMod p) := by
-  simp only [romLookup, lookupAssumes] at g
-  rw [h_rom] at g
-  simpa [Interaction.Guarantees, BusTerm.eval, BusKind.sign, Channel.toRaw, romChannel,
-    Interaction.msgVector, Interaction.SameSize] using g
+  simpa [romChannel] using BusTerm.assumes_guarantees h_rom rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
 theorem romLookup_requirements {program : ℕ → ℕ} {size : ℕ} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel program size).toRaw)
     (pc op : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
-    ((romLookup pc op).eval env i).Requirements (channels (romLookup pc op).busId) publics := by
-  simp only [romLookup, lookupAssumes]
-  rw [h_rom]
-  intro _ hne
-  simp [BusTerm.eval, BusKind.sign] at hne
+    ((romLookup pc op).eval env i).Requirements (channels (romLookup pc op).busId) publics :=
+  BusTerm.assumes_requirements h_rom rfl (by simp)
 
 /-! ## The table -/
 

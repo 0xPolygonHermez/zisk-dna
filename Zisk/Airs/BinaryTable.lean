@@ -1,5 +1,6 @@
 import Mathlib.Data.Nat.Bitwise
 import PilLean.Security.Air
+import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import Zisk.Operations
 import PilLean.Utils.ZMod
@@ -62,21 +63,15 @@ theorem binaryLookup_guarantees {channels : Channels (ZMod p)}
           (z.eval env i).val = (x.eval env i).val ^^^ (y.eval env i).val) ∨
         (op.eval env i = (OP_AND : ZMod p) ∧
           (z.eval env i).val = (x.eval env i).val &&& (y.eval env i).val)) := by
-  simp only [binaryLookup, lookupAssumes] at g
-  rw [h_table] at g
-  simpa [Interaction.Guarantees, BusTerm.eval, BusKind.sign, Channel.toRaw, binaryTable,
-    Interaction.msgVector, Interaction.SameSize] using g
+  simpa [binaryTable] using BusTerm.assumes_guarantees h_table rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
 theorem binaryLookup_requirements {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw)
     (op x y z : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((binaryLookup op x y z).eval env i).Requirements
-      (channels (binaryLookup op x y z).busId) publics := by
-  simp only [binaryLookup, lookupAssumes]
-  rw [h_table]
-  intro _ hne
-  simp [BusTerm.eval, BusKind.sign] at hne
+      (channels (binaryLookup op x y z).busId) publics :=
+  BusTerm.assumes_requirements h_table rfl (by simp)
 
 /-! ## The table -/
 
