@@ -34,23 +34,24 @@ def OP_AND : ℕ := 0x0e
 /-- The operation ID for bitwise xor. -/
 def OP_XOR : ℕ := 0x10
 
-/-- `[op, ...a, ...b, ...c]`: with two-limb operands, 7 fields. ZisK's message also carries
-`flag`, `main_step`, `extended_arg` and `extra_args`, which nothing here uses. -/
-@[simp] def operationMsg (op : Expr) (a b c : List Expr) : List Expr :=
-  [op] ++ a ++ b ++ c
+/-- `[op, ...a, ...b, ...c, flag]`: with two-limb operands, 8 fields. -/
+@[simp] def operationMsg (op : Expr) (a b c : List Expr) (flag : Expr) : List Expr :=
+  [op] ++ a ++ b ++ c ++ [flag]
 
-/-- `proves_operation(op, a, b, c)` -/
-@[simp] def provesOperation (op : Expr) (a b c : List Expr) : BusTerm :=
-  lookupProves OPERATION_BUS_ID (operationMsg op a b c)
+/-- `proves_operation(op, a, b, c, flag)` -/
+@[simp] def provesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) : BusTerm :=
+  lookupProves OPERATION_BUS_ID (operationMsg op a b c flag)
 
-/-- `assumes_operation(op, a, b, c)` -/
-@[simp] def assumesOperation (op : Expr) (a b c : List Expr) : BusTerm :=
-  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c)
+/-- `assumes_operation(op, a, b, c, flag)` -/
+@[simp] def assumesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) :
+    BusTerm :=
+  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag)
 
-/-- `assumes_padding_operation(op, padding_size)`: `padding_size` copies of `op(0, 0) = 0`, once
-per instance. -/
+/-- `assumes_padding_operation(op, padding_size)`: `padding_size` copies of `op(0, 0) = 0` with
+flag 0, once per instance. -/
 @[simp] def assumesPaddingOperation (op : Expr) (paddingSize : Expr) : BusTerm :=
   directUpdateAssumes OPERATION_BUS_ID
-    (operationMsg op [.const 0, .const 0] [.const 0, .const 0] [.const 0, .const 0]) paddingSize
+    (operationMsg op [.const 0, .const 0] [.const 0, .const 0] [.const 0, .const 0] (.const 0))
+    paddingSize
 
 end Zisk

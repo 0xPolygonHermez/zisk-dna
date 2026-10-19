@@ -814,7 +814,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 ])
 
 #theorem-box([Ordered], [
-  If AIR $i$ relies on bus $b$ and AIR $j$ may add requirements to $b$, then $j < i$, or $j = i$ and $b$ is a *state bus* of $i$.
+  If AIR $i$ relies on bus $b$ and AIR $j$ may add requirements to $b$, then $j < i$.//, or $j = i$ and $b$ is a *state bus* of $i$.
 ])
 
 #corollary-note([Why the Liar AIR fails], [

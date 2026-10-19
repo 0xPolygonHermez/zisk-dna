@@ -13,7 +13,7 @@ The meaning is split in two:
 
 * the bus's conventions, common to every operation: operands and result are 64-bit values in
   two 32-bit limbs, and if the operand limbs are 32-bit so are the result limbs;
-* `OpSpec`, what each operation computes. Adding an operation means adding a clause to it.
+* `OpSpec`, what each operation computes.
 -/
 
 namespace Zisk
@@ -78,15 +78,36 @@ def opResult (op a b : ℕ) : ℕ :=
   else if op = OP_AND then a &&& b
   else 0
 
-/-- Operation messages `[op, a0, a1, b0, b1, c0, c1]`:
-if the operand limbs are 32-bit, the result limbs are 32-bit and the operation's `OpSpec`
-holds. -/
+/-- The flag operation `op` returns. -/
+def OpFlag (op flag : ZMod p) : Prop :=
+  if op = (OP_ADD : ZMod p) then flag = 0
+  else if op = (OP_XOR : ZMod p) then flag = 0
+  else if op = (OP_AND : ZMod p) then flag = 0
+  else True
+
+/-- A flag of 0 is right for every operation modelled so far, and says nothing about the
+others. -/
+@[simp] theorem opFlag_zero (op : ZMod p) : OpFlag op 0 := by
+  unfold OpFlag
+  split_ifs <;> trivial
+
+/-- The flag of a modelled operation is 0. -/
+theorem opFlag_eq_zero {o : ℕ} (ho : o = OP_ADD ∨ o = OP_XOR ∨ o = OP_AND) {flag : ZMod p}
+    (h : OpFlag (o : ZMod p) flag) : flag = 0 := by
+  unfold OpFlag at h
+  rcases ho with rfl | rfl | rfl <;> split_ifs at h <;> first | exact h | exact absurd rfl ‹_›
+
+/-- What operation `op` returns as its flag, on 64-bit values: 0 for the operations modelled so
+far. -/
+def opFlag (_op _a _b : ℕ) : ℕ := 0
+
+/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]` channel. -/
 def operation : Channel (ZMod p) where
   name := "operation"
-  arity := 7
+  arity := 8
   Predicate _ v :=
     v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
     v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
-      OpSpec v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6])
+      OpSpec v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) ∧ OpFlag v[0] v[7]
 
 end Zisk
