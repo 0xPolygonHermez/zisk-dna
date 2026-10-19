@@ -76,7 +76,6 @@ Use these words consistently, in code and docstrings.
   chunks`). Match the comment density of the surrounding code.
 - Use `omit [Fact p.Prime] … in` for instance variables a declaration does not use.
 - `autoImplicit` is off: declare every variable.
-- Code taken from Clean keeps its MIT notice in the module docstring.
 
 ## Lean pitfalls
 

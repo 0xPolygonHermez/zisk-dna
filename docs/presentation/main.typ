@@ -54,15 +54,15 @@
     + *The question.* What does "this AIR is correct" mean, formally?
     + *The model.* An AIR as data, and what it means for a trace to satisfy it.
     + *Meaning for buses.* Channels: guarantees and requirements.
-    + *One AIR.* Local soundness, with four worked examples.
+    + *One AIR.* Local soundness, with some examples.
     + *Many AIRs.* Why balance alone is not enough, and how ordering fixes it.
     + *ZisK, end to end.* A mini-ZisK proved correct from public inputs.
     + *Status and next steps.*
   ])
 ][
   #example-panel([What we will _not_ see], [
-    - Proofs in Lean. The ideas are stated in maths, with a few Lean definitions and statements next to them.
-    - The PIOP: FRI, LogUp, Fiat–Shamir. We take *bus balance* as something the verifier checks.
+    - *Completeness*: that an honest prover can always build a witness the verifier accepts. We prove soundness only.
+    - The PIOP: STARK, LogUp, Fiat–Shamir. We take *bus balance* as something the verifier checks.
 
     #v(0.3em)
     Everything shown here is *machine-checked*: the repo builds with Lean 4 + Mathlib and contains no `sorry` and no extra axioms.
@@ -358,7 +358,7 @@
 #align(center, bus-flow)
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([The discipline (assume–guarantee)], [
+  #definition-block([The Discipline], [
     For an interaction $(b, m, v)$ on a channel with predicate $P$:
 
     *Requirement* (what you must prove):
@@ -763,6 +763,23 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 
 = From AIRs to a System
 
+== System Soundness
+
+#definition-block([A Sound System], [
+  A system is *sound* when every witness $w$ the verifier accepts (i.e., every instance satisfies its AIR's constraints and every bus is balanced) with public inputs $pub$ meets:
+  + every *guarantee*: whatever any AIR, or global term, assumed from a bus is true, and
+  + every *spec*: every instance of every AIR satisfies its Spec,
+
+  for any number of instances of each AIR.
+])
+
+#corollary-note([The question], [
+  Every AIR is locally sound, and the verifier checks that every bus balances. Is that enough for the system to be sound?
+])
+#speaker-note[
+  This is the goal of the whole framework, stated before we see how to reach it. Guarantees cover the global terms too: the final-state pull of ZisK is a global term, and its guarantee is the statement about the public output. The next slide shows that the obvious answer to the question is no.
+]
+
 == Local Soundness + Balance Is _Not_ Enough
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
@@ -772,7 +789,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     On every row, pull $[x_i]$ and push $[x_i]$ on the same bus.
     - It *balances by itself*.
     - It is *locally sound* for any predicate: its pushes need $P(x_i)$, which its pulls give it.
-    - So with $x_i = 4$ the verifier accepts and every proof goes through, yet $4$ is not prime.
+    - So with $x_i = 4$ the verifier accepts and every proof goes through, yet $4$ is not prime: the system is not sound.
   ])
 ][
   #definition-block([What went wrong], [
@@ -790,7 +807,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 == Ordering the AIRs
 
 #definition-block([Formal System], [
-  A channel per bus, a list of formally-sound AIRs, global terms whose requirements hold outright, all channels "normal". Each AIR declares:
+  A channel per bus, a list of formally-sound AIRs, global terms whose requirements hold outright. Each AIR declares:
   - $R_k$, the buses it *relies on* (guarantees it uses).
   - $Q_k$, the buses where its requirements *may depend* on guarantees.
   // On other buses, its interactions meet their requirements from the constraints alone (e.g. pure pulls).
@@ -814,10 +831,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 == The Main Theorem
 
 #theorem-box([Theorem (System Soundness)], [
-  For an *ordered* formal system, whenever the verifier accepts $(pub, w)$:
-  + *every* instance of *every* AIR satisfies its Spec, and
-  + *every* interaction on *every* bus meets its channel's guarantee,
-  for any number of instances of each AIR.
+  An *ordered* formal system is *sound*.
 ])
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[

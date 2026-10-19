@@ -73,10 +73,6 @@ lake exe cache get   # download prebuilt Mathlib
 lake build
 ```
 
-## Contributing
-
-For the checks, the conventions and how to add an AIR, see `AGENTS.md`.
-
 ## Credits
 
 We thank [Clean](https://github.com/Verified-zkEVM/clean) for inspiration and foundational ideas.

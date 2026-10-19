@@ -85,19 +85,6 @@ variable [Field F] [DecidableEq F]
 namespace RawChannel
 
 /--
-A channel is "consistent" if balance + requirements on all interactions
-imply guarantees on all interactions.
-
-This can be proved for individual channels without reference to any constraints;
-it essentially says that requirements and guarantees are reasonably related.
--/
-class Consistent (channel : RawChannel F) : Prop where
-  consistent : ∀ (publics : ℕ → F) (interactions : List (Interaction F)),
-    BalancedInteractions interactions →
-    (∀ i ∈ interactions, i.Requirements channel publics) →
-    (∀ i ∈ interactions, i.Guarantees channel publics)
-
-/--
 A "normal" channel is one where:
 - The requirements for a push interaction imply the guarantees of the corresponding pull.
 - Only pull interactions cause guarantees to be added.
@@ -146,16 +133,6 @@ theorem guarantees_of_pushes (channel : RawChannel F) [channel.Normal] (publics 
   apply RawChannel.Normal.grts_of_reqs _ _ b.mult b_mult_ne_zero b_mult_ne_neg_one
   rw [msg_eq]
   exact reqs b b_mem b_msg_eq b_mult_ne_zero b_mult_ne_neg_one b_size
-
-/-- Normal channels are consistent. -/
-theorem consistent_of_normal (channel : RawChannel F) [channel.Normal] :
-    channel.Consistent :=
-  ⟨fun publics interactions balance reqs a a_mem =>
-    guarantees_of_pushes channel publics interactions balance a a_mem
-      fun b b_mem _ _ _ => reqs b b_mem⟩
-
-instance (channel : RawChannel F) [channel.Normal] : channel.Consistent :=
-  consistent_of_normal channel
 
 end RawChannel
 

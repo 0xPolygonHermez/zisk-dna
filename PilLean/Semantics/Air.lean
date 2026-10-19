@@ -167,14 +167,6 @@ theorem mem_interactions_of_instance (air : Air) (inst : Instance F) {x : Intera
     (hx : x ∈ air.instanceInteractions inst) : x ∈ air.interactions inst :=
   List.mem_append_right _ hx
 
-/-- An AIR that respects the bus arities produces only messages of the right size. -/
-theorem interactions_size (air : Air) (inst : Instance F) {arity : ℕ → ℕ}
-    (h : air.RespectsArity arity) : ∀ x ∈ air.interactions inst, x.msg.size = arity x.busId := by
-  intro x hx
-  simp only [interactions, rowInteractions, instanceInteractions, rowTerms, instanceTerms,
-    List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
-  rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> simp [h t ht]
-
 end Air
 
 end PilLean
