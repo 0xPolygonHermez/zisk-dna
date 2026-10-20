@@ -22,8 +22,8 @@ def ROM_BUS_ID : ℕ := 7890
 /-- The bus ID of the binary table. -/
 def BINARY_TABLE_BUS_ID : ℕ := 125
 
-/-- The bus ID of Main's state. -/
-def MAIN_STATE_BUS_ID : ℕ := 6000
+/-- The bus ID of Main's continuations. -/
+def MAIN_CONTINUATION_ID : ℕ := 1000
 
 /-- The operation ID for the flag operation. -/
 def OP_FLAG : ℕ := 0

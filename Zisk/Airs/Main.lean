@@ -17,14 +17,21 @@ operation is either external, proved on the operation bus, or one Main runs itse
 
 ```
 airtemplate Main(const int N) {
-    col fixed SEGMENT_STEP = [0..(N-1)];
     const expr SEGMENT_L1 = get_L1();
     const expr SEGMENT_LAST = SEGMENT_L1';
 
-    airval main_segment;
-    airval segment_previous_c[2];
-    const expr STEP = main_segment * N + SEGMENT_STEP;
-    range_check(main_segment, 0, 2**16 - 1);
+    airval is_last_segment;        // whether this is the last segment
+    airval segment_number;         // the number of this segment
+    airval segment_initial_pc;     // the `pc` this segment starts at
+    airval segment_previous_c[2];  // the last `c` of the previous segment
+    airval segment_next_pc;        // the `pc` the next segment starts at
+    airval segment_last_c[2];      // the last `c` of this segment
+
+    is_last_segment * (1 - is_last_segment) === 0;
+
+    // The segment number induces the order, so it must be ranged-checked to avoid wrap-around issues.
+    // It also keeps the run within MAX_STEPS = 2**MAIN_STEP_BITS steps
+    range_check(segment_number, 0, (2**MAIN_STEP_BITS) / N - 1);
 
     col witness a[2], b[2], c[2];
     col witness flag, pc;
@@ -88,15 +95,30 @@ airtemplate Main(const int N) {
     // If the instruction is an external operation, delegate it to the corresponding operation handler
     assumes_operation(op, a, b, c, flag, sel: is_external_op);
 
-    // The state the segment starts from, and the one it ends in
-    lookup_assumes(MAIN_STATE_BUS_ID, [STEP, pc, ...segment_previous_c], sel: SEGMENT_L1);
-    lookup_proves(MAIN_STATE_BUS_ID, [STEP + 1, next_pc, ...c], mul: SEGMENT_LAST);
+    // The segment starts at `segment_initial_pc`, and ends in `segment_next_pc`, `segment_last_c`
+    SEGMENT_L1 * (segment_initial_pc - pc) === 0;
+    SEGMENT_LAST * (segment_next_pc - next_pc) === 0;
+    for (int index = 0; index < 2; ++index) {
+        SEGMENT_LAST * (segment_last_c[index] - c[index]) === 0;
+    }
+
+    // Continuations: the segment assumes the state it starts from, and proves the state the next
+    // segment starts from. The last segment closes the cycle at segment 0, marked as last.
+    const expr next_segment_number = (segment_number + 1) * (1 - is_last_segment);
+    direct_update_assumes(MAIN_CONTINUATION_ID,
+        [segment_number, 0, segment_initial_pc, ...segment_previous_c]);
+    direct_update_proves(MAIN_CONTINUATION_ID,
+        [next_segment_number, is_last_segment, segment_next_pc, ...segment_last_c]);
 }
 ```
 
 The operands are not range-checked: an immediate is a 64-bit value of the program, a
 result of the operation bus is 32-bit limbs if its operands are, and so is a result Main computes
 itself. So every row's limbs are 32-bit, by induction from the state the segment starts from.
+
+Segments are chained as follows: a global term pushes the initial state `[0, 0, BOOT_ADDR, 0]`,
+segment `s` pulls `[s, 0, …]` and pushes `[s + 1, 0, …]`, and the last one pushes `[0, 1, …]`,
+which a global term pulls.
 -/
 
 namespace Zisk
@@ -122,6 +144,12 @@ def BOOT_ADDR : ℕ := 0x1000
 
 /-- The address the run ends at. -/
 def END_PC_ADDR : ℕ := 0x1004
+
+/-- The number of bits of a step of the run. -/
+def MAIN_STEP_BITS : ℕ := 36
+
+/-- The most steps a run can take: `2**MAIN_STEP_BITS`. -/
+def MAX_STEPS : ℕ := 2 ^ MAIN_STEP_BITS
 
 /-- The state of the machine. -/
 @[ext] structure State (p : ℕ) where
@@ -157,20 +185,24 @@ def State.step (prog : Program) (s : State p) : State p :=
   let c := ins.result a b
   ⟨nextPc ins s.pc c (ins.flag a b), c⟩
 
-/-- The state `[step, pc, c0, c1]` is reachable: running `prog` from `BOOT_ADDR` with `c = 0` for
-`step` steps gives `pc` and the result `(c0, c1)`. -/
-def Reachable (prog : Program) (step pc c0 c1 : ZMod p) : Prop :=
-  (State.step prog)^[step.val] ⟨(BOOT_ADDR : ZMod p), 0⟩ = ⟨pc, limbs c0 c1⟩
+/-- The state `(pc, c0, c1)` is reachable in `n` steps: running `prog` from `BOOT_ADDR` with
+`c = 0` for `n` steps gives `pc` and the result `(c0, c1)`. -/
+def Reachable (prog : Program) (n : ℕ) (pc c0 c1 : ZMod p) : Prop :=
+  (State.step prog)^[n] ⟨(BOOT_ADDR : ZMod p), 0⟩ = ⟨pc, limbs c0 c1⟩
 
-/-- Messages `[step, pc, c0, c1]`: reachable states of the run of `prog`, with a result in 32-bit
-limbs. -/
-def mainStateChannel (prog : Program) : Channel (ZMod p) where
-  name := "main state"
-  arity := 4
-  Predicate _ v := v[2].val < 2 ^ 32 ∧ v[3].val < 2 ^ 32 ∧ Reachable prog v[0] v[1] v[2] v[3]
+/-- Messages `[segment, is_last, pc, c0, c1]` of the run of `prog` in segments of `N` steps: a
+reachable state, with a result in 32-bit limbs. Notice that if `is_last = 1`, the message to
+be pushed has `segment = 0`, so we cannot rely on the segment number for the last message. -/
+def continuationChannel (prog : Program) (N : ℕ) : Channel (ZMod p) where
+  name := "main continuation"
+  arity := 5
+  Predicate _ v := v[3].val < 2 ^ 32 ∧ v[4].val < 2 ^ 32 ∧
+    (v[1] = 0 → Reachable prog (v[0].val * N) v[2] v[3] v[4]) ∧
+    (v[1] = 1 → ∃ n ≤ MAX_STEPS, Reachable prog n v[2] v[3] v[4])
 
-/-- The rank of a state: its step. -/
-def mainStateRank (msg : Array (ZMod p)) : ℕ := (msg[0]?.getD 0).val
+/-- The rank of a continuation. -/
+def continuationRank (msg : Array (ZMod p)) : ℕ :=
+  if msg[1]?.getD 0 = 0 then (msg[0]?.getD 0).val else MAX_STEPS
 
 end
 
@@ -209,15 +241,22 @@ def jmp2Prev : Expr := .witness 18 (-1)
 def L1 : Expr := .fixed 0 0
 /-- `SEGMENT_LAST = SEGMENT_L1'`: 1 on the last row only. -/
 def LN : Expr := .fixed 0 1
-/-- `SEGMENT_STEP = [0..(N-1)]`: the row. -/
-def segStep : Expr := .fixed 1 0
-/-- `main_segment` -/
-def segment : Expr := .airval 0
+/-- `is_last_segment` -/
+def isLastSegment : Expr := .airval 0
+/-- `segment_number` -/
+def segmentNumber : Expr := .airval 1
+/-- `segment_initial_pc` -/
+def segmentInitialPc : Expr := .airval 2
 /-- `segment_previous_c[k]` -/
-def segmentPreviousC (k : ℕ) : Expr := .airval (1 + k)
+def segmentPreviousC (k : ℕ) : Expr := .airval (3 + k)
+/-- `segment_next_pc` -/
+def segmentNextPc : Expr := .airval 5
+/-- `segment_last_c[k]` -/
+def segmentLastC (k : ℕ) : Expr := .airval (6 + k)
 
-/-- `STEP = main_segment * N + SEGMENT_STEP`: the step of the whole run. -/
-def step (N : ℕ) : Expr := .add (.mul segment (.const N)) segStep
+/-- `next_segment_number = (segment_number + 1) * (1 - is_last_segment)` -/
+def nextSegmentNumber : Expr :=
+  .mul (.add segmentNumber (.const 1)) (.sub (.const 1) isLastSegment)
 
 /-- `a_src_c = 1 - a_src_imm` -/
 def aSrcC : Expr := .sub (.const 1) aSrcImm
@@ -271,6 +310,12 @@ def flagSetPc : Expr := .sub (.mul flag setPc) (.const 0)
 def setPcC1 : Expr := .sub (.mul setPc (c 1)) (.const 0)
 /-- `(1 - SEGMENT_L1) * (pc - expected_current_pc) === 0` -/
 def pcExpected : Expr := .sub (.mul (.sub (.const 1) L1) (.sub pc expectedPc)) (.const 0)
+/-- `SEGMENT_L1 * (segment_initial_pc - pc) === 0` -/
+def initialPc : Expr := .sub (.mul L1 (.sub segmentInitialPc pc)) (.const 0)
+/-- `SEGMENT_LAST * (segment_next_pc - next_pc) === 0` -/
+def lastPc : Expr := .sub (.mul LN (.sub segmentNextPc nextPc)) (.const 0)
+/-- `SEGMENT_LAST * (segment_last_c[k] - c[k]) === 0` -/
+def lastC (k : ℕ) : Expr := .sub (.mul LN (.sub (segmentLastC k) (c k))) (.const 0)
 /-- `x * (1 - x) === 0` -/
 def boolean (x : Expr) : Expr := .sub (.mul x (.sub (.const 1) x)) (.const 0)
 
@@ -282,13 +327,17 @@ def readRom : BusTerm := romLookup pc (aImm 0) (aImm 1) (bImm 0) (bImm 1) op jmp
 def assumeOp : BusTerm :=
   assumesOperation op [a 0, a 1] [b 0, b 1] [c 0, c 1] flag isExternalOp
 
-/-- `lookup_assumes(MAIN_STATE_BUS_ID, [STEP, pc, ...segment_previous_c], sel: SEGMENT_L1)` -/
-def pullStart (N : ℕ) : BusTerm :=
-  lookupAssumes MAIN_STATE_BUS_ID [step N, pc, segmentPreviousC 0, segmentPreviousC 1] L1
+/-- `direct_update_assumes(MAIN_CONTINUATION_ID,
+[segment_number, 0, segment_initial_pc, ...segment_previous_c])` -/
+def pullStart : BusTerm :=
+  directUpdateAssumes MAIN_CONTINUATION_ID
+    [segmentNumber, .const 0, segmentInitialPc, segmentPreviousC 0, segmentPreviousC 1]
 
-/-- `lookup_proves(MAIN_STATE_BUS_ID, [STEP + 1, next_pc, ...c], mul: SEGMENT_LAST)` -/
-def pushEnd (N : ℕ) : BusTerm :=
-  lookupProves MAIN_STATE_BUS_ID [.add (step N) (.const 1), nextPc, c 0, c 1] LN
+/-- `direct_update_proves(MAIN_CONTINUATION_ID,
+[next_segment_number, is_last_segment, segment_next_pc, ...segment_last_c])` -/
+def pushEnd : BusTerm :=
+  directUpdateProves MAIN_CONTINUATION_ID
+    [nextSegmentNumber, isLastSegment, segmentNextPc, segmentLastC 0, segmentLastC 1]
 
 /-! Values on a row of an instance. -/
 
@@ -309,14 +358,12 @@ def cVal (inst : Instance F) (i k : ℕ) : F := inst.witness (4 + k) i
 /-- `previous_c[k]` on row `i`: the result of the previous row, or `segment_previous_c[k]` on the
 first row. -/
 def prevCVal (inst : Instance F) (i k : ℕ) : F :=
-  if i = 0 then inst.airval (1 + k) else cVal inst (i - 1) k
+  if i = 0 then inst.airval (3 + k) else cVal inst (i - 1) k
 /-- `next_pc` on row `i`. -/
 def nextPcVal (inst : Instance F) (i : ℕ) : F :=
   setPcVal inst i * (cVal inst i 0 + jmp1Val inst i) +
     (1 - setPcVal inst i) * (pcVal inst i + jmp2Val inst i) +
     flagVal inst i * (jmp1Val inst i - jmp2Val inst i)
-/-- `STEP` on row `i`. -/
-def stepVal (N : ℕ) (inst : Instance F) (i : ℕ) : F := inst.airval 0 * N + i
 
 end Main
 
@@ -329,14 +376,17 @@ def mainAir (N : ℕ) : Air where
   witness := ["a[0]", "a[1]", "b[0]", "b[1]", "c[0]", "c[1]", "flag", "pc", "a_src_imm",
     "a_imm[0]", "a_imm[1]", "b_src_imm", "b_imm[0]", "b_imm[1]", "is_external_op", "op",
     "set_pc", "jmp_offset1", "jmp_offset2"]
-  fixed := [firstRow, { name := "SEGMENT_STEP", value := fun r => r }]
-  airvals := ["main_segment", "segment_previous_c[0]", "segment_previous_c[1]"]
+  fixed := [firstRow]
+  airvals := ["is_last_segment", "segment_number", "segment_initial_pc", "segment_previous_c[0]",
+    "segment_previous_c[1]", "segment_next_pc", "segment_last_c[0]", "segment_last_c[1]"]
   constraints := [
     srcA 0, srcB 0, immA 0, immB 0, flagC 0, copybC 0,
     srcA 1, srcB 1, immA 1, immB 1, flagC 1, copybC 1,
     flagFlag, copybFlag, flagSetPc, setPcC1, pcExpected,
-    boolean flag, boolean aSrcImm, boolean bSrcImm, boolean isExternalOp, boolean setPc]
-  busTerms := [rangeCheck segment 0 (2 ^ 16 - 1), assumeOp, readRom, pullStart N, pushEnd N]
+    boolean flag, boolean aSrcImm, boolean bSrcImm, boolean isExternalOp, boolean setPc,
+    initialPc, lastPc, lastC 0, lastC 1, boolean isLastSegment]
+  busTerms := [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom, pullStart,
+    pushEnd]
 
 /-! ## Reading a row -/
 
@@ -368,10 +418,17 @@ theorem eval_expectedPc (hi : i + 1 < N) :
     cVal, jmp1Val, jmp2Val, pcVal, flagVal,
     Air.eval_witness_prev _ _ (show i + 1 < (mainAir N).N from hi)]
 
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- What `STEP` reads on row `i`. -/
-theorem eval_step (hi : i < N) : (step N).eval ((mainAir N).env inst) i = stepVal N inst i := by
-  simp [step, segment, segStep, stepVal, Air.env, mainAir, rowAt_zero hi]
+omit [Fact (2 ^ 36 < p)] in
+/-- `SEGMENT_L1` on the first row. -/
+theorem eval_L1_first (hN : 0 < N) : L1.eval ((mainAir N).env inst) 0 = 1 := by
+  rw [L1, eval_firstRow hL1 (show 0 < (mainAir N).N from hN)]
+  simp
+
+omit [Fact (2 ^ 36 < p)] in
+/-- `SEGMENT_LAST` on the last row. -/
+theorem eval_LN_last (hN : 0 < N) : LN.eval ((mainAir N).env inst) (N - 1) = 1 := by
+  rw [LN, eval_firstRow_next hL1 (show N - 1 < (mainAir N).N by simp [mainAir]; omega)]
+  simp [mainAir]
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- What `next_pc` reads on row `i`. -/
@@ -397,27 +454,6 @@ theorem assumeOp_sel (hc : (mainAir N).ConstraintsHold inst) (hi : i < N) :
     assumeOp.mult.eval ((mainAir N).env inst) i = 0 ∨
       assumeOp.mult.eval ((mainAir N).env inst) i = 1 :=
   eval_bool hc (x := isExternalOp) (by simp [mainAir]) hi
-
-omit [Fact (2 ^ 36 < p)] in
-/-- The pull of the starting state has selector `L1`: 0 or 1. -/
-theorem pullStart_sel (hi : i < N) :
-    (pullStart N).mult.eval ((mainAir N).env inst) i = 0 ∨
-      (pullStart N).mult.eval ((mainAir N).env inst) i = 1 := by
-  rw [pullStart, lookupAssumes, L1, eval_firstRow hL1 (show i < (mainAir N).N from hi)]
-  split <;> simp
-
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- The rank of the state Main pulls on row `i`: its step. -/
-theorem mainStateRank_pullStart (hi : i < N) :
-    mainStateRank ((pullStart N).eval ((mainAir N).env inst) i).msg = (stepVal N inst i).val := by
-  simp [mainStateRank, pullStart, BusTerm.eval, eval_step hi]
-
-omit [Fact (2 ^ 36 < p)] in
-/-- The rank of the state Main pushes on row `i`: one more than its step. -/
-theorem mainStateRank_pushEnd (hi : i < N) :
-    mainStateRank ((pushEnd N).eval ((mainAir N).env inst) i).msg =
-      (stepVal N inst i + 1).val := by
-  simp [mainStateRank, pushEnd, BusTerm.eval, eval_step hi]
 
 end Main
 
@@ -572,18 +608,25 @@ structure MainSpec (N : ℕ) (prog : Program) (inst : Instance (ZMod p)) : Prop 
         ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1)⟩
   /-- Every row but the last moves to the next `pc`. -/
   pcNext : ∀ i, i + 1 < N → pcVal inst (i + 1) = nextPcVal inst i
-  /-- The segment is a 16-bit number. -/
-  segment : 0 < N → (inst.airval 0).val < 2 ^ 16
+  /-- The segment starts at `segment_initial_pc`. -/
+  initialPc : 0 < N → pcVal inst 0 = inst.airval 2
+  /-- The next segment starts at `segment_next_pc`: `next_pc` on the last row. -/
+  nextPc : 0 < N → inst.airval 5 = nextPcVal inst (N - 1)
+  /-- `segment_last_c` is the result of the last row. -/
+  lastC : 0 < N → ∀ k < 2, inst.airval (6 + k) = cVal inst (N - 1) k
+  /-- The segment number is at most `MAX_STEPS / N - 1`. -/
+  segment : 0 < N → (inst.airval 1).val ≤ MAX_STEPS / N - 1
 
 open Main in
 /-- The rows of an instance, from its constraints and its guarantees on the operation bus, the
-16-bit range bus and the ROM bus. -/
+segment number's range bus and the ROM bus. -/
 theorem mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
+    (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
+      (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
     (inst : Instance (ZMod p)) (hc : (mainAir N).ConstraintsHold inst)
-    (hg : (mainAir N).Guarantees channels [rangeBusId 0 (2 ^ 16 - 1), OPERATION_BUS_ID, ROM_BUS_ID]
+    (hg : (mainAir N).Guarantees channels [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID]
       inst) :
     MainSpec N prog inst := by
   constructor
@@ -593,17 +636,42 @@ theorem mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     intro i hi
     have hi' : i + 1 < (mainAir N).N := hi
     have e := hc pcExpected (by simp [mainAir]) (i + 1) hi'
-    simp only [pcExpected, L1, Main.pc, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
-      Int.cast_zero, sub_zero, eval_firstRow hL1 hi', Air.eval_witness_cur _ _ hi',
+    simp only [pcExpected, L1, Main.pc, Expr.eval_sub', Expr.eval_mul', Expr.eval_const,
+      Int.cast_one, Int.cast_zero, sub_zero, eval_firstRow hL1 hi', Air.eval_witness_cur _ _ hi',
       eval_expectedPc hi, Nat.add_one_ne_zero, ite_false, one_mul, sub_eq_zero] at e
     exact e
-  · -- the segment is range-checked
+  · -- the first row: the segment starts at `segment_initial_pc`
     intro hN
-    have g := rangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
-      (t := rangeCheck segment 0 (2 ^ 16 - 1)) (by simp [Air.rowTerms, mainAir]) (by simp)
-      (i := 0) hN)
-    simp [segment, Air.env] at g
-    omega
+    have h0 : 0 < (mainAir N).N := hN
+    have e := hc initialPc (by simp [mainAir]) 0 h0
+    simp only [initialPc, segmentInitialPc, Main.pc, Expr.eval_sub', Expr.eval_mul',
+      Expr.eval_const, Expr.eval_airval, Air.env_airval, Int.cast_zero, sub_zero,
+      eval_L1_first hN, one_mul, Air.eval_witness_cur _ _ h0] at e
+    simp only [pcVal]
+    linear_combination -e
+  · -- the last row: the next segment starts at its `next_pc`
+    intro hN
+    have hl : N - 1 < (mainAir N).N := by simp [mainAir]; omega
+    have e := hc lastPc (by simp [mainAir]) (N - 1) hl
+    simp only [lastPc, segmentNextPc, Expr.eval_sub', Expr.eval_mul', Expr.eval_const,
+      Expr.eval_airval, Air.env_airval, Int.cast_zero, sub_zero, eval_LN_last hN, one_mul,
+      eval_nextPc (show N - 1 < N by omega)] at e
+    linear_combination e
+  · -- the last row: `segment_last_c` is its `c`
+    intro hN k hk
+    have hl : N - 1 < (mainAir N).N := by simp [mainAir]; omega
+    have e := hc (lastC k) (by interval_cases k <;> simp [mainAir]) (N - 1) hl
+    simp only [lastC, segmentLastC, Main.c, Expr.eval_sub', Expr.eval_mul', Expr.eval_const,
+      Expr.eval_airval, Air.env_airval, Int.cast_zero, sub_zero, eval_LN_last hN, one_mul,
+      Air.eval_witness_cur _ _ hl] at e
+    simp only [cVal]
+    linear_combination e
+  · -- the segment number is range-checked
+    intro hN
+    have g := rangeCheck_guarantees h_seg (Air.guarantees_of_rowTerm hg
+      (t := rangeCheck segmentNumber 0 (MAX_STEPS / N - 1)) (by simp [Air.rowTerms, mainAir])
+      (by simp) (i := 0) hN)
+    simpa [segmentNumber, Air.env] using g
 
 /-! ## Following the program -/
 
@@ -611,214 +679,225 @@ section
 open Main
 variable {N : ℕ} {prog : Program} {inst : Instance (ZMod p)}
 
-/-- `STEP` does not wrap around: with a 16-bit segment and at most `2¹⁹` rows, row `i` is at step
-`main_segment · N + i`. -/
-theorem stepVal_val (hseg : (inst.airval 0).val < 2 ^ 16) (hN : N ≤ 2 ^ 19) {i : ℕ} (hi : i ≤ N) :
-    (stepVal N inst i).val = (inst.airval 0).val * N + i := by
-  have hp := (Fact.out : 2 ^ 36 < p)
-  have hprod : (inst.airval 0).val * N ≤ 2 ^ 16 * 2 ^ 19 := Nat.mul_le_mul hseg.le hN
-  have e : stepVal N inst i = (((inst.airval 0).val * N + i : ℕ) : ZMod p) := by
-    simp [stepVal]
-  rw [e, val_natCast_of_lt (by omega)]
-
-/-- From a reachable state on the first row, every row's state is reachable at its step. -/
-theorem MainSpec.reachable (spec : MainSpec N prog inst) (hN : N ≤ 2 ^ 19)
-    (hstart : (inst.airval 1).val < 2 ^ 32 ∧ (inst.airval 2).val < 2 ^ 32 ∧
-      Reachable prog (stepVal N inst 0) (pcVal inst 0) (inst.airval 1) (inst.airval 2)) :
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- From the state the segment starts from, reachable after `segment_number · N` steps, every row
+starts from a state reachable after `segment_number · N + i` steps. -/
+theorem MainSpec.reachable (spec : MainSpec N prog inst)
+    (hstart : (inst.airval 3).val < 2 ^ 32 ∧ (inst.airval 4).val < 2 ^ 32 ∧
+      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4)) :
     ∀ i < N, (prevCVal inst i 0).val < 2 ^ 32 ∧ (prevCVal inst i 1).val < 2 ^ 32 ∧
-      Reachable prog (stepVal N inst i) (pcVal inst i) (prevCVal inst i 0) (prevCVal inst i 1) := by
+      Reachable prog ((inst.airval 1).val * N + i) (pcVal inst i) (prevCVal inst i 0)
+        (prevCVal inst i 1) := by
   intro i
   induction i with
   | zero => intro _; simpa [prevCVal] using hstart
   | succ i ih =>
     intro hi
-    have hseg := spec.segment (by omega)
     obtain ⟨b0, b1, hreach⟩ := ih (by omega)
     obtain ⟨c0, c1, hstep⟩ := spec.step i (by omega) b0 b1
     have e (k : ℕ) : prevCVal inst (i + 1) k = cVal inst i k := by simp [prevCVal]
     rw [e, e]
     refine ⟨c0, c1, ?_⟩
     unfold Reachable at hreach ⊢
-    rw [stepVal_val hseg hN (by omega), ← Nat.add_assoc, Function.iterate_succ_apply',
-      ← stepVal_val hseg hN (by omega), hreach, hstep, spec.pcNext i hi]
+    rw [← Nat.add_assoc, Function.iterate_succ_apply', hreach, hstep, spec.pcNext i hi]
 
-/-- From a reachable state on the first row, the state after the last row is reachable at the
-next step. -/
-theorem MainSpec.reachable_end (spec : MainSpec N prog inst) (hN0 : 0 < N) (hN : N ≤ 2 ^ 19)
-    (hstart : (inst.airval 1).val < 2 ^ 32 ∧ (inst.airval 2).val < 2 ^ 32 ∧
-      Reachable prog (stepVal N inst 0) (pcVal inst 0) (inst.airval 1) (inst.airval 2)) :
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- From the state the segment starts from, the state after its last row is reachable after
+`(segment_number + 1) · N` steps. -/
+theorem MainSpec.reachable_end (spec : MainSpec N prog inst) (hN : 0 < N)
+    (hstart : (inst.airval 3).val < 2 ^ 32 ∧ (inst.airval 4).val < 2 ^ 32 ∧
+      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4)) :
     (cVal inst (N - 1) 0).val < 2 ^ 32 ∧ (cVal inst (N - 1) 1).val < 2 ^ 32 ∧
-      Reachable prog (stepVal N inst (N - 1) + 1) (nextPcVal inst (N - 1)) (cVal inst (N - 1) 0)
+      Reachable prog ((inst.airval 1).val * N + N) (nextPcVal inst (N - 1)) (cVal inst (N - 1) 0)
         (cVal inst (N - 1) 1) := by
-  have hseg := spec.segment hN0
-  obtain ⟨b0, b1, hreach⟩ := spec.reachable hN hstart (N - 1) (by omega)
+  obtain ⟨b0, b1, hreach⟩ := spec.reachable hstart (N - 1) (by omega)
   obtain ⟨c0, c1, hstep⟩ := spec.step (N - 1) (by omega) b0 b1
   refine ⟨c0, c1, ?_⟩
-  have e : stepVal N inst (N - 1) + 1 = stepVal N inst N := by
-    simp only [stepVal]
-    rw [show (N : ZMod p) = ((N - 1 : ℕ) : ZMod p) + 1 by
-      rw [← Nat.cast_add_one, Nat.sub_add_cancel hN0]]
-    ring
   unfold Reachable at hreach ⊢
-  rw [e, stepVal_val hseg hN le_rfl, show (inst.airval 0).val * N + N =
-      (inst.airval 0).val * N + (N - 1) + 1 by omega, Function.iterate_succ_apply',
-    ← stepVal_val hseg hN (by omega), hreach, hstep]
+  rw [show (inst.airval 1).val * N + N = (inst.airval 1).val * N + (N - 1) + 1 by omega,
+    Function.iterate_succ_apply', hreach, hstep]
+
+/-- The segment number after one below `MAX_STEPS` does not wrap around. -/
+theorem val_segment_succ {s : ZMod p} (hs : s.val < MAX_STEPS) : (s + 1).val = s.val + 1 := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  simp only [MAX_STEPS, MAIN_STEP_BITS] at hs
+  have e : s + 1 = ((s.val + 1 : ℕ) : ZMod p) := by
+    rw [Nat.cast_add, ZMod.natCast_zmod_val, Nat.cast_one]
+  rw [e, val_natCast_of_lt (by omega)]
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A segment number in range is below `MAX_STEPS`. -/
+theorem segment_lt_max {s : ℕ} (hs : s ≤ MAX_STEPS / N - 1) : s < MAX_STEPS := by
+  have := Nat.div_le_self MAX_STEPS N
+  have : 0 < MAX_STEPS := by simp [MAX_STEPS]
+  omega
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A segment whose number is in range ends after at most `MAX_STEPS` steps. -/
+theorem steps_le_max (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) {s : ℕ}
+    (hs : s ≤ MAX_STEPS / N - 1) : s * N + N ≤ MAX_STEPS := by
+  have h1 : 1 ≤ MAX_STEPS / N := (Nat.one_le_div_iff hN).2 hN_max
+  calc s * N + N = (s + 1) * N := by ring
+    _ ≤ MAX_STEPS / N * N := Nat.mul_le_mul_right N (by omega)
+    _ ≤ MAX_STEPS := Nat.div_mul_le_self _ _
 
 end
 
 /-! ## Soundness -/
 
-omit [Fact (2 ^ 36 < p)] in
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 open Main in
-/-- Every interaction of Main on the state bus is its start pull or its end push, on some row. -/
-theorem mainAir_mem_state {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
-    (hx : x ∈ (mainAir N).interactions inst) (h_bus : x.busId = MAIN_STATE_BUS_ID) :
-    ∃ i < N, x = (pullStart N).eval ((mainAir N).env inst) i ∨
-      x = (pushEnd N).eval ((mainAir N).env inst) i := by
-  obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
-  · refine ⟨i, hi, ?_⟩
+/-- Every interaction of Main on the continuation bus is its start pull or its end push. -/
+theorem mainAir_mem_continuation {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
+    (hx : x ∈ (mainAir N).interactions inst) (h_bus : x.busId = MAIN_CONTINUATION_ID) :
+    x = pullStart.eval ((mainAir N).env inst) 0 ∨ x = pushEnd.eval ((mainAir N).env inst) 0 := by
+  obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
+  · exfalso
     simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl
-    all_goals first
-      | exact .inl rfl
-      | exact .inr rfl
-      | (exfalso
-         simp [BusTerm.eval, readRom, assumeOp] at h_bus
-         first
-           | exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
-           | simp [MAIN_STATE_BUS_ID, ROM_BUS_ID, OPERATION_BUS_ID] at h_bus)
+    · exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
+    · simp [assumeOp, OPERATION_BUS_ID, MAIN_CONTINUATION_ID] at h_bus
+    · simp [readRom, ROM_BUS_ID, MAIN_CONTINUATION_ID] at h_bus
+    · simp [pullStart] at hscope
+    · simp [pushEnd] at hscope
   · simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl <;>
-      simp_all [readRom, assumeOp, pullStart, pushEnd]
+    rcases ht with rfl | rfl | rfl | rfl | rfl
+    · simp at hscope
+    · simp [assumeOp] at hscope
+    · simp [readRom] at hscope
+    · exact .inl rfl
+    · exact .inr rfl
 
 open Main in
 /-- Main is sound in every system that gives the operation bus, the 16-bit range bus, the ROM
-bus and the state bus their meanings, for a valid program and segments of at most `2¹⁹` rows. -/
+bus and the continuation bus their meanings, for a valid program and segments of
+`0 < N ≤ MAX_STEPS` rows. -/
 theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
+    (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
+      (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
-    (h_state : channels MAIN_STATE_BUS_ID = (mainStateChannel prog).toRaw)
-    (hprog : prog.Valid p) (hN : N ≤ 2 ^ 19) :
+    (h_cont : channels MAIN_CONTINUATION_ID = (continuationChannel prog N).toRaw)
+    (hprog : prog.Valid p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) :
     (mainAir N).Soundness channels
-      [rangeBusId 0 (2 ^ 16 - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_STATE_BUS_ID]
+      [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_CONTINUATION_ID]
       (MainSpec N prog) := by
   have spec_of (inst : Instance (ZMod p)) (hc : (mainAir N).ConstraintsHold inst)
       (hg : (mainAir N).Guarantees channels
-        [rangeBusId 0 (2 ^ 16 - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_STATE_BUS_ID] inst) :
+        [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_CONTINUATION_ID] inst) :
       MainSpec N prog inst :=
-    mainSpec_of N prog channels h_op h_range h_rom hprog inst hc (hg.mono (by simp))
+    mainSpec_of N prog channels h_op h_seg h_rom hprog inst hc (hg.mono (by simp))
   apply Air.soundness_of_rows
   · intro inst hc hg i hi x hx
     have hi : i < N := hi
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
-    obtain ⟨t, ⟨ht, _⟩, rfl⟩ := hx
+    obtain ⟨t, ⟨ht, hscope⟩, rfl⟩ := hx
     simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl
     -- the range check, the operation and the ROM lookup are pulls, with no requirement
-    · exact rangeCheck_requirements h_range _ _ _
+    · exact rangeCheck_requirements h_seg _ _ _
     · exact BusTerm.assumes_requirements h_op rfl (assumeOp_sel hc hi)
     · exact romLookup_requirements h_rom _ _ _ _ _ _ _ _ _ _ _
-    · -- the start pull has selector 0 or 1
-      exact BusTerm.assumes_requirements h_state rfl (pullStart_sel hi)
-    · -- the end push, on the last row: the state after the segment is reachable
-      apply BusTerm.proves_requirements h_state rfl rfl
-      intro hLN
-      rw [pushEnd, lookupProves, LN, eval_firstRow_next hL1 (show i < (mainAir N).N from hi)]
-        at hLN
-      have hl : i = N - 1 := by by_contra h; simp [mainAir, h] at hLN
-      subst hl
-      have hN0 : 0 < N := by omega
+    -- the continuations are once per instance
+    · simp [pullStart] at hscope
+    · simp [pushEnd] at hscope
+  · intro inst hc hg x hx
+    simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
+    obtain ⟨t, ⟨ht, hscope⟩, rfl⟩ := hx
+    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl
+    · simp at hscope
+    · simp [assumeOp] at hscope
+    · simp [readRom] at hscope
+    · -- the start pull has selector 1
+      exact BusTerm.assumes_requirements h_cont rfl (.inr (by simp [pullStart]))
+    · -- the end push: the state the next segment starts from is reachable
+      apply BusTerm.proves_requirements h_cont rfl rfl
+      intro _
       have spec := spec_of inst hc hg
-      -- the state the segment started from is reachable
-      have g := BusTerm.assumes_guarantees h_state rfl
-        (by rw [pullStart, lookupAssumes, L1, eval_firstRow hL1 (show 0 < (mainAir N).N from hN0)]
-            simp) rfl
-        (Air.guarantees_of_rowTerm hg (t := pullStart N)
-          (by simp [Air.rowTerms, mainAir, pullStart]) (by simp [pullStart]) (i := 0) hN0)
-      simp [mainStateChannel, pullStart, eval_step hN0, Main.pc, segmentPreviousC,
-        Air.eval_witness_cur _ _ (show 0 < (mainAir N).N from hN0)] at g
-      have hend := spec.reachable_end hN0 hN (by simpa [pcVal] using g)
-      simp [mainStateChannel, pushEnd, eval_step hi, eval_nextPc hi, Main.c,
-        Air.eval_witness_cur _ _ (show N - 1 < (mainAir N).N from hi)]
-      simpa [cVal] using hend
-  · intro inst _ _ x hx
-    simp [Air.instanceInteractions, Air.instanceTerms, mainAir, readRom, assumeOp, pullStart,
-      pushEnd] at hx
+      -- the state this segment starts from is reachable
+      have g := BusTerm.assumes_guarantees h_cont rfl (by simp [pullStart]) rfl
+        (Air.guarantees_of_instanceTerm hg (t := pullStart)
+          (by simp [Air.instanceTerms, mainAir, pullStart]) (by simp [pullStart]))
+      simp [continuationChannel, pullStart, segmentNumber, segmentInitialPc, segmentPreviousC] at g
+      obtain ⟨g3, g4, greach⟩ := g
+      obtain ⟨c0, c1, hend⟩ :=
+        spec.reachable_end hN ⟨g3, g4, by rw [spec.initialPc hN]; exact greach⟩
+      have hbound := steps_le_max hN hN_max (spec.segment hN)
+      have hseg := segment_lt_max (spec.segment hN)
+      have h5 := spec.nextPc hN
+      have h6 : inst.airval 6 = cVal inst (N - 1) 0 := spec.lastC hN 0 (by norm_num)
+      have h7 : inst.airval 7 = cVal inst (N - 1) 1 := spec.lastC hN 1 (by norm_num)
+      simp [continuationChannel, pushEnd, nextSegmentNumber, isLastSegment, segmentNumber,
+        segmentNextPc, segmentLastC, h5, h6, h7]
+      refine ⟨c0, c1, fun hl => ?_, fun _ => ⟨_, hbound, hend⟩⟩
+      rw [hl, sub_zero, mul_one, val_segment_succ hseg, Nat.add_mul, one_mul]
+      exact hend
   · exact spec_of
 
 open Main in
-/-- Main relies on the range, operation, ROM and state buses, and adds requirements to the
-state bus only, which is its state bus: within an instance, the state it pushes is at a later
-step than the one it pulls. -/
+/-- Main relies on the range, operation, ROM and continuation buses, and adds requirements to
+the continuation bus only, which is its state bus: within an instance, the segment it pushes
+comes after the one it pulls. -/
 def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
+    (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
+      (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
-    (h_state : channels MAIN_STATE_BUS_ID = (mainStateChannel prog).toRaw)
-    (hprog : prog.Valid p) (hN : N ≤ 2 ^ 19) :
+    (h_cont : channels MAIN_CONTINUATION_ID = (continuationChannel prog N).toRaw)
+    (hprog : prog.Valid p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) :
     FormalAir (ZMod p) channels where
   air := mainAir N
   Spec := MainSpec N prog
-  guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_STATE_BUS_ID]
-  soundness := mainAir_soundness N prog channels h_op h_range h_rom h_state hprog hN
-  requirementBuses := [MAIN_STATE_BUS_ID]
+  guaranteeBuses :=
+    [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID, MAIN_CONTINUATION_ID]
+  soundness := mainAir_soundness N prog channels h_op h_seg h_rom h_cont hprog hN hN_max
+  requirementBuses := [MAIN_CONTINUATION_ID]
   requirementBuses_complete := Air.requirements_of_terms (by
     intro t ht hQ inst hc i hr
     simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl
-    · exact rangeCheck_requirements h_range _ _ _
+    · exact rangeCheck_requirements h_seg _ _ _
     · exact BusTerm.assumes_requirements h_op rfl (assumeOp_sel hc (hr rfl))
     · exact romLookup_requirements h_rom _ _ _ _ _ _ _ _ _ _ _
     all_goals simp [pullStart, pushEnd] at hQ)
-  stateBuses := [MAIN_STATE_BUS_ID]
+  stateBuses := [MAIN_CONTINUATION_ID]
   stateBuses_relied := by simp
-  rank _ msg := mainStateRank msg
+  rank _ msg := continuationRank msg
   rank_lt := by
     intro inst hc hg x hx y hy hx_bus hy_bus hx_pull hy_zero hy_pull
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hx_bus hy_bus
     have hp := (Fact.out : 2 ^ 36 < p)
-    have h_range_ne : rangeBusId 0 (2 ^ 16 - 1) ≠ MAIN_STATE_BUS_ID :=
+    have h_seg_ne : rangeBusId 0 (MAX_STEPS / N - 1) ≠ MAIN_CONTINUATION_ID :=
       rangeBusId_ne_of_lt (by decide) _ _
-    have spec := mainSpec_of N prog channels h_op h_range h_rom hprog inst hc (hg.mono (by
+    -- the segment number is below `MAX_STEPS`
+    have hseg := segment_lt_max <| (mainSpec_of N prog channels h_op h_seg h_rom hprog inst hc (hg.mono (by
       intro b hb
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
       simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false, decide_eq_true_eq]
       rcases hb with rfl | rfl | rfl
-      · exact ⟨.inl rfl, h_range_ne⟩
-      · exact ⟨.inr (.inl rfl), by simp [OPERATION_BUS_ID, MAIN_STATE_BUS_ID]⟩
-      · exact ⟨.inr (.inr (.inl rfl)), by simp [ROM_BUS_ID, MAIN_STATE_BUS_ID]⟩))
+      · exact ⟨.inl rfl, h_seg_ne⟩
+      · exact ⟨.inr (.inl rfl), by simp [OPERATION_BUS_ID, MAIN_CONTINUATION_ID]⟩
+      · exact ⟨.inr (.inr (.inl rfl)), by simp [ROM_BUS_ID, MAIN_CONTINUATION_ID]⟩))).segment hN
     have one_ne := one_ne_neg_one (p := p) (by omega)
-    -- the pull is the start pull, on the first row
-    obtain ⟨i, hi, rfl | rfl⟩ := mainAir_mem_state hx hx_bus
+    -- the pull is the start pull, and the push the end push
+    rcases mainAir_mem_continuation hx hx_bus with rfl | rfl
     swap
     · exfalso
-      simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, LN,
-        eval_firstRow_next hL1 (show i < (mainAir N).N from hi)] at hx_pull
-      split at hx_pull <;> simp_all
-    simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, L1,
-      eval_firstRow hL1 (show i < (mainAir N).N from hi)] at hx_pull
-    have hi0 : i = 0 := by by_contra h; simp [h] at hx_pull
-    subst hi0
-    -- the push is the end push, on the last row
-    obtain ⟨j, hj, rfl | rfl⟩ := mainAir_mem_state hy hy_bus
+      simp only [pushEnd, directUpdateProves, BusTerm.eval, BusKind.sign, Int.cast_one,
+        Expr.eval_one, one_mul] at hx_pull
+      exact one_ne hx_pull
+    rcases mainAir_mem_continuation hy hy_bus with rfl | rfl
     · exfalso
-      simp only [pullStart, lookupAssumes, BusTerm.eval, BusKind.sign, L1,
-        eval_firstRow hL1 (show j < (mainAir N).N from hj)] at hy_zero hy_pull
-      split at hy_zero <;> simp_all
-    simp only [pushEnd, lookupProves, BusTerm.eval, BusKind.sign, LN,
-      eval_firstRow_next hL1 (show j < (mainAir N).N from hj)] at hy_zero
-    have hjN : j = N - 1 := by by_contra h; simp [mainAir, h] at hy_zero
-    subst hjN
-    -- and the step is one further for each row in between
-    have hseg := spec.segment hi
-    have e : stepVal N inst (N - 1) + 1 = stepVal N inst N := by
-      simp only [stepVal]
-      rw [show (N : ZMod p) = ((N - 1 : ℕ) : ZMod p) + 1 by
-        rw [← Nat.cast_add_one, Nat.sub_add_cancel hi]]
-      ring
-    rw [mainStateRank_pullStart hi, mainStateRank_pushEnd hj, e, stepVal_val hseg hN le_rfl,
-      stepVal_val hseg hN (by omega)]
-    omega
+      simp only [pullStart, directUpdateAssumes, BusTerm.eval, BusKind.sign, Int.cast_neg,
+        Int.cast_one, Expr.eval_one, mul_one] at hy_pull
+      exact hy_pull rfl
+    -- the push starts the next segment, or ends the run
+    simp [continuationRank, pullStart, pushEnd, BusTerm.eval, nextSegmentNumber, isLastSegment,
+      segmentNumber]
+    split_ifs with h
+    · rw [h, sub_zero, mul_one, val_segment_succ hseg]
+      omega
+    · omega
 
 end Zisk

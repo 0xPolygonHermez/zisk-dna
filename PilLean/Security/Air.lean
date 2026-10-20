@@ -57,6 +57,13 @@ theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List 
     (t.eval (air.env inst) i).Guarantees (channels t.busId) inst.publics :=
   h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
 
+/-- The guarantee of an instance term, on a bus the AIR relies on. -/
+theorem guarantees_of_instanceTerm {channels : Channels F} {air : Air} {buses : List ℕ}
+    {inst : Instance F} (h : air.Guarantees channels buses inst) {t : BusTerm}
+    (ht : t ∈ air.instanceTerms) (hbus : t.busId ∈ buses) :
+    (t.eval (air.env inst) 0).Guarantees (channels t.busId) inst.publics :=
+  h _ (air.mem_interactions_of_instance inst (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
+
 /-- Every interaction comes from one of the AIR's bus terms. -/
 theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) :
