@@ -18,11 +18,11 @@ one assignment and checks it.
 Over `ZMod p` for a prime `p > 2³⁶`, the system is
 
 * the std range tables for `[0, 2¹⁶ - 1]` and for Main's segment numbers, on their range buses;
-* the binary table (xor and and), on the binary table bus;
+* the binary table, on the binary table bus;
 * the ROM of a program, its instructions at their addresses, on the ROM bus;
 * `BinaryAdd`, which proves `OP_ADD` operations on the operation bus;
-* `Binary` (xor and and), which proves `OP_XOR` and `OP_AND` operations, checking bytes
-  against the binary table;
+* `Binary`, which proves `OP_XOR`, `OP_AND`, `OP_LTU`, `OP_LT` and `OP_EQ` operations, checking
+  bytes against the binary table; a comparison's result is also its flag, which Main branches on;
 * `Main` (simplified), with `N` rows per instance and ZisK's control flow, which runs the program
   in segments: each instance reads its instructions from the ROM, takes their operands from
   immediates or the previous result, assumes their external operations on the operation bus,

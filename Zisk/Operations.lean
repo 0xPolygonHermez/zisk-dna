@@ -31,6 +31,15 @@ def OP_FLAG : ℕ := 0
 /-- The operation ID for the copy-b operation. -/
 def OP_COPYB : ℕ := 1
 
+/-- The operation ID for unsigned less-than. -/
+def OP_LTU : ℕ := 0x06
+
+/-- The operation ID for signed less-than. -/
+def OP_LT : ℕ := 0x07
+
+/-- The operation ID for equality. -/
+def OP_EQ : ℕ := 0x09
+
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
 

@@ -64,7 +64,7 @@ def Instr.flags (ins : Instr) : ℕ :=
 
 /-- A valid instruction Main can run. -/
 structure Instr.Valid (ins : Instr) : Prop where
-  external : ins.external → ins.op = OP_ADD ∨ ins.op = OP_XOR ∨ ins.op = OP_AND
+  external : ins.external → ins.op ∈ modelledOps
   internal : ins.external = false → ins.op = OP_FLAG ∨ ins.op = OP_COPYB
   aImm : ins.aImm < 2 ^ 64
   bImm : ins.bImm < 2 ^ 64

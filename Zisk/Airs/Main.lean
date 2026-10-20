@@ -576,14 +576,15 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
           (by simp [assumeOp]) hi')
       simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
         Air.eval_witness_cur _ _ hi'] at g
-      obtain ⟨gc0, gc1, gspec, gflag⟩ := g xa0 xa1 xb0 xb1
+      obtain ⟨gc0, gc1, gspec⟩ := g xa0 xa1 xb0 xb1
       have ho := hv.external hext
-      rw [hop] at gspec gflag
+      rw [hop] at gspec
+      obtain ⟨hres, hfl⟩ := (opSpec_iff (by omega) ho).1 gspec
       refine ⟨gc0, gc1, ?_, ?_⟩
       · simp only [Instr.result, hext, ite_true]
-        exact ((opSpec_iff (by simp [OP_XOR]; omega) ho).1 gspec).symm
-      · simp only [Instr.flag, hext, ite_true, opFlag, Nat.cast_zero]
-        exact (opFlag_eq_zero ho gflag).symm
+        exact hres.symm
+      · simp only [Instr.flag, hext, ite_true]
+        exact hfl.symm
   obtain ⟨c0, c1, hC, hF⟩ := hres
   refine ⟨c0, c1, ?_⟩
   -- the low limb of `c` is `c[0]`
