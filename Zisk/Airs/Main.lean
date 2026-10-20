@@ -190,15 +190,39 @@ def State.step (prog : Program) (s : State p) : State p :=
 def Reachable (prog : Program) (n : ℕ) (pc c0 c1 : ZMod p) : Prop :=
   (State.step prog)^[n] ⟨(BOOT_ADDR : ZMod p), 0⟩ = ⟨pc, limbs c0 c1⟩
 
+/-- The step from `s` writes only the public outputs the public inputs hold: if it runs a
+`PUBOUT`, its index is below `NUM_PUBLIC_OUTPUTS` and its value is that public output. -/
+def State.OutputAgrees (prog : Program) (publics : ℕ → ZMod p) (s : State p) : Prop :=
+  (prog.at s.pc).external = true →
+    OpPublic publics (prog.at s.pc).op ((prog.at s.pc).srcA s.c) ((prog.at s.pc).srcB s.c)
+
+/-- The first `n` steps of the run of `prog` write only the public outputs the public inputs
+hold. -/
+def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (n : ℕ) : Prop :=
+  ∀ k < n, ((State.step prog)^[k] ⟨(BOOT_ADDR : ZMod p), 0⟩).OutputAgrees prog publics
+
+/-- One more step writes only the public outputs the public inputs hold, if the state it starts
+from does. -/
+theorem OutputsAgree.succ {prog : Program} {publics : ℕ → ZMod p} {n : ℕ} {s : State p}
+    (h : OutputsAgree prog publics n)
+    (hs : (State.step prog)^[n] ⟨(BOOT_ADDR : ZMod p), 0⟩ = s)
+    (hagree : s.OutputAgrees prog publics) : OutputsAgree prog publics (n + 1) := by
+  intro k hk
+  rcases Nat.lt_succ_iff_lt_or_eq.1 hk with hk | rfl
+  · exact h k hk
+  · rw [hs]; exact hagree
+
 /-- Messages `[segment, is_last, pc, c0, c1]` of the run of `prog` in segments of `N` steps: a
-reachable state, with a result in 32-bit limbs. Notice that if `is_last = 1`, the message to
+reachable state, with a result in 32-bit limbs, whose steps so far wrote only the public outputs
+the public inputs hold. Notice that if `is_last = 1`, the message to
 be pushed has `segment = 0`, so we cannot rely on the segment number for the last message. -/
 def continuationChannel (prog : Program) (N : ℕ) : Channel (ZMod p) where
   name := "main continuation"
   arity := 5
-  Predicate _ v := v[3].val < 2 ^ 32 ∧ v[4].val < 2 ^ 32 ∧
-    (v[1] = 0 → Reachable prog (v[0].val * N) v[2] v[3] v[4]) ∧
-    (v[1] = 1 → ∃ n ≤ MAX_STEPS, Reachable prog n v[2] v[3] v[4])
+  Predicate publics v := v[3].val < 2 ^ 32 ∧ v[4].val < 2 ^ 32 ∧
+    (v[1] = 0 → Reachable prog (v[0].val * N) v[2] v[3] v[4] ∧
+      OutputsAgree prog publics (v[0].val * N)) ∧
+    (v[1] = 1 → ∃ n ≤ MAX_STEPS, Reachable prog n v[2] v[3] v[4] ∧ OutputsAgree prog publics n)
 
 /-- The rank of a continuation. -/
 def continuationRank (msg : Array (ZMod p)) : ℕ :=
@@ -364,8 +388,35 @@ def nextPcVal (inst : Instance F) (i : ℕ) : F :=
   setPcVal inst i * (cVal inst i 0 + jmp1Val inst i) +
     (1 - setPcVal inst i) * (pcVal inst i + jmp2Val inst i) +
     flagVal inst i * (jmp1Val inst i - jmp2Val inst i)
+/-- Operand limb `a[k]` on row `i`. -/
+def aVal (inst : Instance F) (i k : ℕ) : F := inst.witness k i
+/-- Operand limb `b[k]` on row `i`. -/
+def bVal (inst : Instance F) (i k : ℕ) : F := inst.witness (2 + k) i
+/-- `is_external_op` on row `i`. -/
+def extVal (inst : Instance F) (i : ℕ) : F := inst.witness 14 i
+/-- `op` on row `i`. -/
+def opVal (inst : Instance F) (i : ℕ) : F := inst.witness 15 i
+
+/-- Row `i` runs the instruction at its program counter, a valid one: its `is_external_op` and
+`op` are the instruction's, and its operands are what the instruction's sources read from the
+previous result. -/
+def RowReads {p : ℕ} (prog : Program) (inst : Instance (ZMod p)) (i : ℕ) : Prop :=
+  (prog.at (pcVal inst i)).Valid ∧
+    extVal inst i = ((prog.at (pcVal inst i)).external.toNat : ZMod p) ∧
+    opVal inst i = ((prog.at (pcVal inst i)).op : ZMod p) ∧
+    limbs (aVal inst i 0) (aVal inst i 1) =
+      (prog.at (pcVal inst i)).srcA (limbs (prevCVal inst i 0) (prevCVal inst i 1)) ∧
+    limbs (bVal inst i 0) (bVal inst i 1) =
+      (prog.at (pcVal inst i)).srcB (limbs (prevCVal inst i 0) (prevCVal inst i 1))
 
 end Main
+
+/-- Step `k` of the run of `prog` writes the value `v` to public output `i`: it runs a `PUBOUT`
+with operands `i` and `v`. -/
+def WritesOutput {p : ℕ} (prog : Program) (k i v : ℕ) : Prop :=
+  ∃ s : State p, (State.step prog)^[k] ⟨(BOOT_ADDR : ZMod p), 0⟩ = s ∧
+    (prog.at s.pc).external = true ∧ (prog.at s.pc).op = OP_PUBOUT ∧
+    (prog.at s.pc).srcA s.c = i ∧ (prog.at s.pc).srcB s.c = v
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
@@ -495,7 +546,9 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h1 : (prevCVal inst i 1).val < 2 ^ 32) :
     (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
       State.step prog ⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1)⟩ =
-        ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1)⟩ := by
+        ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1)⟩ ∧
+      (⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1)⟩ : State p).OutputAgrees prog
+        inst.publics ∧ RowReads prog inst i := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have hi' : i < (mainAir N).N := hi
   have holds (e : Expr) (he : e ∈ (mainAir N).constraints) :
@@ -537,6 +590,28 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     Air.eval_witness_cur _ _ hi', eval_previousC hi] at sa0 sa1 sb0 sb1 ia0 ia1 ib0 ib1
   obtain ⟨xa0, xa1, hA⟩ := operand_src (by omega) hv.aImm dA ha0 ha1 sa0 sa1 ia0 ia1 h0 h1
   obtain ⟨xb0, xb1, hB⟩ := operand_src (by omega) hv.bImm dB hb0 hb1 sb0 sb1 ib0 ib1 h0 h1
+  -- an external operation: the operation bus's guarantee
+  have opg (hext : (prog.instr r).external = true) :
+      (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
+        limbs (cVal inst i 0) (cVal inst i 1) = opResult (prog.instr r).op
+          (limbs (inst.witness 0 i) (inst.witness 1 i))
+          (limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i)) ∧
+        flagVal inst i = (opFlag (prog.instr r).op (limbs (inst.witness 0 i) (inst.witness 1 i))
+          (limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i)) : ZMod p) ∧
+        OpPublic inst.publics (prog.instr r).op (limbs (inst.witness 0 i) (inst.witness 1 i))
+          (limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i)) := by
+    have dE' : isExternalOp.eval ((mainAir N).env inst) i = 1 := by
+      simp only [isExternalOp, Air.eval_witness_cur _ _ hi']
+      rw [dE, hext, Bool.toNat_true, Nat.cast_one]
+    have g := BusTerm.assumes_guarantees (t := assumeOp) h_op rfl
+      (by simpa [assumeOp] using dE') rfl
+      (Air.guarantees_of_rowTerm hg (t := assumeOp) (by simp [Air.rowTerms, mainAir, assumeOp])
+        (by simp [assumeOp]) hi')
+    simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
+      Air.eval_witness_cur _ _ hi'] at g
+    obtain ⟨gc0, gc1, gspec⟩ := g xa0 xa1 xb0 xb1
+    rw [hop] at gspec
+    exact ⟨gc0, gc1, (opSpec_iff (by omega) (hv.external hext)).1 gspec⟩
   -- the result and the flag
   have hres : (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
       (prog.instr r).result (limbs (inst.witness 0 i) (inst.witness 1 i))
@@ -569,31 +644,28 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
         rw [← cc0, ← cc1]
         exact ⟨xb0, xb1, rfl, cf.symm⟩
     · -- an external operation: the operation bus's guarantee
-      rw [hext, Bool.toNat_true, Nat.cast_one] at dE
-      have g := BusTerm.assumes_guarantees (t := assumeOp) h_op rfl
-        (by simpa [assumeOp, isExternalOp, Air.eval_witness_cur _ _ hi'] using dE) rfl
-        (Air.guarantees_of_rowTerm hg (t := assumeOp) (by simp [Air.rowTerms, mainAir, assumeOp])
-          (by simp [assumeOp]) hi')
-      simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
-        Air.eval_witness_cur _ _ hi'] at g
-      obtain ⟨gc0, gc1, gspec⟩ := g xa0 xa1 xb0 xb1
-      have ho := hv.external hext
-      rw [hop] at gspec
-      obtain ⟨hres, hfl⟩ := (opSpec_iff (by omega) ho).1 gspec
+      obtain ⟨gc0, gc1, hres, hfl, -⟩ := opg hext
       refine ⟨gc0, gc1, ?_, ?_⟩
       · simp only [Instr.result, hext, ite_true]
         exact hres.symm
       · simp only [Instr.flag, hext, ite_true]
         exact hfl.symm
   obtain ⟨c0, c1, hC, hF⟩ := hres
-  refine ⟨c0, c1, ?_⟩
-  -- the low limb of `c` is `c[0]`
-  have hlow : ((limbs (cVal inst i 0) (cVal inst i 1) % 2 ^ 32 : ℕ) : ZMod p) = cVal inst i 0 := by
-    rw [limbs, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt c0, ZMod.natCast_zmod_val]
-  simp only [State.step, hat, Instr.srcA, Instr.srcB, ← hA, ← hB, hC]
-  ext
-  · simp only [nextPc, nextPcVal, hlow, ← hF, setPcVal, jmp1Val, jmp2Val, ← dS, ← hj1, ← hj2]
-  · rfl
+  refine ⟨c0, c1, ?_, ?_, ?_⟩
+  · -- the low limb of `c` is `c[0]`
+    have hlow : ((limbs (cVal inst i 0) (cVal inst i 1) % 2 ^ 32 : ℕ) : ZMod p) =
+        cVal inst i 0 := by
+      rw [limbs, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt c0, ZMod.natCast_zmod_val]
+    simp only [State.step, hat, Instr.srcA, Instr.srcB, ← hA, ← hB, hC]
+    ext
+    · simp only [nextPc, nextPcVal, hlow, ← hF, setPcVal, jmp1Val, jmp2Val, ← dS, ← hj1, ← hj2]
+    · rfl
+  · -- a `PUBOUT` writes the public output of its index
+    simp only [State.OutputAgrees, hat, Instr.srcA, Instr.srcB, ← hA, ← hB]
+    exact fun hext => (opg hext).2.2.2.2
+  · -- the row reads the instruction at its program counter
+    rw [RowReads, hat]
+    exact ⟨hv, dE, hop, hA, hB⟩
 
 /-! ## What an instance establishes -/
 
@@ -602,11 +674,14 @@ open Main in
 `prog`. -/
 structure MainSpec (N : ℕ) (prog : Program) (inst : Instance (ZMod p)) : Prop where
   /-- Every row is one step of the machine: from its program counter and the previous result, in
-  32-bit limbs, a step reaches `next_pc` and the row's result, in 32-bit limbs. -/
+  32-bit limbs, a step reaches `next_pc` and the row's result, in 32-bit limbs, and writes only
+  the public outputs the public inputs hold. -/
   step : ∀ i < N, (prevCVal inst i 0).val < 2 ^ 32 → (prevCVal inst i 1).val < 2 ^ 32 →
     (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
       State.step prog ⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1)⟩ =
-        ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1)⟩
+        ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1)⟩ ∧
+      (⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1)⟩ : State p).OutputAgrees prog
+        inst.publics
   /-- Every row but the last moves to the next `pc`. -/
   pcNext : ∀ i, i + 1 < N → pcVal inst (i + 1) = nextPcVal inst i
   /-- The segment starts at `segment_initial_pc`. -/
@@ -617,6 +692,10 @@ structure MainSpec (N : ℕ) (prog : Program) (inst : Instance (ZMod p)) : Prop 
   lastC : 0 < N → ∀ k < 2, inst.airval (6 + k) = cVal inst (N - 1) k
   /-- The segment number is at most `MAX_STEPS / N - 1`. -/
   segment : 0 < N → (inst.airval 1).val ≤ MAX_STEPS / N - 1
+  /-- Every row reads the instruction at its program counter, from a previous result in 32-bit
+  limbs. -/
+  reads : ∀ i < N, (prevCVal inst i 0).val < 2 ^ 32 → (prevCVal inst i 1).val < 2 ^ 32 →
+    RowReads prog inst i
 
 open Main in
 /-- The rows of an instance, from its constraints and its guarantees on the operation bus, the
@@ -632,7 +711,9 @@ theorem mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     MainSpec N prog inst := by
   constructor
   · intro i hi h0 h1
-    exact mainAir_step N prog channels h_op h_rom hprog inst hc (hg.mono (by simp)) hi h0 h1
+    obtain ⟨c0, c1, e, a, -⟩ :=
+      mainAir_step N prog channels h_op h_rom hprog inst hc (hg.mono (by simp)) hi h0 h1
+    exact ⟨c0, c1, e, a⟩
   · -- consecutive rows: the program counter moves to the next instruction
     intro i hi
     have hi' : i + 1 < (mainAir N).N := hi
@@ -673,6 +754,9 @@ theorem mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       (t := rangeCheck segmentNumber 0 (MAX_STEPS / N - 1)) (by simp [Air.rowTerms, mainAir])
       (by simp) (i := 0) hN)
     simpa [segmentNumber, Air.env] using g
+  · -- every row: what it reads
+    intro i hi h0 h1
+    exact (mainAir_step N prog channels h_op h_rom hprog inst hc (hg.mono (by simp)) hi h0 h1).2.2.2.2
 
 /-! ## Following the program -/
 
@@ -685,38 +769,40 @@ omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 starts from a state reachable after `segment_number · N + i` steps. -/
 theorem MainSpec.reachable (spec : MainSpec N prog inst)
     (hstart : (inst.airval 3).val < 2 ^ 32 ∧ (inst.airval 4).val < 2 ^ 32 ∧
-      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4)) :
+      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4) ∧
+      OutputsAgree prog inst.publics ((inst.airval 1).val * N)) :
     ∀ i < N, (prevCVal inst i 0).val < 2 ^ 32 ∧ (prevCVal inst i 1).val < 2 ^ 32 ∧
       Reachable prog ((inst.airval 1).val * N + i) (pcVal inst i) (prevCVal inst i 0)
-        (prevCVal inst i 1) := by
+        (prevCVal inst i 1) ∧ OutputsAgree prog inst.publics ((inst.airval 1).val * N + i) := by
   intro i
   induction i with
   | zero => intro _; simpa [prevCVal] using hstart
   | succ i ih =>
     intro hi
-    obtain ⟨b0, b1, hreach⟩ := ih (by omega)
-    obtain ⟨c0, c1, hstep⟩ := spec.step i (by omega) b0 b1
+    obtain ⟨b0, b1, hreach, hout⟩ := ih (by omega)
+    obtain ⟨c0, c1, hstep, hagree⟩ := spec.step i (by omega) b0 b1
     have e (k : ℕ) : prevCVal inst (i + 1) k = cVal inst i k := by simp [prevCVal]
-    rw [e, e]
-    refine ⟨c0, c1, ?_⟩
+    rw [e, e, ← Nat.add_assoc]
+    refine ⟨c0, c1, ?_, hout.succ hreach hagree⟩
     unfold Reachable at hreach ⊢
-    rw [← Nat.add_assoc, Function.iterate_succ_apply', hreach, hstep, spec.pcNext i hi]
+    rw [Function.iterate_succ_apply', hreach, hstep, spec.pcNext i hi]
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- From the state the segment starts from, the state after its last row is reachable after
 `(segment_number + 1) · N` steps. -/
 theorem MainSpec.reachable_end (spec : MainSpec N prog inst) (hN : 0 < N)
     (hstart : (inst.airval 3).val < 2 ^ 32 ∧ (inst.airval 4).val < 2 ^ 32 ∧
-      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4)) :
+      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4) ∧
+      OutputsAgree prog inst.publics ((inst.airval 1).val * N)) :
     (cVal inst (N - 1) 0).val < 2 ^ 32 ∧ (cVal inst (N - 1) 1).val < 2 ^ 32 ∧
       Reachable prog ((inst.airval 1).val * N + N) (nextPcVal inst (N - 1)) (cVal inst (N - 1) 0)
-        (cVal inst (N - 1) 1) := by
-  obtain ⟨b0, b1, hreach⟩ := spec.reachable hstart (N - 1) (by omega)
-  obtain ⟨c0, c1, hstep⟩ := spec.step (N - 1) (by omega) b0 b1
-  refine ⟨c0, c1, ?_⟩
+        (cVal inst (N - 1) 1) ∧ OutputsAgree prog inst.publics ((inst.airval 1).val * N + N) := by
+  obtain ⟨b0, b1, hreach, hout⟩ := spec.reachable hstart (N - 1) (by omega)
+  obtain ⟨c0, c1, hstep, hagree⟩ := spec.step (N - 1) (by omega) b0 b1
+  rw [show (inst.airval 1).val * N + N = (inst.airval 1).val * N + (N - 1) + 1 by omega]
+  refine ⟨c0, c1, ?_, hout.succ hreach hagree⟩
   unfold Reachable at hreach ⊢
-  rw [show (inst.airval 1).val * N + N = (inst.airval 1).val * N + (N - 1) + 1 by omega,
-    Function.iterate_succ_apply', hreach, hstep]
+  rw [Function.iterate_succ_apply', hreach, hstep]
 
 /-- The segment number after one below `MAX_STEPS` does not wrap around. -/
 theorem val_segment_succ {s : ZMod p} (hs : s.val < MAX_STEPS) : (s + 1).val = s.val + 1 := by
@@ -742,9 +828,63 @@ theorem steps_le_max (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) {s : ℕ}
     _ ≤ MAX_STEPS / N * N := Nat.mul_le_mul_right N (by omega)
     _ ≤ MAX_STEPS := Nat.div_mul_le_self _ _
 
+/-- A row that runs `PUBOUT`, with operands `i` and `v`, in a segment that starts from a reachable
+state, is a step of the run, within its first `MAX_STEPS`, that writes `v` to public output `i`. -/
+theorem MainSpec.writes_output (spec : MainSpec N prog inst) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hstart : (inst.airval 3).val < 2 ^ 32 ∧ (inst.airval 4).val < 2 ^ 32 ∧
+      Reachable prog ((inst.airval 1).val * N) (pcVal inst 0) (inst.airval 3) (inst.airval 4) ∧
+      OutputsAgree prog inst.publics ((inst.airval 1).val * N))
+    {j : ℕ} (hj : j < N) (hext : extVal inst j ≠ 0) (hop : opVal inst j = (OP_PUBOUT : ZMod p))
+    {i v : ℕ} (ha : limbs (aVal inst j 0) (aVal inst j 1) = i)
+    (hb : limbs (bVal inst j 0) (bVal inst j 1) = v) :
+    ∃ k < MAX_STEPS, WritesOutput (p := p) prog k i v := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  obtain ⟨b0, b1, hreach, -⟩ := spec.reachable hstart j hj
+  obtain ⟨hv, hE, hO, hA, hB⟩ := spec.reads j hj b0 b1
+  refine ⟨(inst.airval 1).val * N + j, ?_, _, hreach, ?_⟩
+  · have := steps_le_max hN hN_max (spec.segment hN)
+    omega
+  -- the row's operation is external, so its op code is a modelled one: `PUBOUT`
+  have he : (prog.at (pcVal inst j)).external = true := by
+    cases h : (prog.at (pcVal inst j)).external
+    · rw [h] at hE
+      exact absurd (by simpa using hE) hext
+    · rfl
+  have hm := hv.external he
+  have hlt : (prog.at (pcVal inst j)).op < 2 ^ 8 := by
+    simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT] at hm
+    omega
+  have hop' : (prog.at (pcVal inst j)).op = OP_PUBOUT :=
+    natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) (hO.symm.trans hop)
+  exact ⟨he, hop', hA.symm.trans ha, hB.symm.trans hb⟩
+
 end
 
 /-! ## Soundness -/
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+open Main in
+/-- Every interaction of Main on the operation bus is its operation pull, on some row. -/
+theorem mainAir_mem_operation {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
+    (hx : x ∈ (mainAir N).interactions inst) (h_bus : x.busId = OPERATION_BUS_ID) :
+    ∃ j < N, x = assumeOp.eval ((mainAir N).env inst) j := by
+  obtain ⟨t, ht, ⟨hscope, j, hj, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
+  · refine ⟨j, hj, ?_⟩
+    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl
+    · exact absurd h_bus (rangeBusId_ne_of_lt (by decide) _ _)
+    · rfl
+    · simp [readRom, ROM_BUS_ID, OPERATION_BUS_ID] at h_bus
+    · simp [pullStart] at hscope
+    · simp [pushEnd] at hscope
+  · exfalso
+    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl
+    · simp at hscope
+    · simp [assumeOp] at hscope
+    · simp [readRom] at hscope
+    · simp [pullStart, MAIN_CONTINUATION_ID, OPERATION_BUS_ID] at h_bus
+    · simp [pushEnd, MAIN_CONTINUATION_ID, OPERATION_BUS_ID] at h_bus
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 open Main in
@@ -821,9 +961,9 @@ theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod 
         (Air.guarantees_of_instanceTerm hg (t := pullStart)
           (by simp [Air.instanceTerms, mainAir, pullStart]) (by simp [pullStart]))
       simp [continuationChannel, pullStart, segmentNumber, segmentInitialPc, segmentPreviousC] at g
-      obtain ⟨g3, g4, greach⟩ := g
-      obtain ⟨c0, c1, hend⟩ :=
-        spec.reachable_end hN ⟨g3, g4, by rw [spec.initialPc hN]; exact greach⟩
+      obtain ⟨g3, g4, greach, gout⟩ := g
+      obtain ⟨c0, c1, hend, hendout⟩ :=
+        spec.reachable_end hN ⟨g3, g4, by rw [spec.initialPc hN]; exact greach, gout⟩
       have hbound := steps_le_max hN hN_max (spec.segment hN)
       have hseg := segment_lt_max (spec.segment hN)
       have h5 := spec.nextPc hN
@@ -831,9 +971,9 @@ theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod 
       have h7 : inst.airval 7 = cVal inst (N - 1) 1 := spec.lastC hN 1 (by norm_num)
       simp [continuationChannel, pushEnd, nextSegmentNumber, isLastSegment, segmentNumber,
         segmentNextPc, segmentLastC, h5, h6, h7]
-      refine ⟨c0, c1, fun hl => ?_, fun _ => ⟨_, hbound, hend⟩⟩
+      refine ⟨c0, c1, fun hl => ?_, fun _ => ⟨_, hbound, hend, hendout⟩⟩
       rw [hl, sub_zero, mul_one, val_segment_succ hseg, Nat.add_mul, one_mul]
-      exact hend
+      exact ⟨hend, hendout⟩
   · exact spec_of
 
 open Main in

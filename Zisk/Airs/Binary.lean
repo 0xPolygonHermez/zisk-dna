@@ -411,7 +411,12 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     rw [val_limb_add (by omega), val_limb (x0 := inst.witness 21 i) (by omega),
       val_limb (x0 := inst.witness 1 i) (by omega), val_limb (x0 := inst.witness 5 i) (by omega),
       val_limb (x0 := inst.witness 9 i) (by omega), val_limb (x0 := inst.witness 13 i) (by omega)]
-    refine ⟨by omega, by omega, fun _ => ⟨?_, ?_⟩⟩
+    -- the table's operations do not write public outputs
+    have hpub : (inst.witness 0 i).val ≠ OP_PUBOUT := by
+      have h := (byte 0 (by norm_num)).1
+      simp [tableOps] at h
+      rcases h with h | h | h | h | h <;> rw [h] <;> decide
+    refine ⟨by omega, by omega, fun _ => ⟨?_, ?_, opPublic_of_ne hpub⟩⟩
     · rw [show (2 : ℕ) ^ 32 = 4294967296 by norm_num]
       exact hval
     · rw [show (2 : ℕ) ^ 32 = 4294967296 by norm_num, ← hflag, ZMod.natCast_zmod_val]
@@ -426,7 +431,8 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     exact (opSpec_iff (by omega) (by simp [modelledOps])).2
-      ⟨by simp [opResult, OP_ADD, OP_XOR], by simp [opFlag, OP_XOR, OP_LTU, OP_LT, OP_EQ]⟩
+      ⟨by simp [opResult, OP_ADD, OP_XOR], by simp [opFlag, OP_XOR, OP_LTU, OP_LT, OP_EQ],
+        opPublic_of_ne (by simp [OP_XOR, OP_PUBOUT])⟩
   · -- the spec is `True`
     intros
     trivial

@@ -162,4 +162,32 @@ theorem exists_push_of_pull (interactions : List (Interaction F))
   · simp_all [Lean.Grind.IsCharP.natCast_eq_zero_iff_of_lt _ count_lt_ringChar]
   · simp_all [CharP.ringChar_zero_iff_CharZero]
 
+/-- The balance of a concatenation is the sum of the balances. -/
+theorem balanceOf_append (l₁ l₂ : List (Interaction F)) (msg : Array F) :
+    balanceOf (l₁ ++ l₂) msg = balanceOf l₁ msg + balanceOf l₂ msg := by
+  simp [balanceOf, List.filter_append]
+
+/-- A message whose balance is not zero is carried by an interaction with a nonzero
+multiplicity. -/
+theorem exists_of_balanceOf_ne_zero {l : List (Interaction F)} {msg : Array F}
+    (h : balanceOf l msg ≠ 0) : ∃ x ∈ l, x.msg = msg ∧ x.mult ≠ 0 := by
+  by_contra! hne
+  apply h
+  unfold balanceOf
+  apply List.sum_eq_zero
+  intro m hm
+  simp only [List.mem_map, List.mem_filter, decide_eq_true_eq] at hm
+  obtain ⟨x, ⟨hx, hmsg⟩, rfl⟩ := hm
+  exact hne x hx hmsg
+
+/-- If `G ++ R` balances on a message that `G` alone carries with balance 1, then `R` carries it
+too, with a nonzero multiplicity: something must take what `G` adds. -/
+theorem exists_of_balance_one {G R : List (Interaction F)} {msg : Array F}
+    (hbal : balanceOf (G ++ R) msg = 0) (hG : balanceOf G msg = 1) :
+    ∃ x ∈ R, x.msg = msg ∧ x.mult ≠ 0 := by
+  apply exists_of_balanceOf_ne_zero
+  intro h
+  rw [balanceOf_append, hG, h, add_zero] at hbal
+  exact one_ne_zero hbal
+
 end PilLean

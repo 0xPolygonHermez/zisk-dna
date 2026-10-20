@@ -40,6 +40,9 @@ def OP_LT : ℕ := 0x07
 /-- The operation ID for equality. -/
 def OP_EQ : ℕ := 0x09
 
+/-- The operation ID for writing a public output. -/
+def OP_PUBOUT : ℕ := 0x30
+
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
 
