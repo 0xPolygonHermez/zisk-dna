@@ -59,6 +59,7 @@ Zisk/            ZisK, the goal
   Operations.lean, OperationChannel.lean: the operation bus and its meaning
   Airs/          Main, Binary, BinaryAdd, BinaryTable, Rom
   System.lean    the system and its soundness, down to the public inputs
+  Programs/      Some example programs
 Examples/        small examples
 docs/
   presentation/  slides on the state of the project (Typst), see its README
