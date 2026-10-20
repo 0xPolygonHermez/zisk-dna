@@ -25,6 +25,12 @@ def BINARY_TABLE_BUS_ID : ℕ := 125
 /-- The bus ID of Main's state. -/
 def MAIN_STATE_BUS_ID : ℕ := 6000
 
+/-- The operation ID for the flag operation. -/
+def OP_FLAG : ℕ := 0
+
+/-- The operation ID for the copy-b operation. -/
+def OP_COPYB : ℕ := 1
+
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
 
@@ -42,10 +48,10 @@ def OP_XOR : ℕ := 0x10
 @[simp] def provesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) : BusTerm :=
   lookupProves OPERATION_BUS_ID (operationMsg op a b c flag)
 
-/-- `assumes_operation(op, a, b, c, flag)` -/
-@[simp] def assumesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) :
-    BusTerm :=
-  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag)
+/-- `assumes_operation(op, a, b, c, flag, sel)` -/
+@[simp] def assumesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0)
+    (sel : Expr := 1) : BusTerm :=
+  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag) sel
 
 /-- `assumes_padding_operation(op, padding_size)`: `padding_size` copies of `op(0, 0) = 0` with
 flag 0, once per instance. -/

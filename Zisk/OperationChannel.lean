@@ -78,6 +78,14 @@ def opResult (op a b : ℕ) : ℕ :=
   else if op = OP_AND then a &&& b
   else 0
 
+/-- For a modelled operation, `OpSpec` says the result is `opResult`. -/
+theorem opSpec_iff (hp : OP_XOR < p) {o : ℕ} (ho : o = OP_ADD ∨ o = OP_XOR ∨ o = OP_AND)
+    {a b c : ℕ} : OpSpec (o : ZMod p) a b c ↔ c = opResult o a b := by
+  rcases ho with rfl | rfl | rfl
+  · rw [opSpec_add]; simp [opResult]
+  · rw [opSpec_xor hp]; simp [opResult, OP_ADD, OP_XOR]
+  · rw [opSpec_and hp]; simp [opResult, OP_ADD, OP_XOR, OP_AND]
+
 /-- The flag operation `op` returns. -/
 def OpFlag (op flag : ZMod p) : Prop :=
   if op = (OP_ADD : ZMod p) then flag = 0
