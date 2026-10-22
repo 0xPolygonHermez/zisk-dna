@@ -77,6 +77,14 @@ theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
   obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
 
+/-- An AIR adds nothing to a bus it does not use. -/
+theorem countP_interactions_eq_zero {air : Air} {inst : Instance F} {bus : ℕ}
+    (hbus : bus ∉ air.buses) {q : Interaction F → Bool} (hq : ∀ x, q x = true → x.busId = bus) :
+    (air.interactions inst).countP q = 0 := by
+  rw [List.countP_eq_zero]
+  intro x hx hqx
+  exact hbus (hq x hqx ▸ bus_mem_buses hx)
+
 /-- Every interaction is one of the AIR's bus terms, evaluated on a row: a row-scope term on some
 row of the trace, or an instance-scope term, evaluated once. -/
 theorem mem_interactions_terms {air : Air} {inst : Instance F} {x : Interaction F}

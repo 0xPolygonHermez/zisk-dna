@@ -190,4 +190,39 @@ theorem exists_of_balance_one {G R : List (Interaction F)} {msg : Array F}
   rw [balanceOf_append, hG, h, add_zero] at hbal
   exact one_ne_zero hbal
 
+/-- With multiplicities `0`, `1` and `-1` only, the balance of a message is how many times it is
+pushed, less how many times it is pulled. -/
+theorem balanceOf_eq_count_sub (hF : (1 : F) ≠ -1) {msg : Array F} :
+    ∀ l : List (Interaction F), (∀ x ∈ l, x.msg = msg → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1) →
+      balanceOf l msg = (l.countP fun x => x.msg = msg ∧ x.mult = 1 : ℕ) -
+        (l.countP fun x => x.msg = msg ∧ x.mult = -1 : ℕ)
+  | [], _ => by simp [balanceOf]
+  | x :: xs, h => by
+    have ih := balanceOf_eq_count_sub hF xs fun y hy => h y (by simp [hy])
+    have h0 : (0 : F) ≠ 1 := zero_ne_one
+    have h0' : (0 : F) ≠ -1 := by
+      intro e; exact one_ne_zero (neg_eq_zero.1 e.symm)
+    unfold balanceOf at ih ⊢
+    by_cases hm : x.msg = msg
+    · rcases h x (by simp) hm with h1 | h1 | h1 <;>
+        simp [hm, h1, ih, h0, h0', hF, hF.symm] <;> ring
+    · simp [hm, ih]
+
+/-- On a balanced list where a message appears only with multiplicities `0`, `1` and `-1`, it is
+pushed exactly as many times as it is pulled. -/
+theorem countP_push_eq_countP_pull (hF : (1 : F) ≠ -1) {l : List (Interaction F)}
+    (balance : BalancedInteractions l) (msg : Array F)
+    (h : ∀ x ∈ l, x.msg = msg → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1) :
+    (l.countP fun x => x.msg = msg ∧ x.mult = 1) = (l.countP fun x => x.msg = msg ∧ x.mult = -1) := by
+  have hcast : ((l.countP fun x => x.msg = msg ∧ x.mult = 1 : ℕ) : F) =
+      (l.countP fun x => x.msg = msg ∧ x.mult = -1 : ℕ) := by
+    rw [← sub_eq_zero, ← balanceOf_eq_count_sub hF l h]
+    exact balance.2 msg
+  rcases balance.1 with hlt | h0
+  · have := ringChar.charP F
+    exact Nat.ModEq.eq_of_lt_of_lt ((CharP.natCast_eq_natCast F (ringChar F)).1 hcast)
+      (lt_of_le_of_lt List.countP_le_length hlt) (lt_of_le_of_lt List.countP_le_length hlt)
+  · have : CharZero F := (CharP.ringChar_zero_iff_CharZero F).1 h0
+    exact_mod_cast hcast
+
 end PilLean
