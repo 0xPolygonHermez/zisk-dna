@@ -5,6 +5,7 @@ import Zisk.Airs.BinaryTable
 import Zisk.Airs.BinaryAdd
 import Zisk.Airs.Binary
 import Zisk.Airs.Rom
+import Zisk.Airs.Mem
 import Zisk.Airs.Main
 
 /-!
@@ -17,23 +18,30 @@ one assignment and checks it.
 
 Over `ZMod p` for a prime `p > 2³⁶`, the system is
 
-* the std range tables for `[0, 2¹⁶ - 1]` and for Main's segment numbers, on their range buses;
+* the std range tables for `[0, 2¹⁶ - 1]`, `[0, 2²² - 1]` and Main's segment numbers, on their
+  range buses;
 * the binary table, on the binary table bus;
 * the ROM of a program, its instructions at their addresses, on the ROM bus;
 * `BinaryAdd`, which proves `OP_ADD` operations on the operation bus;
 * `Binary`, which proves `OP_XOR`, `OP_AND`, `OP_LTU`, `OP_LT` and `OP_EQ` operations, checking
   bytes against the binary table; a comparison's result is also its flag, which Main branches on;
-* `Main` (simplified), with `N` rows per instance and ZisK's control flow, which runs the program
-  in segments: each instance reads its instructions from the ROM, takes their operands from
-  immediates or the previous result, assumes their external operations on the operation bus,
-  follows their jumps, and passes the state on to the next instance on Main's continuation bus;
-* two global terms on Main's continuation bus: the initial state `[0, 0, BOOT_ADDR, 0]`, the run
-  at `BOOT_ADDR` with `c = 0`, and the final state `[0, 1, END_PC_ADDR, 0]`, the run ended at
-  `END_PC_ADDR` with `c = 0`;
+* `Mem`, with `M` rows per instance, which proves the memory accesses of the run on the memory
+  bus, as a log sorted by address and step, in segments chained on the memory continuation bus;
+* `Main` (simplified), with `N` rows per instance, which runs the program in segments: each
+  instance reads its instructions from the ROM, takes their operands from immediates, memory or
+  the previous result, assumes their external operations on the operation bus and their memory
+  accesses on the memory bus, follows their jumps, and passes the state on to the next instance
+  on Main's continuation bus;
+* two global terms on Main's continuation bus: the initial state `[0, 0, BOOT_ADDR, 0, 0]`, the
+  run at `BOOT_ADDR` with `c = 0`, and the final state `[0, 1, END_PC_ADDR, 0, 0]`, the run
+  ended at `END_PC_ADDR` with `c = 0`;
+* one global term on the memory continuation bus, `[0, 1, 0, 0, 0, 0]`: the log starts empty;
 * one global term per public output on the operation bus, `[OP_PUBOUT, i, 0, output_i, output_i]`:
   a `PUBOUT` to index `i` may only write the public output `i`, the public inputs `2i`, `2i + 1`.
 
-The prover may use any number of Main instances, one per segment.
+The prover may use any number of Main and Mem instances, one per segment. The memory and
+continuation buses carry no predicate: what they mean comes from counting, over the whole system
+(`Zisk.Segments`, `Zisk.Correct`).
 -/
 
 namespace Zisk
@@ -55,48 +63,68 @@ def unused : Channel (ZMod p) where
   Predicate _ _ := True
 
 /-- Every range bus means its range (`withRanges`); the operation bus means `operation`, the
-binary table bus `binaryTable`, the ROM bus the ROM of `prog`, and Main's continuation bus the
-reachable states of the run of `prog` from `BOOT_ADDR` with `c = 0`, in segments of `N` steps. -/
-def channel (prog : Program) (N : ℕ) : ℕ → Channel (ZMod p) :=
+binary table bus `binaryTable` and the ROM bus the ROM of `prog`. The memory bus and the
+continuation buses only count. -/
+def channel (prog : Program) : ℕ → Channel (ZMod p) :=
   withRanges fun busId =>
     if busId = OPERATION_BUS_ID then operation
     else if busId = BINARY_TABLE_BUS_ID then binaryTable
     else if busId = ROM_BUS_ID then romChannel prog
-    else if busId = MAIN_CONTINUATION_ID then continuationChannel prog N
+    else if busId = MAIN_CONTINUATION_ID then mainContinuation
+    else if busId = MEMORY_ID then memory
+    else if busId = MEMORY_CONTINUATION_ID then memoryContinuation
     else unused
 
-def channels (prog : Program) (N : ℕ) : Channels (ZMod p) :=
-  fun busId => (channel prog N busId).toRaw
+def channels (prog : Program) : Channels (ZMod p) :=
+  fun busId => (channel prog busId).toRaw
 
 section
 omit [Fact (2 ^ 36 < p)]
-variable {prog : Program} {N : ℕ}
+variable {prog : Program}
 
 @[simp] theorem channels_range (min max : ℕ) :
-    channels (p := p) prog N (rangeBusId min max) = (rangeChannel min max).toRaw := by
+    channels (p := p) prog (rangeBusId min max) = (rangeChannel min max).toRaw := by
   simp [channels, channel]
 
 @[simp] theorem channels_operation :
-    channels (p := p) prog N OPERATION_BUS_ID = operation.toRaw := by
+    channels (p := p) prog OPERATION_BUS_ID = operation.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show OPERATION_BUS_ID < RANGE_BUS_ID_BASE by decide)]
 
 @[simp] theorem channels_binaryTable :
-    channels (p := p) prog N BINARY_TABLE_BUS_ID = binaryTable.toRaw := by
+    channels (p := p) prog BINARY_TABLE_BUS_ID = binaryTable.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show BINARY_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID by decide]
 
 @[simp] theorem channels_rom :
-    channels (p := p) prog N ROM_BUS_ID = (romChannel prog).toRaw := by
+    channels (p := p) prog ROM_BUS_ID = (romChannel prog).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show ROM_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show ROM_BUS_ID ≠ OPERATION_BUS_ID by decide, show ROM_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide]
 
 @[simp] theorem channels_continuation :
-    channels (p := p) prog N MAIN_CONTINUATION_ID = (continuationChannel prog N).toRaw := by
+    channels (p := p) prog MAIN_CONTINUATION_ID =
+      (mainContinuation (p := p)).toRaw := by
   simp [channels, channel,
     withRanges_of_lt _ (show MAIN_CONTINUATION_ID < RANGE_BUS_ID_BASE by decide),
     show MAIN_CONTINUATION_ID ≠ OPERATION_BUS_ID by decide,
     show MAIN_CONTINUATION_ID ≠ BINARY_TABLE_BUS_ID by decide,
     show MAIN_CONTINUATION_ID ≠ ROM_BUS_ID by decide]
+
+@[simp] theorem channels_memory :
+    channels (p := p) prog MEMORY_ID = (memory (p := p)).toRaw := by
+  simp [channels, channel, withRanges_of_lt _ (show MEMORY_ID < RANGE_BUS_ID_BASE by decide),
+    show MEMORY_ID ≠ OPERATION_BUS_ID by decide, show MEMORY_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show MEMORY_ID ≠ ROM_BUS_ID by decide, show MEMORY_ID ≠ MAIN_CONTINUATION_ID by decide]
+
+@[simp] theorem channels_memoryContinuation :
+    channels (p := p) prog MEMORY_CONTINUATION_ID =
+      (memoryContinuation (p := p)).toRaw := by
+  simp [channels, channel,
+    withRanges_of_lt _ (show MEMORY_CONTINUATION_ID < RANGE_BUS_ID_BASE by decide),
+    show MEMORY_CONTINUATION_ID ≠ OPERATION_BUS_ID by decide,
+    show MEMORY_CONTINUATION_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show MEMORY_CONTINUATION_ID ≠ ROM_BUS_ID by decide,
+    show MEMORY_CONTINUATION_ID ≠ MAIN_CONTINUATION_ID by decide,
+    show MEMORY_CONTINUATION_ID ≠ MEMORY_ID by decide]
 
 end
 
@@ -107,18 +135,6 @@ end
 
 /-! ## The global terms -/
 
-/-- `direct_global_update_proves(MAIN_CONTINUATION_ID, [0, 0, BOOT_ADDR, 0, 0])`: the push of the
-initial state. -/
-def initialState : BusTerm :=
-  { kind := .proves, busId := MAIN_CONTINUATION_ID,
-    msg := [.const 0, .const 0, .const BOOT_ADDR, .const 0, .const 0] }
-
-/-- `direct_global_update_assumes(MAIN_CONTINUATION_ID, [0, 1, END_PC_ADDR, 0, 0])`: the pull of
-the final state. -/
-def finalState : BusTerm :=
-  { kind := .assumes, busId := MAIN_CONTINUATION_ID,
-    msg := [.const 0, .const 1, .const END_PC_ADDR, .const 0, .const 0] }
-
 /-- `direct_global_update_proves(OPERATION_BUS_ID, [OP_PUBOUT, i, 0, ...output_i, ...output_i])`:
 public output `i`, as the operation a `PUBOUT` to index `i` assumes, with flag 0. -/
 def publicOutputTerm (i : ℕ) : BusTerm :=
@@ -128,16 +144,15 @@ def publicOutputTerm (i : ℕ) : BusTerm :=
 
 /-! ## The system -/
 
-/-- Providers first: the tables and the ROM, then the AIRs that prove operations, then Main with
-`0 < N ≤ MAX_STEPS` rows per instance. The ROM holds `prog`, a valid program: instructions at distinct
-addresses, each an internal operation or an external one modelled so far. -/
-def ziskSystem (N : ℕ) (prog : Program)
-    (hprog : prog.Valid p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) :
-    FormalSystem (ZMod p) where
-  channels := channels prog N
+/-- Providers first: the tables and the ROM, then the AIRs that prove operations, then Mem with
+`M` rows per instance and Main with `N`. The ROM holds `prog`, a valid program: instructions at
+distinct addresses, each an internal operation or an external one modelled so far. -/
+def ziskSystem (N M : ℕ) (prog : Program) (hprog : prog.Valid p) : FormalSystem (ZMod p) where
+  channels := channels prog
   airs := [
     rangeTableFormal 0 (2 ^ 16 - 1) (2 ^ 16) _ (channels_range _ _) (by norm_num)
+      (by have := (Fact.out : 2 ^ 36 < p); omega),
+    rangeTableFormal 0 (2 ^ 22 - 1) (2 ^ 22) _ (channels_range _ _) (by norm_num)
       (by have := (Fact.out : 2 ^ 36 < p); omega),
     rangeTableFormal 0 (MAX_STEPS / N - 1) (MAX_STEPS / N) _ (channels_range _ _) (Nat.zero_le _)
       (by
@@ -150,31 +165,33 @@ def ziskSystem (N : ℕ) (prog : Program)
     binaryAddFormal _ channels_operation (channels_range _ _),
     binaryFormal _ channels_operation channels_binaryTable
       (by have := (Fact.out : 2 ^ 36 < p); omega),
-    mainFormal N prog _ channels_operation (channels_range _ _) channels_rom
-      channels_continuation hprog hN hN_max ]
+    memFormal M _ (channels_range _ _) (channels_range _ _) channels_memory
+      channels_memoryContinuation,
+    mainFormal N prog _ channels_operation (channels_range _ _) channels_rom channels_memory
+      channels_continuation hprog ]
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, binaryTableFormal, binaryTableAir,
       romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd,
-      binaryFormal, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding, mainFormal, mainAir,
-      Main.readRom, Main.assumeOp, Main.pullStart, Main.pushEnd, Channel.toRaw,
-      rangeChannel, operation, binaryTable, romChannel, continuationChannel]
+      binaryFormal, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding, memFormal,
+      memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd, mainFormal, mainAir, Main.readRom,
+      Main.assumeOp, Main.loadA, Main.loadB, Main.storeC, Main.pullStart, Main.pushEnd,
+      Channel.toRaw, Channel.counted, mainContinuation, memory, memoryContinuation, rangeChannel,
+      operation, binaryTable, romChannel]
   normal _ := inferInstanceAs (Channel.toRaw _).Normal
-  globalTerms := [initialState, finalState] ++
+  globalTerms := [Main.initialState, Main.finalState, Mem.memoryStart] ++
     (List.range NUM_PUBLIC_OUTPUTS).map publicOutputTerm
   globalArity := by
-    simp [initialState, finalState, publicOutputTerm, Channel.toRaw, continuationChannel,
-      operation]
+    simp [Main.initialState, Main.finalState, Mem.memoryStart, publicOutputTerm, Channel.toRaw,
+      Channel.counted, mainContinuation, memoryContinuation, operation]
   globalRequirements := by
     intro publics t ht
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
       List.mem_range] at ht
-    rcases ht with (rfl | rfl) | ⟨i, hi, rfl⟩
-    · -- the initial state is reachable, and no step has written an output
-      apply BusTerm.proves_requirements channels_continuation rfl rfl
-      intro _
-      simp [continuationChannel, initialState, Reachable, OutputsAgree, System.globalEnv, limbs]
-    · -- the final state is a pull
-      exact BusTerm.assumes_requirements channels_continuation rfl (by simp [finalState])
+    rcases ht with (rfl | rfl | rfl) | ⟨i, hi, rfl⟩
+    -- the continuation buses only count
+    · exact BusTerm.counted_requirements channels_continuation
+    · exact BusTerm.counted_requirements channels_continuation
+    · exact BusTerm.counted_requirements channels_memoryContinuation
     · -- public output `i`: a `PUBOUT` to index `i` writes it
       have hp := (Fact.out : 2 ^ 36 < p)
       have hi' : i < 32 := hi
@@ -188,55 +205,58 @@ def ziskSystem (N : ℕ) (prog : Program)
       · intro _
         simp [limbs, publicOutput, val_natCast_of_lt (show i < p by omega), NUM_PUBLIC_OUTPUTS, hi']
 
-/-- On the range bus, the binary table bus and the ROM bus, the tables come first; on the
-operation bus, BinaryAdd and Binary come before Main; Main's continuation bus is its own state bus. -/
-theorem ziskSystem_ordered (N : ℕ) (prog : Program)
-    (hprog : prog.Valid p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) :
-    (ziskSystem (p := p) N prog hprog hN hN_max).Ordered := by
+/-- The ZisK system is ordered. -/
+theorem ziskSystem_ordered (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
+    (ziskSystem (p := p) N M prog hprog).Ordered := by
   rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req
-  have hi : i < 7 := by simpa [FormalSystem.system, ziskSystem] using hi
-  have hj : j < 7 := by simpa [FormalSystem.system, ziskSystem] using hj
+  have hi : i < 9 := by simpa [FormalSystem.system, ziskSystem] using hi
+  have hj : j < 9 := by simpa [FormalSystem.system, ziskSystem] using hj
+  -- an AIR comes after every AIR before it
+  by_cases hji : j < i
+  · exact .inl (Fin.mk_lt_mk.2 hji)
+  exfalso
   -- the buses are distinct
-  have : rangeBusId 0 (2 ^ 16 - 1) ≠ BINARY_TABLE_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have : rangeBusId 0 (2 ^ 16 - 1) ≠ ROM_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have : rangeBusId 0 (2 ^ 16 - 1) ≠ MAIN_CONTINUATION_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have : rangeBusId 0 (MAX_STEPS / N - 1) ≠ BINARY_TABLE_BUS_ID :=
-    rangeBusId_ne_of_lt (by decide) _ _
-  have : rangeBusId 0 (MAX_STEPS / N - 1) ≠ ROM_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have : rangeBusId 0 (MAX_STEPS / N - 1) ≠ MAIN_CONTINUATION_ID :=
-    rangeBusId_ne_of_lt (by decide) _ _
-  have : rangeBusId 0 (MAX_STEPS / N - 1) ≠ OPERATION_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have : BINARY_TABLE_BUS_ID ≠ ROM_BUS_ID := by decide
-  have : BINARY_TABLE_BUS_ID ≠ MAIN_CONTINUATION_ID := by decide
-  have : ROM_BUS_ID ≠ MAIN_CONTINUATION_ID := by decide
-  have : OPERATION_BUS_ID ≠ ROM_BUS_ID := by decide
-  have : OPERATION_BUS_ID ≠ MAIN_CONTINUATION_ID := by decide
-  interval_cases i <;> interval_cases j <;>
-    simp_all [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
-      binaryAddFormal, binaryFormal, mainFormal, Air.buses, rangeTableAir, binaryTableAir, romAir]
-  all_goals exact Fin.mk_lt_mk.2 (by omega)
+  have : ∀ a b, rangeBusId a b ≠ BINARY_TABLE_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
+  have : ∀ a b, rangeBusId a b ≠ ROM_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
+  have : ∀ a b, rangeBusId a b ≠ OPERATION_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
+  have : BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID := by decide
+  -- the AIRs that rely on a bus, and those after them
+  interval_cases i <;>
+    simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
+      binaryAddFormal, binaryFormal, memFormal, mainFormal] at h_relied <;>
+    interval_cases j <;>
+    simp_all [FormalSystem.formal, ziskSystem, binaryAddFormal, binaryFormal, memFormal,
+      mainFormal]
+
+/-- Mem is the eighth AIR. -/
+def memIndex (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
+    Fin (ziskSystem (p := p) N M prog hprog).system.airs.length :=
+  ⟨7, by simp [FormalSystem.system, ziskSystem]⟩
 
 /-- Main is the last AIR. -/
-def mainIndex (N : ℕ) (prog : Program)
-    (hprog : prog.Valid p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) :
-    Fin (ziskSystem (p := p) N prog hprog hN hN_max).system.airs.length :=
-  ⟨6, by simp [FormalSystem.system, ziskSystem]⟩
+def mainIndex (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
+    Fin (ziskSystem (p := p) N M prog hprog).system.airs.length :=
+  ⟨8, by simp [FormalSystem.system, ziskSystem]⟩
+
+section
+variable {N M : ℕ} {prog : Program} {hprog : prog.Valid p} {publics : ℕ → ZMod p}
+  {w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p)}
 
 /-- In every accepted witness, every Main instance establishes `MainSpec`. -/
-theorem ziskSystem_sound (N : ℕ) (prog : Program)
-    (hprog : prog.Valid p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
-    (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N prog hprog hN hN_max).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N prog hprog hN hN_max).system.Accepts publics w) :
-    ∀ inst ∈ w.instances (mainIndex N prog hprog hN hN_max), MainSpec N prog inst :=
-  ((ziskSystem (p := p) N prog hprog hN hN_max).soundness
-    (ziskSystem_ordered N prog hprog hN hN_max) publics w accepts).2
-    (mainIndex N prog hprog hN hN_max)
+theorem ziskSystem_main_spec (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
+    ∀ inst ∈ w.instances (mainIndex N M prog hprog), MainSpec N prog inst :=
+  ((ziskSystem (p := p) N M prog hprog).soundness (ziskSystem_ordered N M prog hprog) publics w
+    accepts).2 (mainIndex N M prog hprog)
 
-/-! ## Every public output is written -/
+/-- In every accepted witness, every Mem instance establishes `MemBounds`. -/
+theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
+    ∀ inst ∈ w.instances (memIndex N M prog hprog), MemBounds M inst :=
+  ((ziskSystem (p := p) N M prog hprog).soundness (ziskSystem_ordered N M prog hprog) publics w
+    accepts).2 (memIndex N M prog hprog)
+
+end
+
+/-! ## Every public output is pulled -/
 
 /-- Two public-output messages are the same only for the same index. -/
 theorem publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS)
@@ -255,18 +275,18 @@ theorem publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i 
 
 /-- On the operation bus, the global terms carry the message of public output `i` once: its own
 term pushes it, and no other global term carries it. -/
-theorem globalBalance_publicOutput (N : ℕ) (prog : Program) (hprog : prog.Valid p) (hN : 0 < N)
-    (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p) {i : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS) :
-    balanceOf (((ziskSystem (p := p) N prog hprog hN hN_max).system.globalInteractions
+theorem globalBalance_publicOutput (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) {i : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS) :
+    balanceOf (((ziskSystem (p := p) N M prog hprog).system.globalInteractions
         publics).filter (·.busId = OPERATION_BUS_ID))
       ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg = 1 := by
   -- the global terms on the operation bus are the public outputs
-  have hfilter : ((ziskSystem (p := p) N prog hprog hN hN_max).system.globalInteractions
+  have hfilter : ((ziskSystem (p := p) N M prog hprog).system.globalInteractions
       publics).filter (·.busId = OPERATION_BUS_ID) =
       (List.range NUM_PUBLIC_OUTPUTS).map fun j => (publicOutputTerm j).eval (System.globalEnv publics) 0 := by
-    simp [FormalSystem.system, ziskSystem, System.globalInteractions, initialState, finalState,
-      List.filter_map, Function.comp_def, BusTerm.eval, publicOutputTerm, MAIN_CONTINUATION_ID,
-      OPERATION_BUS_ID]
+    simp [FormalSystem.system, ziskSystem, System.globalInteractions, Main.initialState, Main.finalState,
+      Mem.memoryStart, List.filter_map, Function.comp_def, BusTerm.eval, publicOutputTerm,
+      MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID, OPERATION_BUS_ID]
   rw [hfilter, balanceOf_eq_of_const_mult (mult := 1)]
   · -- it is pushed once
     rw [List.countP_map, one_mul]
@@ -286,27 +306,29 @@ theorem globalBalance_publicOutput (N : ℕ) (prog : Program) (hprog : prog.Vali
     simp [BusTerm.eval, BusKind.sign, publicOutputTerm]
 
 open Main in
-/-- Every public output is written: if the verifier accepts with public inputs `publics`, then
-for every index `i < NUM_PUBLIC_OUTPUTS`, some step of the run of the program, within its first
-`MAX_STEPS`, writes the public output `i` to index `i`.
+/-- Every public output is pulled: if the verifier accepts with public inputs `publics`, then for
+every index `i < NUM_PUBLIC_OUTPUTS`, some row of a Main instance runs a `PUBOUT` with operands
+`i` and the public output `i`.
 
 The global term of output `i` pushes it once on the operation bus, so for the bus to balance
-something else must carry the same message. It is a Main row that runs a `PUBOUT`, and that
-row is a step of the run. -/
-theorem ziskSystem_outputs_written (N : ℕ) (prog : Program) (hprog : prog.Valid p) (hN : 0 < N)
-    (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N prog hprog hN hN_max).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N prog hprog hN hN_max).system.Accepts publics w) :
-    ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < MAX_STEPS, WritesOutput (p := p) prog k i (publicOutput publics i) := by
+something else must carry the same message. It can only be a Main row that runs a `PUBOUT`.
+`Zisk.Correct` places that row in the run. -/
+theorem ziskSystem_outputs_pulled (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
+    ∀ i < NUM_PUBLIC_OUTPUTS, ∃ inst ∈ w.instances (mainIndex N M prog hprog), ∃ j < N,
+      extVal inst j = 1 ∧ opVal inst j = (OP_PUBOUT : ZMod p) ∧
+      limbs (aVal inst j 0) (aVal inst j 1) = i ∧
+      limbs (bVal inst j 0) (bVal inst j 1) = publicOutput publics i := by
   intro i hi
   have hp := (Fact.out : 2 ^ 36 < p)
   have hi' : i < 32 := hi
-  have sound := (ziskSystem (p := p) N prog hprog hN hN_max).soundness
-    (ziskSystem_ordered N prog hprog hN hN_max) publics w accepts
+  have sound := (ziskSystem (p := p) N M prog hprog).soundness
+    (ziskSystem_ordered N M prog hprog) publics w accepts
   -- the guarantees of every instance, from those of the system
   have guar : ∀ k, ∀ inst ∈ w.instances k, ∀ buses : List ℕ,
-      ((ziskSystem (p := p) N prog hprog hN hN_max).system.airs[k]).Guarantees
-        (channels prog N) buses inst := by
+      ((ziskSystem (p := p) N M prog hprog).system.airs[k]).Guarantees
+        (channels prog) buses inst := by
     intro k inst hinst buses y hy _
     rw [accepts.2.2 k inst hinst]
     exact sound.1 y (System.Witness.mem_interactions.2 (.inr ⟨k, inst, hinst, hy⟩))
@@ -314,7 +336,7 @@ theorem ziskSystem_outputs_written (N : ℕ) (prog : Program) (hprog : prog.Vali
   have hbal := (accepts.2.1 OPERATION_BUS_ID).2 ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg
   rw [System.Witness.interactions, List.filter_append] at hbal
   obtain ⟨x, hx, hxmsg, hxmult⟩ :=
-    exists_of_balance_one hbal (globalBalance_publicOutput N prog hprog hN hN_max publics hi)
+    exists_of_balance_one hbal (globalBalance_publicOutput N M prog hprog publics hi)
   rw [List.mem_filter, decide_eq_true_eq] at hx
   obtain ⟨hx, hxbus⟩ := hx
   simp only [System.Witness.airInteractions, List.mem_flatMap, List.mem_finRange, true_and] at hx
@@ -325,23 +347,20 @@ theorem ziskSystem_outputs_written (N : ℕ) (prog : Program) (hprog : prog.Vali
   have hpub_ne (o : ℕ) (ho : o < 2 ^ 8) (hne : o ≠ OP_PUBOUT) : (o : ZMod p) ≠ OP_PUBOUT := by
     intro h
     exact hne (natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) h)
-  have hk7 : k < 7 := by simpa [FormalSystem.system, ziskSystem] using hk
+  have hk9 : k < 9 := by simpa [FormalSystem.system, ziskSystem] using hk
+  have hr : ∀ a b, ((5000 : ℕ) = rangeBusId a b) = False :=
+    fun a b => eq_false fun h => rangeBusId_ne_operation a b h.symm
   interval_cases k
-  -- the tables and the ROM are on other buses
-  · have := Air.bus_mem_buses hx
-    simp [FormalSystem.system, ziskSystem, rangeTableFormal, rangeTableAir, Air.buses, hxbus] at this
-    exact absurd this.symm (rangeBusId_ne_operation _ _)
-  · have := Air.bus_mem_buses hx
-    simp [FormalSystem.system, ziskSystem, rangeTableFormal, rangeTableAir, Air.buses, hxbus] at this
-    exact absurd this.symm (rangeBusId_ne_operation _ _)
-  · have := Air.bus_mem_buses hx
-    simp [FormalSystem.system, ziskSystem, binaryTableFormal, binaryTableAir, Air.buses, hxbus,
-      BINARY_TABLE_BUS_ID, OPERATION_BUS_ID] at this
-  · have := Air.bus_mem_buses hx
-    simp [FormalSystem.system, ziskSystem, romFormal, romAir, Air.buses, hxbus, ROM_BUS_ID,
-      OPERATION_BUS_ID] at this
+  -- the tables, the ROM and Mem are on other buses
+  all_goals try (
+    have := Air.bus_mem_buses hx
+    simp [FormalSystem.system, ziskSystem, rangeTableFormal, rangeTableAir, binaryTableFormal,
+      binaryTableAir, romFormal, romAir, memFormal, memAir, Mem.proveAccess, Mem.pullStart,
+      Mem.pushEnd, Air.buses, hxbus, hr, OPERATION_BUS_ID, ROM_BUS_ID, BINARY_TABLE_BUS_ID,
+      MEMORY_ID, MEMORY_CONTINUATION_ID] at this; done)
   · -- BinaryAdd carries additions only
-    change x ∈ binaryAddAir.interactions inst at hx
+    rw [show (ziskSystem (p := p) N M prog hprog).system.airs[(⟨5, hk⟩ : Fin _)] = binaryAddAir by
+      simp [FormalSystem.system, ziskSystem, binaryAddFormal]] at hx
     have hadd := hpub_ne OP_ADD (by simp [OP_ADD]) (by simp [OP_ADD, OP_PUBOUT])
     obtain ⟨t, ht, ⟨-, r, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
     · simp only [binaryAddAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -349,9 +368,10 @@ theorem ziskSystem_outputs_written (N : ℕ) (prog : Program) (hprog : prog.Vali
         simp [BusTerm.eval, BinaryAdd.proveAdd, BinaryAdd.padding] at hxbus hm0 <;>
         exact (hadd hm0).elim
   · -- Binary carries the table's operations only: by its lookups, its op code is one of them
-    change x ∈ binaryAir.interactions inst at hx
-    have hgB : binaryAir.Guarantees (channels prog N) [BINARY_TABLE_BUS_ID] inst :=
-      guar ⟨5, hk⟩ inst hinst _
+    rw [show (ziskSystem (p := p) N M prog hprog).system.airs[(⟨6, hk⟩ : Fin _)] = binaryAir by
+      simp [FormalSystem.system, ziskSystem, binaryFormal]] at hx
+    have hgB : binaryAir.Guarantees (channels prog) [BINARY_TABLE_BUS_ID] inst :=
+      guar ⟨6, hk⟩ inst hinst _
     have hxor := hpub_ne OP_XOR (by simp [OP_XOR]) (by simp [OP_XOR, OP_PUBOUT])
     obtain ⟨t, ht, ⟨hscope, r, hr, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
     · simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -373,50 +393,20 @@ theorem ziskSystem_outputs_written (N : ℕ) (prog : Program) (hprog : prog.Vali
       · -- the padding is `0 xor 0`
         simp [BusTerm.eval, Binary.padding] at hm0
         exact (hxor hm0).elim
-  · -- Main: a row that runs `PUBOUT` to index `i`, a step of the run
-    change x ∈ (mainAir N).interactions inst at hx
-    have hgM : (mainAir N).Guarantees (channels prog N) [MAIN_CONTINUATION_ID] inst :=
-      guar ⟨6, hk⟩ inst hinst _
-    have spec : MainSpec N prog inst := sound.2 ⟨6, hk⟩ inst hinst
+  · -- Main: a row that runs `PUBOUT` to index `i`
+    rw [show (ziskSystem (p := p) N M prog hprog).system.airs[(⟨8, hk⟩ : Fin _)] = (mainAir N) by
+      simp [FormalSystem.system, ziskSystem, mainFormal]] at hx
     obtain ⟨j, hj, rfl⟩ := mainAir_mem_operation hx hxbus
-    -- the state the segment starts from is reachable
-    have g := BusTerm.assumes_guarantees channels_continuation rfl (by simp [pullStart]) rfl
-      (Air.guarantees_of_instanceTerm hgM (t := pullStart)
-        (by simp [Air.instanceTerms, mainAir, pullStart]) (by simp [pullStart]))
-    simp [continuationChannel, pullStart, segmentNumber, segmentInitialPc, segmentPreviousC] at g
-    obtain ⟨g3, g4, greach, gout⟩ := g
     -- the row pulls `[PUBOUT, i, 0, output_i, output_i, 0]`
     have hj' : j < (mainAir N).N := hj
     simp [BusTerm.eval, assumeOp, BusKind.sign, isExternalOp, Air.eval_witness_cur _ _ hj'] at hxmult
     simp [BusTerm.eval, assumeOp, publicOutputTerm, System.globalEnv, Main.op, Main.a, Main.b,
       Main.c, Main.flag, Air.eval_witness_cur _ _ hj'] at hxmsg
     obtain ⟨hop, ha0, ha1, hb0, hb1, -⟩ := hxmsg
-    exact spec.writes_output hN hN_max ⟨g3, g4, by rw [spec.initialPc hN]; exact greach, gout⟩ hj
-      hxmult hop (by simp [limbs, aVal, ha0, ha1, val_natCast_of_lt (show i < p by omega)])
-      (by simp [publicOutput, bVal, hb0, hb1])
-
-/-! ## The statement about public inputs -/
-
-/-- The system proves what the program does: if the verifier accepts with public inputs `publics`,
-then running the program from `BOOT_ADDR` with `c = 0` reaches `END_PC_ADDR` with `c = 0`, and
-every `PUBOUT` it runs on the way writes, to an index `i < NUM_PUBLIC_OUTPUTS`, the public output
-`i`. This holds however many segments the prover used. The program is fixed and known to the verifier.
--/
-theorem ziskSystem_correct (N : ℕ) (prog : Program)
-    (hprog : prog.Valid p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
-    (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N prog hprog hN hN_max).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N prog hprog hN hN_max).system.Accepts publics w) :
-    ∃ n ≤ MAX_STEPS, (State.step prog)^[n] ⟨(BOOT_ADDR : ZMod p), 0⟩ =
-      ⟨(END_PC_ADDR : ZMod p), 0⟩ ∧ OutputsAgree prog publics n := by
-  -- the final state is pulled by a global term, so it gets its guarantee: the run ends in it
-  have g := ((ziskSystem (p := p) N prog hprog hN hN_max).soundness
-    (ziskSystem_ordered N prog hprog hN hN_max) publics w accepts).1
-    (finalState.eval (System.globalEnv publics) 0)
-    (System.Witness.mem_interactions.2 (.inl (List.mem_map.2
-      ⟨finalState, by simp [FormalSystem.system, ziskSystem], rfl⟩)))
-  have g := BusTerm.assumes_guarantees channels_continuation rfl (by simp [finalState]) rfl g
-  simpa [continuationChannel, finalState, Reachable, System.globalEnv, limbs] using g.2.2.2
+    have hsel := assumeOp_sel (accepts.1 _ inst hinst) hj
+    simp [assumeOp, isExternalOp, Air.eval_witness_cur _ _ hj'] at hsel
+    exact ⟨inst, hinst, j, hj, hsel.resolve_left hxmult, hop,
+      by simp [limbs, aVal, ha0, ha1, val_natCast_of_lt (show i < p by omega)],
+      by simp [publicOutput, bVal, hb0, hb1]⟩
 
 end Zisk

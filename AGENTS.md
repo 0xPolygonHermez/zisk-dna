@@ -31,6 +31,9 @@ Within `PilLean`: `IR` → `Semantics` → `Security` → `Std`.
   and of an ordered system (`System.lean`).
 - `Std/`: the PIL std library helpers, and the range table with its proof. `Utils/`: arithmetic
   lemmas.
+- `Arguments/`: proof arguments that need no AIR and no field, on lists only: chains of segments by
+  counting (`Chain.lean`), and the offline memory check (`Memory.lean`). They import only Mathlib,
+  so any layer may use them.
 
 `Zisk/` is the goal: ZisK's buses, AIRs and system (namespace `Zisk`). Its AIRs follow ZisK's PIL,
 quoted in each file's docstring, and may deviate from it where a variant is more efficient or

@@ -31,6 +31,12 @@ def OP_FLAG : ℕ := 0
 /-- The operation ID for the copy-b operation. -/
 def OP_COPYB : ℕ := 1
 
+/-- The bus ID of memory accesses. -/
+def MEMORY_ID : ℕ := 10
+
+/-- The bus ID of the memory's continuations. -/
+def MEMORY_CONTINUATION_ID : ℕ := 11
+
 /-- The operation ID for unsigned less-than. -/
 def OP_LTU : ℕ := 0x06
 
