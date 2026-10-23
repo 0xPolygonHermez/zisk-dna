@@ -338,19 +338,19 @@ empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; ev
 way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
 public output is written, at some step before `n`. This holds however many segments the prover
 used. -/
-theorem ziskSystem_run (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
+theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
+    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∃ n ≤ MAX_STEPS,
       ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
       ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput (p := p) prog k i (publicOutput publics i) := by
   have hp36 := (Fact.out : 2 ^ 36 < p)
-  set L := w.instances (mainIndex N M prog hprog) with hL
+  set L := w.instances (mainIndex N M hM prog hprog) with hL
   -- the Main segments, in order
   obtain ⟨m, hm, hlt, hex, huniq, h0, hlink, hlastIff, hfin⟩ :=
-    ziskSystem_segments N M prog hprog hN hN_max publics w accepts
+    ziskSystem_segments N M hM prog hprog hN hN_max publics w accepts
   obtain ⟨order, hperm, hmap⟩ :=
     exists_perm_of_segments L (fun inst : Instance (ZMod p) => (inst.airval 1).val) m hlt hex huniq
   have hlen : order.length = m := by simpa using congrArg List.length hmap
@@ -370,7 +370,7 @@ theorem ziskSystem_run (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (hp :
     have hs := hlt inst hinst
     exact eq_of_countP_le_one (huniq (inst.airval 1).val) hinst (hI _ hs).1 (by simp)
       (by simp [(hI _ hs).2])
-  have main (s : ℕ) (hs : s < m) := ziskSystem_main N M prog hprog publics w accepts (hI s hs).1
+  have main (s : ℕ) (hs : s < m) := ziskSystem_main N M hM prog hprog publics w accepts (hI s hs).1
   -- the last segment is the last
   have hlastI : (I (m - 1)).airval 0 = 1 :=
     (hlastIff _ (hI _ (by omega)).1).2 (by rw [(hI _ (by omega)).2]; omega)
@@ -408,7 +408,7 @@ theorem ziskSystem_run (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (hp :
         · rw [← l]; simpa using f6
         · rw [← l]; simpa using f7 }
   -- the memory: Main's accesses are those of the log
-  obtain ⟨orderMem, hpermMem, hlog⟩ := ziskSystem_memLog N M prog hprog hp hM publics w accepts
+  obtain ⟨orderMem, hpermMem, hlog⟩ := ziskSystem_memLog N M hM prog hprog hp publics w accepts
     (ziskSystem_mem_accessBounds hp hN hN_max accepts)
   have hpermA := (ziskSystem_memPerm hp hN hN_max accepts).trans (hpermMem.flatMap_right _)
   have hA : ∀ x, x ∈ L.flatMap (Main.accesses N) ↔ ∃ s < m, ∃ j < N, x ∈ rowAccesses N (I s) j := by
@@ -445,7 +445,7 @@ theorem ziskSystem_run (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (hp :
   · -- every public output is written, by the row that pulls it
     intro i hi
     obtain ⟨inst, hinst, j, hj, hext, hop, ha, hb⟩ :=
-      ziskSystem_outputs_pulled N M prog hprog publics w accepts i hi
+      ziskSystem_outputs_pulled N M hM prog hprog publics w accepts i hi
     have hs := hlt inst hinst
     have e := huniqI inst hinst
     set s := (inst.airval 1).val with hsdef

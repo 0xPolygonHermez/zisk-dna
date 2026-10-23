@@ -66,8 +66,7 @@ structure Channel (F : Type) where
 
 namespace Channel
 
-/-- A channel whose messages carry no predicate: what its messages mean comes from counting them
-on a balanced bus, not from guarantees. -/
+/-- A channel whose messages carry no predicate. -/
 def counted (name : String) (arity : ℕ) : Channel F where
   name := name
   arity := arity

@@ -40,8 +40,10 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is
   a `PUBOUT` to index `i` may only write the public output `i`, the public inputs `2i`, `2i + 1`.
 
 The prover may use any number of Main and Mem instances, one per segment. The memory and
-continuation buses carry no predicate: what they mean comes from counting, over the whole system
-(`Zisk.Segments`, `Zisk.Correct`).
+continuation buses carry no predicate: they are the system's counted buses. Main and Mem declare
+what they push and pull there, and System Soundness gives that, on each, the messages pushed are
+the messages pulled, up to order (`ziskSystem_matched`). What that means for the segments and the
+run is in `Zisk.Segments`, `Zisk.MemoryBus` and `Zisk.Correct`.
 -/
 
 namespace Zisk
@@ -133,6 +135,12 @@ end
 @[simp] theorem rangeBusId_ne_operation (min max : ℕ) : rangeBusId min max ≠ OPERATION_BUS_ID :=
   rangeBusId_ne_of_lt (by decide) min max
 
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A bus below the range buses is not a range bus. -/
+theorem eq_rangeBusId_false {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (a b : ℕ) :
+    (busId = rangeBusId a b) = False :=
+  eq_false fun e => rangeBusId_ne_of_lt h a b e.symm
+
 /-! ## The global terms -/
 
 /-- `direct_global_update_proves(OPERATION_BUS_ID, [OP_PUBOUT, i, 0, ...output_i, ...output_i])`:
@@ -145,9 +153,10 @@ def publicOutputTerm (i : ℕ) : BusTerm :=
 /-! ## The system -/
 
 /-- Providers first: the tables and the ROM, then the AIRs that prove operations, then Mem with
-`M` rows per instance and Main with `N`. The ROM holds `prog`, a valid program: instructions at
-distinct addresses, each an internal operation or an external one modelled so far. -/
-def ziskSystem (N M : ℕ) (prog : Program) (hprog : prog.Valid p) : FormalSystem (ZMod p) where
+`M > 0` rows per instance and Main with `N`. The ROM holds `prog`, a valid program: instructions at
+distinct addresses, each an internal operation or an external one modelled so far. Main and Mem
+count Main's continuation bus, the memory bus and Mem's continuation bus. -/
+def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) : FormalSystem (ZMod p) where
   channels := channels prog
   airs := [
     rangeTableFormal 0 (2 ^ 16 - 1) (2 ^ 16) _ (channels_range _ _) (by norm_num)
@@ -165,8 +174,8 @@ def ziskSystem (N M : ℕ) (prog : Program) (hprog : prog.Valid p) : FormalSyste
     binaryAddFormal _ channels_operation (channels_range _ _),
     binaryFormal _ channels_operation channels_binaryTable
       (by have := (Fact.out : 2 ^ 36 < p); omega),
-    memFormal M _ (channels_range _ _) (channels_range _ _) channels_memory
-      channels_memoryContinuation,
+    memFormal M hM _ (channels_range _ _) (channels_range _ _) channels_memory
+      channels_memoryContinuation (by have := (Fact.out : 2 ^ 36 < p); omega),
     mainFormal N prog _ channels_operation (channels_range _ _) channels_rom channels_memory
       channels_continuation hprog ]
   arity := by
@@ -204,10 +213,35 @@ def ziskSystem (N M : ℕ) (prog : Program) (hprog : prog.Valid p) : FormalSyste
       · simp [opFlag, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT]
       · intro _
         simp [limbs, publicOutput, val_natCast_of_lt (show i < p by omega), NUM_PUBLIC_OUTPUTS, hi']
+  counted := by
+    -- Mem and Main count the memory bus and the continuation buses; the tables, the ROM and the
+    -- AIRs of operations use none of them, and Mem and Main count those they use
+    intro a ha bus hbus hused
+    simp only [List.flatMap_cons, List.flatMap_nil, rangeTableFormal, binaryTableFormal, romFormal,
+      binaryAddFormal, binaryFormal, memFormal, mainFormal, List.nil_append, List.append_nil,
+      List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at ha hbus
+    rcases hbus with rfl | rfl | rfl | rfl <;>
+    rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    simp [rangeTableAir, binaryTableAir, romAir, binaryAddAir, BinaryAdd.proveAdd,
+      BinaryAdd.padding, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding, memAir,
+      Mem.proveAccess, Mem.pullStart, Mem.pushEnd, mainAir, Main.assumeOp,
+      Main.readRom, Main.loadA, Main.loadB, Main.storeC, Main.pullStart, Main.pushEnd, Air.buses,
+      eq_rangeBusId_false (busId := 1000) (by decide), eq_rangeBusId_false (busId := 10) (by decide),
+      eq_rangeBusId_false (busId := 11) (by decide), BINARY_TABLE_BUS_ID, ROM_BUS_ID,
+      OPERATION_BUS_ID, MEMORY_ID, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at hused ⊢
+  globalUnitMults := by
+    -- every global term has multiplicity `1` or `-1`
+    intro publics bus _ x hx _
+    simp only [List.map_append, List.mem_append, List.map_cons, List.map_nil, List.mem_cons,
+      List.not_mem_nil, or_false, List.map_map, List.mem_map, List.mem_range,
+      Function.comp_def] at hx
+    rcases hx with (rfl | rfl | rfl) | ⟨j, -, rfl⟩ <;>
+      simp [BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState, Mem.memoryStart,
+        publicOutputTerm]
 
 /-- The ZisK system is ordered. -/
-theorem ziskSystem_ordered (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
-    (ziskSystem (p := p) N M prog hprog).Ordered := by
+theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+    (ziskSystem (p := p) N M hM prog hprog).Ordered := by
   rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req
   have hi : i < 9 := by simpa [FormalSystem.system, ziskSystem] using hi
   have hj : j < 9 := by simpa [FormalSystem.system, ziskSystem] using hj
@@ -229,32 +263,108 @@ theorem ziskSystem_ordered (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
       mainFormal]
 
 /-- Mem is the eighth AIR. -/
-def memIndex (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
-    Fin (ziskSystem (p := p) N M prog hprog).system.airs.length :=
+def memIndex (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+    Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length :=
   ⟨7, by simp [FormalSystem.system, ziskSystem]⟩
 
 /-- Main is the last AIR. -/
-def mainIndex (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
-    Fin (ziskSystem (p := p) N M prog hprog).system.airs.length :=
+def mainIndex (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+    Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length :=
   ⟨8, by simp [FormalSystem.system, ziskSystem]⟩
 
 section
-variable {N M : ℕ} {prog : Program} {hprog : prog.Valid p} {publics : ℕ → ZMod p}
-  {w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p)}
+variable {N M : ℕ} {hM : 0 < M} {prog : Program} {hprog : prog.Valid p} {publics : ℕ → ZMod p}
+  {w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p)}
 
 /-- In every accepted witness, every Main instance establishes `MainSpec`. -/
-theorem ziskSystem_main_spec (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
-    ∀ inst ∈ w.instances (mainIndex N M prog hprog), MainSpec N prog inst :=
-  ((ziskSystem (p := p) N M prog hprog).soundness (ziskSystem_ordered N M prog hprog) publics w
-    accepts).2 (mainIndex N M prog hprog)
+theorem ziskSystem_main_spec (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∀ inst ∈ w.instances (mainIndex N M hM prog hprog), MainSpec N prog inst :=
+  ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
+    accepts).2.1 (mainIndex N M hM prog hprog)
 
 /-- In every accepted witness, every Mem instance establishes `MemBounds`. -/
-theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
-    ∀ inst ∈ w.instances (memIndex N M prog hprog), MemBounds M inst :=
-  ((ziskSystem (p := p) N M prog hprog).soundness (ziskSystem_ordered N M prog hprog) publics w
-    accepts).2 (memIndex N M prog hprog)
+theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∀ inst ∈ w.instances (memIndex N M hM prog hprog), MemBounds M inst :=
+  ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
+    accepts).2.1 (memIndex N M hM prog hprog)
+
+/-- In every accepted witness, on every counted bus, the messages pushed are the messages pulled,
+up to order, as the AIRs' ledgers give them, and fewer than `p`. -/
+theorem ziskSystem_matched
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) {bus : ℕ}
+    (hbus : bus ∈ [MAIN_CONTINUATION_ID, MEMORY_ID, MEMORY_CONTINUATION_ID]) :
+    (w.pushed publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
+        bus).Perm
+      (w.pulled publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
+        bus) ∧
+    ((w.pulled publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
+        bus).length < p) := by
+  have hcounted : (ziskSystem (p := p) N M hM prog hprog).countedBuses =
+      [MEMORY_ID, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID, MEMORY_ID] := rfl
+  obtain ⟨h, hlen⟩ := ((ziskSystem (p := p) N M hM prog hprog).soundness
+    (ziskSystem_ordered N M hM prog hprog) publics w accepts).2.2 bus (by
+      rw [hcounted]
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hbus ⊢
+      tauto)
+  rw [ZMod.ringChar_zmod_n] at hlen
+  exact ⟨h, hlen.resolve_right (Fact.out : p.Prime).ne_zero⟩
 
 end
+
+/-- Mem's ledger: it counts the memory bus and its continuation bus, and pushes and pulls there
+what `Mem.pushes` and `Mem.pulls` say. -/
+theorem ziskSystem_formal_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+    ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).countedBuses =
+      [MEMORY_ID, MEMORY_CONTINUATION_ID] ∧
+    ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).pushes =
+      Mem.pushes M ∧
+    ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).pulls =
+      Mem.pulls M :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- Main's ledger: it counts its continuation bus and the memory bus, and pushes and pulls there
+what `Main.pushes` and `Main.pulls` say. -/
+theorem ziskSystem_formal_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+    ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).countedBuses =
+      [MAIN_CONTINUATION_ID, MEMORY_ID] ∧
+    ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).pushes =
+      Main.pushes N ∧
+    ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).pulls =
+      Main.pulls N :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- Only Mem and Main count buses: the tables, the ROM and the AIRs of operations have no ledger. -/
+theorem ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
+    (hprog : prog.Valid p) (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length)
+    (hk : k ≠ memIndex N M hM prog hprog) (hk' : k ≠ mainIndex N M hM prog hprog) :
+    ((ziskSystem (p := p) N M hM prog hprog).formal k).countedBuses = [] := by
+  obtain ⟨k, hk9⟩ := k
+  have hk9 : k < 9 := by simpa [FormalSystem.system, ziskSystem] using hk9
+  interval_cases k
+  all_goals first
+    | exact absurd rfl hk
+    | exact absurd rfl hk'
+    | rfl
+
+/-- By their ledgers, the AIRs other than Mem and Main push and pull nothing; Mem nothing on Main's
+continuation bus, and Main nothing on Mem's. -/
+theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length) {bus : ℕ}
+    (hmem : k = memIndex N M hM prog hprog → bus ∉ [MEMORY_ID, MEMORY_CONTINUATION_ID])
+    (hmain : k = mainIndex N M hM prog hprog → bus ∉ [MAIN_CONTINUATION_ID, MEMORY_ID])
+    (inst : Instance (ZMod p)) :
+    ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes bus inst = [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls bus inst = [] := by
+  have h : bus ∉ ((ziskSystem (p := p) N M hM prog hprog).formal k).countedBuses := by
+    by_cases hk : k = memIndex N M hM prog hprog
+    · rw [hk, (ziskSystem_formal_mem N M hM prog hprog).1]
+      exact hmem hk
+    by_cases hk' : k = mainIndex N M hM prog hprog
+    · rw [hk', (ziskSystem_formal_main N M hM prog hprog).1]
+      exact hmain hk'
+    rw [ziskSystem_countedBuses_other N M hM prog hprog k hk hk']
+    simp
+  exact ⟨FormalAir.ledgerPushes_of_not_mem _ h inst, FormalAir.ledgerPulls_of_not_mem _ h inst⟩
 
 /-! ## Every public output is pulled -/
 
@@ -275,13 +385,13 @@ theorem publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i 
 
 /-- On the operation bus, the global terms carry the message of public output `i` once: its own
 term pushes it, and no other global term carries it. -/
-theorem globalBalance_publicOutput (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
+theorem globalBalance_publicOutput (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) {i : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS) :
-    balanceOf (((ziskSystem (p := p) N M prog hprog).system.globalInteractions
+    balanceOf (((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions
         publics).filter (·.busId = OPERATION_BUS_ID))
       ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg = 1 := by
   -- the global terms on the operation bus are the public outputs
-  have hfilter : ((ziskSystem (p := p) N M prog hprog).system.globalInteractions
+  have hfilter : ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions
       publics).filter (·.busId = OPERATION_BUS_ID) =
       (List.range NUM_PUBLIC_OUTPUTS).map fun j => (publicOutputTerm j).eval (System.globalEnv publics) 0 := by
     simp [FormalSystem.system, ziskSystem, System.globalInteractions, Main.initialState, Main.finalState,
@@ -313,21 +423,21 @@ every index `i < NUM_PUBLIC_OUTPUTS`, some row of a Main instance runs a `PUBOUT
 The global term of output `i` pushes it once on the operation bus, so for the bus to balance
 something else must carry the same message. It can only be a Main row that runs a `PUBOUT`.
 `Zisk.Correct` places that row in the run. -/
-theorem ziskSystem_outputs_pulled (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
-    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
-    ∀ i < NUM_PUBLIC_OUTPUTS, ∃ inst ∈ w.instances (mainIndex N M prog hprog), ∃ j < N,
+theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∀ i < NUM_PUBLIC_OUTPUTS, ∃ inst ∈ w.instances (mainIndex N M hM prog hprog), ∃ j < N,
       extVal inst j = 1 ∧ opVal inst j = (OP_PUBOUT : ZMod p) ∧
       limbs (aVal inst j 0) (aVal inst j 1) = i ∧
       limbs (bVal inst j 0) (bVal inst j 1) = publicOutput publics i := by
   intro i hi
   have hp := (Fact.out : 2 ^ 36 < p)
   have hi' : i < 32 := hi
-  have sound := (ziskSystem (p := p) N M prog hprog).soundness
-    (ziskSystem_ordered N M prog hprog) publics w accepts
+  have sound := (ziskSystem (p := p) N M hM prog hprog).soundness
+    (ziskSystem_ordered N M hM prog hprog) publics w accepts
   -- the guarantees of every instance, from those of the system
   have guar : ∀ k, ∀ inst ∈ w.instances k, ∀ buses : List ℕ,
-      ((ziskSystem (p := p) N M prog hprog).system.airs[k]).Guarantees
+      ((ziskSystem (p := p) N M hM prog hprog).system.airs[k]).Guarantees
         (channels prog) buses inst := by
     intro k inst hinst buses y hy _
     rw [accepts.2.2 k inst hinst]
@@ -336,7 +446,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (prog : Program) (hprog : prog.Val
   have hbal := (accepts.2.1 OPERATION_BUS_ID).2 ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg
   rw [System.Witness.interactions, List.filter_append] at hbal
   obtain ⟨x, hx, hxmsg, hxmult⟩ :=
-    exists_of_balance_one hbal (globalBalance_publicOutput N M prog hprog publics hi)
+    exists_of_balance_one hbal (globalBalance_publicOutput N M hM prog hprog publics hi)
   rw [List.mem_filter, decide_eq_true_eq] at hx
   obtain ⟨hx, hxbus⟩ := hx
   simp only [System.Witness.airInteractions, List.mem_flatMap, List.mem_finRange, true_and] at hx
@@ -359,7 +469,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (prog : Program) (hprog : prog.Val
       Mem.pushEnd, Air.buses, hxbus, hr, OPERATION_BUS_ID, ROM_BUS_ID, BINARY_TABLE_BUS_ID,
       MEMORY_ID, MEMORY_CONTINUATION_ID] at this; done)
   · -- BinaryAdd carries additions only
-    rw [show (ziskSystem (p := p) N M prog hprog).system.airs[(⟨5, hk⟩ : Fin _)] = binaryAddAir by
+    rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨5, hk⟩ : Fin _)] = binaryAddAir by
       simp [FormalSystem.system, ziskSystem, binaryAddFormal]] at hx
     have hadd := hpub_ne OP_ADD (by simp [OP_ADD]) (by simp [OP_ADD, OP_PUBOUT])
     obtain ⟨t, ht, ⟨-, r, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
@@ -368,7 +478,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (prog : Program) (hprog : prog.Val
         simp [BusTerm.eval, BinaryAdd.proveAdd, BinaryAdd.padding] at hxbus hm0 <;>
         exact (hadd hm0).elim
   · -- Binary carries the table's operations only: by its lookups, its op code is one of them
-    rw [show (ziskSystem (p := p) N M prog hprog).system.airs[(⟨6, hk⟩ : Fin _)] = binaryAir by
+    rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨6, hk⟩ : Fin _)] = binaryAir by
       simp [FormalSystem.system, ziskSystem, binaryFormal]] at hx
     have hgB : binaryAir.Guarantees (channels prog) [BINARY_TABLE_BUS_ID] inst :=
       guar ⟨6, hk⟩ inst hinst _
@@ -394,7 +504,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (prog : Program) (hprog : prog.Val
         simp [BusTerm.eval, Binary.padding] at hm0
         exact (hxor hm0).elim
   · -- Main: a row that runs `PUBOUT` to index `i`
-    rw [show (ziskSystem (p := p) N M prog hprog).system.airs[(⟨8, hk⟩ : Fin _)] = (mainAir N) by
+    rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨8, hk⟩ : Fin _)] = (mainAir N) by
       simp [FormalSystem.system, ziskSystem, mainFormal]] at hx
     obtain ⟨j, hj, rfl⟩ := mainAir_mem_operation hx hxbus
     -- the row pulls `[PUBOUT, i, 0, output_i, output_i, 0]`

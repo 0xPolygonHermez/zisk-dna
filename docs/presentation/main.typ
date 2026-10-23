@@ -705,8 +705,9 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 
 #definition-block([A Sound System], [
   A system is *sound* when every witness $w$ the verifier accepts (i.e., every instance satisfies its AIR's constraints and every bus is balanced) with public inputs $pub$ meets:
-  + every *guarantee*: whatever any AIR, or global term, assumed from a bus is true, and
-  + every *spec*: every instance of every AIR satisfies its Spec,
+  + every *guarantee*: whatever any AIR, or global term, assumed from a bus is true,
+  + every *spec*: every instance of every AIR satisfies its Spec, and
+  + on every *counted* bus (part 6), the messages pushed are the messages pulled, up to order,
 
   for any number of instances of each AIR.
 ])
@@ -766,6 +767,8 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 ][
   #proof-block[
     *Phase 2*: now every requirement in the witness holds, so by balance every pull gets its guarantee, on every bus. That includes the pulls of *global terms* and on buses no AIR relies on (e.g., the padding, and the counted buses, where it says nothing).
+
+    *Counted buses*: multiplicities are $0$, $plus.minus 1$, so balance gives more: pushes and pulls are the same messages. No order is needed.
   ]
 ]
 
@@ -787,7 +790,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   ])
 
   #corollary-note([What this means], [
-    These buses get *no predicate*: a pull is guaranteed nothing, a push owes nothing. What they mean is proved *after* system soundness, by *counting* their messages over the whole witness.
+    These buses get *no predicate*: a pull is guaranteed nothing, a push owes nothing. They are *counted* instead: system soundness says their pushes are their pulls, and what that means is proved from it.
   ])
 ]
 
@@ -825,19 +828,21 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 
 #cols(columns: (1.05fr, 1fr), gutter: 1.4em)[
   ```lean
-  def Channel.counted (name : String) (arity : ℕ) : Channel F where
-    name := name
-    arity := arity
-    Predicate _ _ := True
-
-  def mainContinuation : Channel (ZMod p) :=
-    Channel.counted "main continuation" 5
-  def memory : Channel (ZMod p) := Channel.counted "memory" 5
-  def memoryContinuation : Channel (ZMod p) :=
-    Channel.counted "memory continuation" 6
+  structure FormalAir ... where
+    ...
+    countedBuses : List ℕ := []
+    pushes : ℕ → Instance F → List (Array F)
+    pulls : ℕ → Instance F → List (Array F)
+    ledger : ∀ bus ∈ countedBuses, ∀ inst,
+      air.ConstraintsHold inst →
+      UnitMultsOn bus (air.interactions inst) ∧
+      (pushesOn bus (air.interactions inst)).Perm
+        (pushes bus inst) ∧
+      (pullsOn bus (air.interactions inst)).Perm
+        (pulls bus inst)
   ```
-  #corollary-note([In the ordered system], [
-    No AIR relies on a counted bus, and no requirement needs a guarantee there: they are invisible to ordering.
+  #corollary-note([System soundness, third part], [
+    On every counted bus, what the global terms and every instance push, by the *ledgers*, is what they pull, up to order (`FormalSystem.matched`). Local, AIR by AIR: the ledger. Global: the matching.
   ])
 ][
   #set text(size: 0.82em)
@@ -845,7 +850,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     columns: (auto, 1fr),
     stroke: 0.4pt + palette.frost-stroke,
     inset: 6pt,
-    [*Bus*], [*Counting gives*],
+    [*Bus*], [*The matching gives*],
     [main continuation], [the Main segments are $0, dots, n - 1$, chained from `BOOT` to `END`],
     [memory continuation], [the Mem segments form *one log* from the empty memory],
     [memory], [Main's accesses are a *permutation* of Mem's log],
@@ -854,7 +859,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   #corollary-note([Two kinds of reasoning], [
     *Predicates*: local, AIR by AIR, then ordering.
 
-    *Counting*: global, over the whole witness, after soundness.
+    *Counting*: a ledger per AIR, matched by balance; chains and the log follow from the matching.
   ])
 ]
 

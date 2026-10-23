@@ -25,20 +25,23 @@ open Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-- A sum of ones, one for each element with a property, is how many elements have it. -/
-theorem sum_map_ite_eq_countP {α : Type} (l : List α) (q : α → Bool) :
-    (l.map fun x => if q x then 1 else 0).sum = l.countP q := by
+/-- How many times `m` is among the images of `l`: how many of its elements `f` maps to `m`. -/
+theorem count_map_eq_countP {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (f : α → β) (m : β) : (l.map f).count m = l.countP fun a => f a = m := by
+  rw [List.count_eq_countP, List.countP_map]
+  apply List.countP_congr
+  intro x _
+  simp
+
+/-- How many times `m` is among the images of the elements of `l` that `c` does not drop. -/
+theorem count_flatMap_ite {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (c : α → Prop) [DecidablePred c] (f : α → β) (m : β) :
+    (l.flatMap fun a => if c a then [] else [f a]).count m =
+      l.countP fun a => decide (c a) = false ∧ f a = m := by
   induction l with
   | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, List.sum_cons, List.countP_cons, ih]
-    omega
-
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- A bus below the range buses is not a range bus. -/
-theorem eq_rangeBusId_false {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (a b : ℕ) :
-    (busId = rangeBusId a b) = False :=
-  eq_false fun e => rangeBusId_ne_of_lt h a b e.symm
+  | cons a l ih =>
+    by_cases h : c a <;> simp [h, ih, List.count_cons, List.countP_cons]
 
 /-! ## Main's segments -/
 
@@ -49,116 +52,12 @@ def segStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
 /-- `[0, 1, pc, c0, c1]`: the run ends at `pc`, with result `(c0, c1)`. -/
 def segEndMsg (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) := #[0, 1, b.1, b.2.1, b.2.2]
 
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- A Main instance adds two interactions to the continuation bus: its start pull and its end
-push. -/
-theorem mainAir_countP_continuation (N : ℕ) (inst : Instance (ZMod p))
-    (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MAIN_CONTINUATION_ID) :
-    ((mainAir N).interactions inst).countP q =
-      (if q (pullStart.eval ((mainAir N).env inst) 0) then 1 else 0) +
-        (if q (pushEnd.eval ((mainAir N).env inst) 0) then 1 else 0) := by
-  have hterms : (mainAir N).instanceTerms = [pullStart, pushEnd] := by
-    simp [Air.instanceTerms, mainAir, pullStart, pushEnd, assumeOp, readRom, loadA, loadB, storeC]
-  have hrows : ((List.range (mainAir N).N).flatMap ((mainAir N).rowInteractions inst)).countP q =
-      0 := by
-    rw [List.countP_eq_zero]
-    intro x hx hqx
-    have hbus := hq x hqx
-    simp only [List.mem_flatMap, List.mem_range, Air.rowInteractions, Air.rowTerms,
-      List.mem_map, List.mem_filter] at hx
-    obtain ⟨_, _, t, ⟨ht, _⟩, rfl⟩ := hx
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact rangeBusId_ne_of_lt (by decide) _ _ hbus
-    all_goals first
-      | (simp [assumeOp, readRom, loadA, loadB, storeC, OPERATION_BUS_ID, ROM_BUS_ID, MEMORY_ID,
-          MAIN_CONTINUATION_ID] at hbus; done)
-      | simp_all [pullStart, pushEnd]
-  rw [Air.interactions, List.countP_append, hrows, Air.instanceInteractions, hterms]
-  simp only [List.map_cons, List.map_nil, List.countP_cons, List.countP_nil]
-  omega
-
-/-- Only Main uses the continuation bus: every other AIR of the system adds nothing to it. -/
-theorem ziskSystem_continuation_only_main (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
-    (k : Fin (ziskSystem (p := p) N M prog hprog).system.airs.length)
-    (hk : k ≠ mainIndex N M prog hprog) :
-    MAIN_CONTINUATION_ID ∉ ((ziskSystem (p := p) N M prog hprog).system.airs[k]).buses := by
-  obtain ⟨k, hk9⟩ := k
-  have hk9 : k < 9 := by simpa [FormalSystem.system, ziskSystem] using hk9
-  interval_cases k
-  all_goals first
-    | exact absurd rfl hk
-    | simp [FormalSystem.system, ziskSystem, rangeTableFormal, rangeTableAir, binaryTableFormal,
-        binaryTableAir, romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.proveAdd,
-        BinaryAdd.padding, binaryFormal, binaryAir, Binary.lookupTable, Binary.proveOp,
-        Binary.padding, memFormal, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd, Air.buses,
-        eq_rangeBusId_false (busId := 1000) (by decide), BINARY_TABLE_BUS_ID, ROM_BUS_ID,
-        OPERATION_BUS_ID, MEMORY_ID,
-        MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID]
-
-/-- On the continuation bus, how many interactions have a property: the global terms that have it,
-and the start pull and end push of every Main instance that have it. -/
-theorem ziskSystem_countP_continuation (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
-    (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MAIN_CONTINUATION_ID) :
-    (w.interactions publics).countP q =
-      (if q (Main.initialState.eval (System.globalEnv publics) 0) then 1 else 0) +
-        (if q (Main.finalState.eval (System.globalEnv publics) 0) then 1 else 0) +
-        (w.instances (mainIndex N M prog hprog)).countP (fun inst =>
-          q (pullStart.eval ((mainAir N).env inst) 0)) +
-        (w.instances (mainIndex N M prog hprog)).countP (fun inst =>
-          q (pushEnd.eval ((mainAir N).env inst) 0)) := by
-  rw [System.Witness.countP_interactions, ← Fin.sum_univ_def,
-    Finset.sum_eq_single (mainIndex N M prog hprog)]
-  · -- Main: its start pull and end push
-    have e : ∀ inst, (((ziskSystem (p := p) N M prog hprog).system.airs[
-        mainIndex N M prog hprog]).interactions inst).countP q =
-        (if q (pullStart.eval ((mainAir N).env inst) 0) then 1 else 0) +
-          (if q (pushEnd.eval ((mainAir N).env inst) 0) then 1 else 0) :=
-      fun inst => mainAir_countP_continuation N inst q hq
-    simp only [e]
-    -- the global terms: the initial and final states, and the memory start and the public
-    -- outputs on other buses
-    have hglobal : ((ziskSystem (p := p) N M prog hprog).system.globalInteractions
-        publics).countP q =
-        (if q (Main.initialState.eval (System.globalEnv publics) 0) then 1 else 0) +
-          (if q (Main.finalState.eval (System.globalEnv publics) 0) then 1 else 0) := by
-      have hpub : (((List.range NUM_PUBLIC_OUTPUTS).map publicOutputTerm).map
-          (·.eval (System.globalEnv publics) 0)).countP q = 0 := by
-        rw [List.countP_eq_zero]
-        intro x hx hqx
-        have := hq x hqx
-        simp only [List.map_map, List.mem_map, List.mem_range, Function.comp_def] at hx
-        obtain ⟨j, -, rfl⟩ := hx
-        simp [BusTerm.eval, publicOutputTerm, OPERATION_BUS_ID, MAIN_CONTINUATION_ID] at this
-      have hmem : q (Mem.memoryStart.eval (System.globalEnv publics) 0) = false := by
-        by_contra h
-        have := hq _ (by simpa using h)
-        simp [BusTerm.eval, Mem.memoryStart, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at this
-      simp only [System.globalInteractions, FormalSystem.system, ziskSystem, List.map_append,
-        List.countP_append, List.map_cons, List.map_nil, List.countP_cons, List.countP_nil,
-        hmem, Bool.false_eq_true, ite_false] at hpub ⊢
-      omega
-    rw [hglobal, List.sum_map_add, sum_map_ite_eq_countP, sum_map_ite_eq_countP]
-    omega
-  · -- the other AIRs do not use the bus
-    intro k _ hk
-    rw [List.sum_eq_zero]
-    intro c hc
-    simp only [List.mem_map] at hc
-    obtain ⟨inst, -, rfl⟩ := hc
-    exact Air.countP_interactions_eq_zero
-      (ziskSystem_continuation_only_main N M prog hprog k hk) hq
-  · intro h
-    exact absurd (Finset.mem_univ _) h
-
 /-- What a Main instance of an accepted proof establishes: its spec and its constraints, with the
 proof's public inputs. -/
-theorem ziskSystem_main (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w)
-    {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (mainIndex N M prog hprog)) :
+theorem ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (mainIndex N M hM prog hprog)) :
     MainSpec N prog inst ∧ (mainAir N).ConstraintsHold inst ∧ inst.publics = publics :=
   ⟨ziskSystem_main_spec accepts inst hinst, accepts.1 _ inst hinst, accepts.2.2 _ inst hinst⟩
 
@@ -166,53 +65,87 @@ theorem ziskSystem_main (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (pub
 `0, …, n - 1`, one each; segment 0 starts at `BOOT_ADDR` with `c = 0`; each starts where the one
 before ended; and only the last one, `n - 1`, is the last, and ends at `END_PC_ADDR` with
 `c = 0`. -/
-theorem ziskSystem_segments (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
+theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∃ n, 0 < n ∧
-      (∀ inst ∈ w.instances (mainIndex N M prog hprog), (inst.airval 1).val < n) ∧
-      (∀ k < n, ∃ inst ∈ w.instances (mainIndex N M prog hprog), (inst.airval 1).val = k) ∧
-      (∀ k, (w.instances (mainIndex N M prog hprog)).countP (fun inst => (inst.airval 1).val = k)
+      (∀ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val < n) ∧
+      (∀ k < n, ∃ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val = k) ∧
+      (∀ k, (w.instances (mainIndex N M hM prog hprog)).countP (fun inst => (inst.airval 1).val = k)
         ≤ 1) ∧
-      (∀ inst ∈ w.instances (mainIndex N M prog hprog), (inst.airval 1).val = 0 →
+      (∀ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val = 0 →
         inst.airval 2 = (BOOT_ADDR : ZMod p) ∧ inst.airval 3 = 0 ∧ inst.airval 4 = 0) ∧
-      (∀ i ∈ w.instances (mainIndex N M prog hprog), ∀ j ∈ w.instances (mainIndex N M prog hprog),
+      (∀ i ∈ w.instances (mainIndex N M hM prog hprog), ∀ j ∈ w.instances (mainIndex N M hM prog hprog),
         (j.airval 1).val = (i.airval 1).val + 1 →
         j.airval 2 = i.airval 5 ∧ j.airval 3 = i.airval 6 ∧ j.airval 4 = i.airval 7) ∧
-      (∀ inst ∈ w.instances (mainIndex N M prog hprog),
+      (∀ inst ∈ w.instances (mainIndex N M hM prog hprog),
         inst.airval 0 = 1 ↔ (inst.airval 1).val + 1 = n) ∧
-      (∀ inst ∈ w.instances (mainIndex N M prog hprog), inst.airval 0 = 1 →
+      (∀ inst ∈ w.instances (mainIndex N M hM prog hprog), inst.airval 0 = 1 →
         inst.airval 5 = (END_PC_ADDR : ZMod p) ∧ inst.airval 6 = 0 ∧ inst.airval 7 = 0) := by
   have hp := (Fact.out : 2 ^ 36 < p)
-  set L := w.instances (mainIndex N M prog hprog) with hL
+  set L := w.instances (mainIndex N M hM prog hprog) with hL
   -- every Main instance: its segment number is in range, and its last flag a boolean
   have hseg : ∀ inst ∈ L, (inst.airval 1).val < MAX_STEPS / N := by
     intro inst hinst
-    have := (ziskSystem_main N M prog hprog publics w accepts hinst).1.segment hN
+    have := (ziskSystem_main N M hM prog hprog publics w accepts hinst).1.segment hN
     have : 1 ≤ MAX_STEPS / N := (Nat.one_le_div_iff hN).2 hN_max
     omega
   have hbool : ∀ inst ∈ L, inst.airval 0 = 0 ∨ inst.airval 0 = 1 := by
     intro inst hinst
-    have hc := (ziskSystem_main N M prog hprog publics w accepts hinst).2.1
+    have hc := (ziskSystem_main N M hM prog hprog publics w accepts hinst).2.1
     simpa [isLastSegment] using eval_bool hc (x := isLastSegment) (by simp [mainAir]) hN
   have hK : MAX_STEPS / N < p := by
     have := Nat.div_le_self MAX_STEPS N
     simp only [MAX_STEPS, MAIN_STEP_BITS] at this ⊢
     omega
   have one_ne := one_ne_neg_one (p := p) (by omega)
-  -- the multiplicities: the global start and Main's end pushes are pushes, the global end and
-  -- Main's start pulls are pulls
-  have mult_init : (Main.initialState.eval (System.globalEnv publics) 0).mult = 1 := by
-    simp [BusTerm.eval, BusKind.sign, Main.initialState]
-  have mult_final : (Main.finalState.eval (System.globalEnv publics) 0).mult = -1 := by
-    simp [BusTerm.eval, BusKind.sign, Main.finalState]
-  have mult_pull : ∀ inst : Instance (ZMod p),
-      (pullStart.eval ((mainAir N).env inst) 0).mult = -1 := by
-    intro inst; simp [BusTerm.eval, BusKind.sign, pullStart]
-  have mult_push : ∀ inst : Instance (ZMod p),
-      (pushEnd.eval ((mainAir N).env inst) 0).mult = 1 := by
-    intro inst; simp [BusTerm.eval, BusKind.sign, pushEnd]
+  -- by the ledgers, the global start and every segment's end are pushed on the continuation bus,
+  -- and the global end and every segment's start are pulled
+  have hother : ∀ j, j ≠ mainIndex N M hM prog hprog → ∀ inst,
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MAIN_CONTINUATION_ID inst = [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_ID inst = [] :=
+    fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide) (absurd · hj)
+  have epush : w.pushed publics MAIN_CONTINUATION_ID (fun k =>
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MAIN_CONTINUATION_ID) =
+      segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) ::
+        L.map fun inst => (pushEnd.eval ((mainAir N).env inst) 0).msg := by
+    have hg : pushesOn MAIN_CONTINUATION_ID
+        ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
+        [segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0)] := by
+      simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+        Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+        Mem.memoryStart, publicOutputTerm, segStartMsg, System.globalEnv, one_ne.symm,
+        MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID, OPERATION_BUS_ID]
+    have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
+        (mainIndex N M hM prog hprog)).ledgerPushes MAIN_CONTINUATION_ID =
+        fun inst => [(pushEnd.eval ((mainAir N).env inst) 0).msg] := by
+      funext inst
+      simp [FormalAir.ledgerPushes, (ziskSystem_formal_main N M hM prog hprog).1,
+        (ziskSystem_formal_main N M hM prog hprog).2.1, Main.pushes]
+    rw [System.Witness.pushed_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).1, hg, hl,
+      ← List.map_eq_flatMap]
+    rfl
+  have epull : w.pulled publics MAIN_CONTINUATION_ID (fun k =>
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls MAIN_CONTINUATION_ID) =
+      segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) ::
+        L.map fun inst => (pullStart.eval ((mainAir N).env inst) 0).msg := by
+    have hg : pullsOn MAIN_CONTINUATION_ID
+        ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
+        [segEndMsg ((END_PC_ADDR : ZMod p), 0, 0)] := by
+      simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+        Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+        Mem.memoryStart, publicOutputTerm, segEndMsg, System.globalEnv, one_ne,
+        MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID, OPERATION_BUS_ID]
+    have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
+        (mainIndex N M hM prog hprog)).ledgerPulls MAIN_CONTINUATION_ID =
+        fun inst => [(pullStart.eval ((mainAir N).env inst) 0).msg] := by
+      funext inst
+      simp [FormalAir.ledgerPulls, (ziskSystem_formal_main N M hM prog hprog).1,
+        (ziskSystem_formal_main N M hM prog hprog).2.2, Main.pulls]
+    rw [System.Witness.pulled_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).2, hg, hl,
+      ← List.map_eq_flatMap]
+    rfl
   -- on the continuation bus, every message is pushed as many times as it is pulled
   have hcount : ∀ m : Array (ZMod p),
       (if segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
@@ -220,49 +153,11 @@ theorem ziskSystem_segments (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
         (if segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
           L.countP (fun inst => (pullStart.eval ((mainAir N).env inst) 0).msg = m) := by
     intro m
-    have hbal := accepts.2.1 MAIN_CONTINUATION_ID
-    -- its interactions are the global terms and Main's, all with multiplicity `1` or `-1`
-    have hmult : ∀ x ∈ (w.interactions publics).filter (·.busId = MAIN_CONTINUATION_ID),
-        x.msg = m → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1 := by
-      intro x hx _
-      rw [List.mem_filter, decide_eq_true_eq] at hx
-      obtain ⟨hx, hxbus⟩ := hx
-      rcases System.Witness.mem_interactions.1 hx with hg | ⟨k, inst, hinst, hx⟩
-      · simp only [System.globalInteractions, FormalSystem.system, ziskSystem, List.map_append,
-          List.mem_append, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil,
-          or_false, List.map_map, List.mem_map, List.mem_range, Function.comp_def] at hg
-        rcases hg with (rfl | rfl | rfl) | ⟨j, -, rfl⟩
-        · exact .inr (.inl mult_init)
-        · exact .inr (.inr mult_final)
-        · simp [BusTerm.eval, Mem.memoryStart, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at hxbus
-        · simp [BusTerm.eval, publicOutputTerm, OPERATION_BUS_ID, MAIN_CONTINUATION_ID] at hxbus
-      · by_cases hk : k = mainIndex N M prog hprog
-        · subst hk
-          rcases mainAir_mem_continuation hx hxbus with rfl | rfl
-          · exact .inr (.inr (mult_pull inst))
-          · exact .inr (.inl (mult_push inst))
-        · exact absurd (hxbus ▸ Air.bus_mem_buses hx)
-            (ziskSystem_continuation_only_main N M prog hprog k hk)
-    have h := countP_push_eq_countP_pull one_ne hbal m hmult
-    simp only [List.countP_filter] at h
-    rw [ziskSystem_countP_continuation N M prog hprog publics w _ (by simp_all),
-      ziskSystem_countP_continuation N M prog hprog publics w _ (by simp_all)] at h
-    simp only [mult_init, mult_final, mult_pull, mult_push, one_ne, one_ne.symm, and_true,
-      and_false, decide_false, Bool.false_and, List.countP_false] at h
-    simp only [BusTerm.eval_busId] at h
-    have e0 : (Main.initialState.eval (System.globalEnv publics) 0).msg =
-        segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) := by
-      simp [BusTerm.eval, Main.initialState, segStartMsg, System.globalEnv]
-    have ef : (Main.finalState.eval (System.globalEnv publics) 0).msg =
-        segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) := by
-      simp [BusTerm.eval, Main.finalState, segEndMsg, System.globalEnv]
-    have b1 : Main.initialState.busId = MAIN_CONTINUATION_ID := rfl
-    have b2 : Main.finalState.busId = MAIN_CONTINUATION_ID := rfl
-    have b3 : pullStart.busId = MAIN_CONTINUATION_ID := rfl
-    have b4 : pushEnd.busId = MAIN_CONTINUATION_ID := rfl
-    simp only [b1, b2, b3, b4, decide_true, Bool.and_true, Function.const_apply,
-      Bool.false_eq_true, ite_false, add_zero, zero_add, decide_eq_true_eq, e0, ef] at h
-    exact h
+    have h := ((ziskSystem_matched accepts (bus := MAIN_CONTINUATION_ID) (by simp)).1).count_eq m
+    rw [epush, epull, List.count_cons, List.count_cons, count_map_eq_countP,
+      count_map_eq_countP] at h
+    simp only [beq_iff_eq] at h
+    omega
   -- the messages: injective, and starts are not ends
   have hinj : ∀ k ≤ MAX_STEPS / N, ∀ k' ≤ MAX_STEPS / N, ∀ b b' : ZMod p × ZMod p × ZMod p,
       segStartMsg k b = segStartMsg k' b' → k = k' ∧ b = b' := by
@@ -317,159 +212,87 @@ and where the log stands. -/
 def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
   #[(k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
 
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- A Mem instance adds two interactions to the memory continuation bus: its start pull and its
-end push. -/
-theorem memAir_countP_continuation (M : ℕ) (inst : Instance (ZMod p))
-    (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MEMORY_CONTINUATION_ID) :
-    ((memAir M).interactions inst).countP q =
-      (if q (Mem.pullStart.eval ((memAir M).env inst) 0) then 1 else 0) +
-        (if q (Mem.pushEnd.eval ((memAir M).env inst) 0) then 1 else 0) := by
-  have hterms : (memAir M).instanceTerms = [Mem.pullStart, Mem.pushEnd] := by
-    simp [Air.instanceTerms, memAir, Mem.pullStart, Mem.pushEnd, Mem.proveAccess]
-  have hrows : ((List.range (memAir M).N).flatMap ((memAir M).rowInteractions inst)).countP q =
-      0 := by
-    rw [List.countP_eq_zero]
-    intro x hx hqx
-    have hbus := hq x hqx
-    simp only [List.mem_flatMap, List.mem_range, Air.rowInteractions, Air.rowTerms,
-      List.mem_map, List.mem_filter] at hx
-    obtain ⟨_, _, t, ⟨ht, _⟩, rfl⟩ := hx
-    simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
-    any_goals exact rangeBusId_ne_of_lt (by decide) _ _ hbus
-    all_goals first
-      | (simp [Mem.proveAccess, MEMORY_ID, MEMORY_CONTINUATION_ID] at hbus; done)
-      | simp_all [Mem.pullStart, Mem.pushEnd]
-  rw [Air.interactions, List.countP_append, hrows, Air.instanceInteractions, hterms]
-  simp only [List.map_cons, List.map_nil, List.countP_cons, List.countP_nil]
-  omega
-
-/-- Only Mem uses the memory continuation bus: every other AIR of the system adds nothing to it. -/
-theorem ziskSystem_memContinuation_only_mem (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
-    (k : Fin (ziskSystem (p := p) N M prog hprog).system.airs.length)
-    (hk : k ≠ memIndex N M prog hprog) :
-    MEMORY_CONTINUATION_ID ∉ ((ziskSystem (p := p) N M prog hprog).system.airs[k]).buses := by
-  obtain ⟨k, hk9⟩ := k
-  have hk9 : k < 9 := by simpa [FormalSystem.system, ziskSystem] using hk9
-  interval_cases k
-  all_goals first
-    | exact absurd rfl hk
-    | simp [FormalSystem.system, ziskSystem, rangeTableFormal, rangeTableAir, binaryTableFormal,
-        binaryTableAir, romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.proveAdd,
-        BinaryAdd.padding, binaryFormal, binaryAir, Binary.lookupTable, Binary.proveOp,
-        Binary.padding, mainFormal, mainAir, assumeOp, readRom, loadA, loadB, storeC, pullStart,
-        pushEnd, Air.buses, eq_rangeBusId_false (busId := 11) (by decide), BINARY_TABLE_BUS_ID,
-        ROM_BUS_ID, OPERATION_BUS_ID, MEMORY_ID, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID]
-
-/-- On the memory continuation bus, how many interactions have a property: the global memory start
-if it has it, and the start pull and end push of every Mem instance that have it. -/
-theorem ziskSystem_countP_memContinuation (N M : ℕ) (prog : Program) (hprog : prog.Valid p)
-    (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MEMORY_CONTINUATION_ID) :
-    (w.interactions publics).countP q =
-      (if q (Mem.memoryStart.eval (System.globalEnv publics) 0) then 1 else 0) +
-        (w.instances (memIndex N M prog hprog)).countP (fun inst =>
-          q (Mem.pullStart.eval ((memAir M).env inst) 0)) +
-        (w.instances (memIndex N M prog hprog)).countP (fun inst =>
-          q (Mem.pushEnd.eval ((memAir M).env inst) 0)) := by
-  rw [System.Witness.countP_interactions, ← Fin.sum_univ_def,
-    Finset.sum_eq_single (memIndex N M prog hprog)]
-  · -- Mem: its start pull and end push
-    have e : ∀ inst, (((ziskSystem (p := p) N M prog hprog).system.airs[
-        memIndex N M prog hprog]).interactions inst).countP q =
-        (if q (Mem.pullStart.eval ((memAir M).env inst) 0) then 1 else 0) +
-          (if q (Mem.pushEnd.eval ((memAir M).env inst) 0) then 1 else 0) :=
-      fun inst => memAir_countP_continuation M inst q hq
-    simp only [e]
-    -- the global terms: the memory start, and Main's states and the public outputs on other buses
-    have hglobal : ((ziskSystem (p := p) N M prog hprog).system.globalInteractions
-        publics).countP q =
-        (if q (Mem.memoryStart.eval (System.globalEnv publics) 0) then 1 else 0) := by
-      have hpub : (((List.range NUM_PUBLIC_OUTPUTS).map publicOutputTerm).map
-          (·.eval (System.globalEnv publics) 0)).countP q = 0 := by
-        rw [List.countP_eq_zero]
-        intro x hx hqx
-        have := hq x hqx
-        simp only [List.map_map, List.mem_map, List.mem_range, Function.comp_def] at hx
-        obtain ⟨j, -, rfl⟩ := hx
-        simp [BusTerm.eval, publicOutputTerm, OPERATION_BUS_ID, MEMORY_CONTINUATION_ID] at this
-      have hother (t : BusTerm) (ht : t.busId = MAIN_CONTINUATION_ID) :
-          q (t.eval (System.globalEnv publics) 0) = false := by
-        by_contra h
-        have := hq _ (by simpa using h)
-        simp [BusTerm.eval, ht, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at this
-      simp only [System.globalInteractions, FormalSystem.system, ziskSystem, List.map_append,
-        List.countP_append, List.map_cons, List.map_nil, List.countP_cons, List.countP_nil,
-        hother Main.initialState rfl, hother Main.finalState rfl, Bool.false_eq_true, ite_false] at hpub ⊢
-      omega
-    rw [hglobal, List.sum_map_add, sum_map_ite_eq_countP, sum_map_ite_eq_countP]
-    omega
-  · -- the other AIRs do not use the bus
-    intro k _ hk
-    rw [List.sum_eq_zero]
-    intro c hc
-    simp only [List.mem_map] at hc
-    obtain ⟨inst, -, rfl⟩ := hc
-    exact Air.countP_interactions_eq_zero
-      (ziskSystem_memContinuation_only_mem N M prog hprog k hk) hq
-  · intro h
-    exact absurd (Finset.mem_univ _) h
-
 /-- What a Mem instance of an accepted proof establishes: its range bounds and its constraints. -/
-theorem ziskSystem_mem (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w)
-    {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M prog hprog)) :
+theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
     MemBounds M inst ∧ (memAir M).ConstraintsHold inst :=
   ⟨ziskSystem_mem_bounds accepts inst hinst, accepts.1 _ inst hinst⟩
 
 /-- The Mem segments of an accepted proof form one chain: its Mem instances are numbered
 `0, …, n - 1`, one each; segment 0 is the first, and starts from the empty log; and each other
 starts where the one before ended. -/
-theorem ziskSystem_memSegments (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (hM : 0 < M)
-    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w) :
+theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∃ n, 0 < n ∧
-      (∀ inst ∈ w.instances (memIndex N M prog hprog), (inst.airval 0).val < n) ∧
-      (∀ k < n, ∃ inst ∈ w.instances (memIndex N M prog hprog), (inst.airval 0).val = k) ∧
-      (∀ k, (w.instances (memIndex N M prog hprog)).countP (fun inst => (inst.airval 0).val = k)
+      (∀ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val < n) ∧
+      (∀ k < n, ∃ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val = k) ∧
+      (∀ k, (w.instances (memIndex N M hM prog hprog)).countP (fun inst => (inst.airval 0).val = k)
         ≤ 1) ∧
-      (∀ inst ∈ w.instances (memIndex N M prog hprog), (inst.airval 0).val = 0 →
+      (∀ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val = 0 →
         inst.airval 1 = 1 ∧ inst.airval 5 = 0 ∧ inst.airval 6 = 0 ∧ inst.airval 3 = 0 ∧
           inst.airval 4 = 0) ∧
-      (∀ i ∈ w.instances (memIndex N M prog hprog), ∀ j ∈ w.instances (memIndex N M prog hprog),
+      (∀ i ∈ w.instances (memIndex N M hM prog hprog), ∀ j ∈ w.instances (memIndex N M hM prog hprog),
         (j.airval 0).val = (i.airval 0).val + 1 →
         j.airval 1 = 0 ∧ j.airval 5 = i.airval 9 ∧ j.airval 6 = i.airval 10 ∧
           j.airval 3 = i.airval 7 ∧ j.airval 4 = i.airval 8) := by
   have hp := (Fact.out : 2 ^ 36 < p)
-  set L := w.instances (memIndex N M prog hprog) with hL
-  -- every Mem instance: its segment number is a field element, and its last flag a boolean
+  set L := w.instances (memIndex N M hM prog hprog) with hL
+  -- every Mem instance: its segment number is a field element
   have hseg : ∀ inst ∈ L, (inst.airval 0).val ≤ p - 1 := by
     intro inst _
     have := ZMod.val_lt (inst.airval 0)
     omega
-  have hbool : ∀ inst ∈ L, inst.airval 2 = 0 ∨ inst.airval 2 = 1 := by
-    intro inst hinst
-    have e := (ziskSystem_mem N M prog hprog publics w accepts hinst).2 (Mem.boolean Mem.isLast)
-      (by simp [memAir]) 0 hM
-    simp only [Mem.boolean, Mem.isLast, Expr.eval_sub', Expr.eval_mul', Expr.eval_const,
-      Expr.eval_airval, Air.env_airval, Int.cast_one, Int.cast_zero, sub_zero] at e
-    rcases mul_eq_zero.1 e with h | h
-    · exact .inl h
-    · exact .inr (sub_eq_zero.1 h).symm
   have one_ne := one_ne_neg_one (p := p) (by omega)
-  -- the multiplicities: the memory start is a push, the start pulls are pulls, and the end push
-  -- is a push unless the segment is the last
-  have mult_start : (Mem.memoryStart.eval (System.globalEnv publics) 0).mult = 1 := by
-    simp [BusTerm.eval, BusKind.sign, Mem.memoryStart]
-  have mult_pull : ∀ inst : Instance (ZMod p),
-      (Mem.pullStart.eval ((memAir M).env inst) 0).mult = -1 := by
-    intro inst; simp [BusTerm.eval, BusKind.sign, Mem.pullStart]
-  have mult_push : ∀ inst : Instance (ZMod p),
-      (Mem.pushEnd.eval ((memAir M).env inst) 0).mult = 1 - inst.airval 2 := by
-    intro inst; simp [BusTerm.eval, BusKind.sign, Mem.pushEnd, Mem.isLast]
+  -- by the ledgers, the memory start and the end of every segment but the last are pushed on the
+  -- memory continuation bus, and the start of every segment is pulled
+  have hother : ∀ j, j ≠ memIndex N M hM prog hprog → ∀ inst,
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_CONTINUATION_ID inst =
+        [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_ID inst =
+        [] :=
+    fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
+  have epush : w.pushed publics MEMORY_CONTINUATION_ID (fun k =>
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MEMORY_CONTINUATION_ID) =
+      memStartMsg 0 (1, 0, 0, 0, 0) :: L.flatMap fun inst =>
+        if inst.airval 2 = 1 then [] else [(Mem.pushEnd.eval ((memAir M).env inst) 0).msg] := by
+    have hg : pushesOn MEMORY_CONTINUATION_ID
+        ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
+        [memStartMsg 0 (1, 0, 0, 0, 0)] := by
+      simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+        Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+        Mem.memoryStart, publicOutputTerm, memStartMsg, System.globalEnv,
+        MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID, OPERATION_BUS_ID]
+    have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
+        (memIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_ID = fun inst =>
+        if inst.airval 2 = 1 then [] else [(Mem.pushEnd.eval ((memAir M).env inst) 0).msg] := by
+      funext inst
+      by_cases h : inst.airval 2 = 1 <;>
+        simp [FormalAir.ledgerPushes, (ziskSystem_formal_mem N M hM prog hprog).1,
+          (ziskSystem_formal_mem N M hM prog hprog).2.1, Mem.pushes, h, MEMORY_ID,
+          MEMORY_CONTINUATION_ID]
+    rw [System.Witness.pushed_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).1, hg, hl]
+    rfl
+  have epull : w.pulled publics MEMORY_CONTINUATION_ID (fun k =>
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls MEMORY_CONTINUATION_ID) =
+      L.map fun inst => (Mem.pullStart.eval ((memAir M).env inst) 0).msg := by
+    have hg : pullsOn MEMORY_CONTINUATION_ID
+        ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) = [] := by
+      simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+        Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+        Mem.memoryStart, publicOutputTerm, one_ne, MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID,
+        OPERATION_BUS_ID]
+    have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
+        (memIndex N M hM prog hprog)).ledgerPulls MEMORY_CONTINUATION_ID =
+        fun inst => [(Mem.pullStart.eval ((memAir M).env inst) 0).msg] := by
+      funext inst
+      simp [FormalAir.ledgerPulls, (ziskSystem_formal_mem N M hM prog hprog).1,
+        (ziskSystem_formal_mem N M hM prog hprog).2.2, Mem.pulls]
+    rw [System.Witness.pulled_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).2, hg, hl,
+      ← List.map_eq_flatMap]
+    rfl
   -- on the memory continuation bus, every message is pushed as many times as it is pulled
   have hcount : ∀ m : Array (ZMod p),
       (if memStartMsg 0 (1, 0, 0, 0, 0) = m then 1 else 0) +
@@ -477,110 +300,14 @@ theorem ziskSystem_memSegments (N M : ℕ) (prog : Program) (hprog : prog.Valid 
             (Mem.pushEnd.eval ((memAir M).env inst) 0).msg = m) =
         L.countP (fun inst => (Mem.pullStart.eval ((memAir M).env inst) 0).msg = m) := by
     intro m
-    have hbal := accepts.2.1 MEMORY_CONTINUATION_ID
-    -- its interactions are the memory start and Mem's, with multiplicity `1`, `0` or `-1`
-    have hmult : ∀ x ∈ (w.interactions publics).filter (·.busId = MEMORY_CONTINUATION_ID),
-        x.msg = m → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1 := by
-      intro x hx _
-      rw [List.mem_filter, decide_eq_true_eq] at hx
-      obtain ⟨hx, hxbus⟩ := hx
-      rcases System.Witness.mem_interactions.1 hx with hg | ⟨k, inst, hinst, hx⟩
-      · simp only [System.globalInteractions, FormalSystem.system, ziskSystem, List.map_append,
-          List.mem_append, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil,
-          or_false, List.map_map, List.mem_map, List.mem_range, Function.comp_def] at hg
-        rcases hg with (rfl | rfl | rfl) | ⟨j, -, rfl⟩
-        · simp [BusTerm.eval, Main.initialState, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at hxbus
-        · simp [BusTerm.eval, Main.finalState, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at hxbus
-        · exact .inr (.inl mult_start)
-        · simp [BusTerm.eval, publicOutputTerm, OPERATION_BUS_ID, MEMORY_CONTINUATION_ID] at hxbus
-      · by_cases hk : k = memIndex N M prog hprog
-        · subst hk
-          have hm : x ∈ (memAir M).interactions inst := hx
-          obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hm
-          · exfalso
-            simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-            rcases ht with rfl | rfl | rfl | rfl | rfl
-            any_goals exact rangeBusId_ne_of_lt (by decide) _ _ hxbus
-            all_goals first
-              | (simp [Mem.proveAccess, MEMORY_ID, MEMORY_CONTINUATION_ID] at hxbus; done)
-              | simp [Mem.pullStart, Mem.pushEnd] at hscope
-          · simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-            rcases ht with rfl | rfl | rfl | rfl | rfl
-            any_goals simp [Mem.proveAccess] at hscope
-            · exact .inr (.inr (mult_pull inst))
-            · rw [mult_push]
-              rcases hbool inst hinst with h | h <;> simp [h]
-        · exact absurd (hxbus ▸ Air.bus_mem_buses hx)
-            (ziskSystem_memContinuation_only_mem N M prog hprog k hk)
-    have h := countP_push_eq_countP_pull one_ne hbal m hmult
-    simp only [List.countP_filter] at h
-    rw [ziskSystem_countP_memContinuation N M prog hprog publics w _ (by simp_all),
-      ziskSystem_countP_memContinuation N M prog hprog publics w _ (by simp_all)] at h
-    have b1 : Mem.memoryStart.busId = MEMORY_CONTINUATION_ID := rfl
-    have b3 : Mem.pullStart.busId = MEMORY_CONTINUATION_ID := rfl
-    have b4 : Mem.pushEnd.busId = MEMORY_CONTINUATION_ID := rfl
-    have e0 : (Mem.memoryStart.eval (System.globalEnv publics) 0).msg =
-        memStartMsg 0 (1, 0, 0, 0, 0) := by
-      simp [BusTerm.eval, Mem.memoryStart, memStartMsg, System.globalEnv]
-    -- the pushes: the memory start, and the end pushes of the segments that are not the last
-    have epush : L.countP (fun inst => decide (((Mem.pushEnd.eval ((memAir M).env inst) 0).msg = m ∧
-        (Mem.pushEnd.eval ((memAir M).env inst) 0).mult = 1)) &&
-          decide ((Mem.pushEnd.eval ((memAir M).env inst) 0).busId = MEMORY_CONTINUATION_ID)) =
-        L.countP (fun inst => decide (inst.airval 2 = 1) = false ∧
-          (Mem.pushEnd.eval ((memAir M).env inst) 0).msg = m) := by
-      apply List.countP_congr
-      intro inst hinst
-      rw [mult_push, BusTerm.eval_busId, b4]
-      rcases hbool inst hinst with h | h <;> simp [h, and_comm]
-    have epull : L.countP (fun inst => decide
-        (((Mem.pullStart.eval ((memAir M).env inst) 0).msg = m ∧
-        (Mem.pullStart.eval ((memAir M).env inst) 0).mult = 1)) &&
-          decide ((Mem.pullStart.eval ((memAir M).env inst) 0).busId = MEMORY_CONTINUATION_ID)) =
-        0 := by
-      rw [List.countP_eq_zero]
-      intro inst _
-      simp [mult_pull, one_ne.symm]
-    -- the pulls: the start pulls
-    have fpull : L.countP (fun inst => decide
-        (((Mem.pullStart.eval ((memAir M).env inst) 0).msg = m ∧
-        (Mem.pullStart.eval ((memAir M).env inst) 0).mult = -1)) &&
-          decide ((Mem.pullStart.eval ((memAir M).env inst) 0).busId = MEMORY_CONTINUATION_ID)) =
-        L.countP (fun inst => (Mem.pullStart.eval ((memAir M).env inst) 0).msg = m) := by
-      apply List.countP_congr
-      intro inst _
-      simp [mult_pull, BusTerm.eval_busId, b3]
-    have fpush : L.countP (fun inst => decide (((Mem.pushEnd.eval ((memAir M).env inst) 0).msg = m ∧
-        (Mem.pushEnd.eval ((memAir M).env inst) 0).mult = -1)) &&
-          decide ((Mem.pushEnd.eval ((memAir M).env inst) 0).busId = MEMORY_CONTINUATION_ID)) =
-        0 := by
-      rw [List.countP_eq_zero]
-      intro inst hinst
-      rw [mult_push]
-      rcases hbool inst hinst with h | h
-      · simp [h, one_ne]
-      · simp [h]
-    rw [epush, epull, fpull, fpush] at h
-    simp only [mult_start, BusTerm.eval_busId, b1, e0, one_ne, decide_true, Bool.and_true,
-      and_true, and_false, decide_false, Bool.false_eq_true, ite_false, zero_add, add_zero,
-      decide_eq_true_eq] at h
-    exact h
-  -- fewer than `p` interactions on the bus: the memory start, and a pull and a push per segment
+    have h := ((ziskSystem_matched accepts (bus := MEMORY_CONTINUATION_ID) (by simp)).1).count_eq m
+    rw [epush, epull, List.count_cons, count_flatMap_ite, count_map_eq_countP] at h
+    simp only [beq_iff_eq] at h
+    omega
+  -- fewer than `p` interactions on the bus: a pull per segment
   have hlen : L.length ≤ p - 1 := by
-    have h := (accepts.2.1 MEMORY_CONTINUATION_ID).1
-    rw [ZMod.ringChar_zmod_n] at h
-    have hcnt := ziskSystem_countP_memContinuation N M prog hprog publics w
-      (fun x => x.busId = MEMORY_CONTINUATION_ID) (by simp)
-    have e1 : L.countP (fun inst => decide
-        ((Mem.pullStart.eval ((memAir M).env inst) 0).busId = MEMORY_CONTINUATION_ID)) =
-        L.length := List.countP_eq_length.2 (by simp [Mem.pullStart])
-    have e2 : L.countP (fun inst => decide
-        ((Mem.pushEnd.eval ((memAir M).env inst) 0).busId = MEMORY_CONTINUATION_ID)) =
-        L.length := List.countP_eq_length.2 (by simp [Mem.pushEnd])
-    rw [e1, e2] at hcnt
-    -- the countP form of the filtered list
-    have : ((w.interactions publics).filter (·.busId = MEMORY_CONTINUATION_ID)).length =
-        (w.interactions publics).countP (fun x => x.busId = MEMORY_CONTINUATION_ID) :=
-      (List.countP_eq_length_filter ..).symm
+    have h := (ziskSystem_matched accepts (bus := MEMORY_CONTINUATION_ID) (by simp)).2
+    rw [epull, List.length_map] at h
     omega
   -- the messages: injective for numbers below `p`, and the push after `p - 1` starts segment 0
   have hwrap : ∀ b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p,
@@ -627,16 +354,16 @@ instances have addresses below `2³²` and steps below `2³⁸`, which the memor
 (`ziskSystem_mem_accessBounds`), the Mem segments can be put in order, and their accesses, in that
 order, form one log from the start: sorted by address and step, each read returning the value of the
 access before it at its address, or 0. -/
-theorem ziskSystem_memLog (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
-    (hM : 0 < M) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M prog hprog).system.Accepts publics w)
-    (hbound : ∀ inst ∈ w.instances (memIndex N M prog hprog), ∀ i < M, inst.witness 6 i = 1 →
+theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
+    (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (hbound : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       Mem.addrVal inst i < 2 ^ 32 ∧ Mem.stepVal inst i < 2 ^ 38) :
-    ∃ order : List (Instance (ZMod p)), (w.instances (memIndex N M prog hprog)).Perm order ∧
+    ∃ order : List (Instance (ZMod p)), (w.instances (memIndex N M hM prog hprog)).Perm order ∧
       LogFrom (0, 0) none (order.flatMap (Mem.accesses M)) := by
   obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
-    ziskSystem_memSegments N M prog hprog hM publics w accepts
+    ziskSystem_memSegments N M hM prog hprog publics w accepts
   -- the segments in order
   obtain ⟨order, hperm, hmap⟩ :=
     exists_perm_of_segments _ (fun inst : Instance (ZMod p) => (inst.airval 0).val) n hlt hex huniq
@@ -648,7 +375,7 @@ theorem ziskSystem_memLog (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (h
       simp only [List.length_map, List.length_range] at this
       omega
     simpa [hk, hn] using this
-  have hmem : ∀ k (hk : k < order.length), order[k] ∈ w.instances (memIndex N M prog hprog) :=
+  have hmem : ∀ k (hk : k < order.length), order[k] ∈ w.instances (memIndex N M hM prog hprog) :=
     fun k hk => hperm.symm.subset (List.getElem_mem hk)
   refine ⟨order, hperm, ?_⟩
   -- segment by segment: the log so far is from the start, and the next segment starts where it
@@ -670,7 +397,7 @@ theorem ziskSystem_memLog (N M : ℕ) (prog : Program) (hprog : prog.Valid p) (h
       intro hk
       obtain ⟨hlog, hcar⟩ := ih (by omega)
       obtain ⟨hc, hf⟩ := hcar (by omega)
-      obtain ⟨hb, hcon⟩ := ziskSystem_mem N M prog hprog publics w accepts (hmem k (by omega))
+      obtain ⟨hb, hcon⟩ := ziskSystem_mem N M hM prog hprog publics w accepts (hmem k (by omega))
       obtain ⟨hseglog, hout⟩ := Mem.memAir_segment hp hM hcon hb (hbound _ (hmem k (by omega))) hc hf
       rw [List.take_succ_eq_append_getElem (by omega), List.flatMap_append,
         List.flatMap_singleton, logFrom_append, List.getLast?_append, Option.or_assoc]

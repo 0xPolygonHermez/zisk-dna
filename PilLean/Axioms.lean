@@ -23,6 +23,9 @@ axiom by its name.
 /-- info: 'PilLean.countP_push_eq_countP_pull' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.countP_push_eq_countP_pull
 
+/-- info: 'PilLean.pushesOn_perm_pullsOn' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.pushesOn_perm_pullsOn
+
 /-- info: 'PilLean.chain_of_counts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.chain_of_counts
 

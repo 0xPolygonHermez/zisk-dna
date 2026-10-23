@@ -1063,10 +1063,243 @@ theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod 
       fun h => by simp [h] at hscope
   · exact fun inst hc hg => mainSpec_of N prog channels h_op h_seg h_rom hprog inst hc hg
 
+/-! ## What Main counts
+
+Main's continuation bus and the memory bus carry no predicate: the system counts their messages
+(`FormalSystem.matched`). On its continuation bus, a Main instance pulls where its segment starts
+and pushes where it ends. On the memory bus, it pulls its accesses: the loads of `a` and `b` and the
+store of `c` of every row that makes them.
+-/
+
+namespace Main
+
+/-- The memory step of the `k`-th access of row `i`, `main_step_to_mem_step(STEP, k)`, as a
+number: `RESERVED_MEM_STEPS + MAX_MEM_STEPS_PER_MAIN_STEP * STEP + k`. -/
+def memStepVal (N : ℕ) (inst : Instance (ZMod p)) (i k : ℕ) : ℕ :=
+  1 + 4 * ((inst.airval 1).val * N + i) + k
+
+/-- The memory accesses of row `i`, those it makes: the load of `a`, the load of `b` and the store
+of `c`. -/
+def rowAccesses (N : ℕ) (inst : Instance (ZMod p)) (i : ℕ) : List (MemAccess (ZMod p × ZMod p)) :=
+  (if aSrcMemVal inst i = 1 then
+    [⟨false, (aOffsetVal inst i).val, memStepVal N inst i 0, (aVal inst i 0, aVal inst i 1)⟩]
+  else []) ++
+  (if bSrcMemVal inst i = 1 then
+    [⟨false, (bOffsetVal inst i).val, memStepVal N inst i 1, (bVal inst i 0, bVal inst i 1)⟩]
+  else []) ++
+  (if storeMemVal inst i = 1 then
+    [⟨true, (storeOffsetVal inst i).val, memStepVal N inst i 2, (cVal inst i 0, cVal inst i 1)⟩]
+  else [])
+
+/-- The memory accesses of an instance, row by row. -/
+def accesses (N : ℕ) (inst : Instance (ZMod p)) : List (MemAccess (ZMod p × ZMod p)) :=
+  (List.range N).flatMap (rowAccesses N inst)
+
+end Main
+
+section
+variable {N : ℕ} {inst : Instance (ZMod p)}
+open Main
+
+omit [Fact (2 ^ 36 < p)] in
+/-- The row terms of Main. -/
+theorem mainAir_rowTerms :
+    (mainAir N).rowTerms = [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom,
+      loadA N, loadB N, storeC N] := by
+  simp [Air.rowTerms, mainAir, assumeOp, readRom, loadA, loadB, storeC, pullStart, pushEnd]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- What the `k`-th memory step reads on row `i`. -/
+theorem eval_memStep {i : ℕ} (hi : i < N) (k : ℕ) :
+    (Mem.mainStepToMemStep (step N) k).eval ((mainAir N).env inst) i =
+      (memStepVal N inst i k : ZMod p) := by
+  rw [Mem.mainStepToMemStep, Expr.eval_add', Expr.eval_add', Expr.eval_mul', eval_step hi]
+  simp [memStepVal, stepVal, RESERVED_MEM_STEPS, MAX_MEM_STEPS_PER_MAIN_STEP]
+
+/-- On one row, Main pulls its accesses from the memory bus, and pushes nothing there. -/
+theorem mainAir_countP_row_memory (hc : (mainAir N).ConstraintsHold inst) {i : ℕ} (hi : i < N)
+    (m : Array (ZMod p)) :
+    ((mainAir N).rowInteractions inst i).countP
+        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = -1) =
+      ((rowAccesses N inst i).map accessMsg).count m ∧
+    ((mainAir N).rowInteractions inst i).countP
+        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = 1) = 0 := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  have hi' : i < (mainAir N).N := hi
+  have one_ne := one_ne_neg_one (p := p) (by omega)
+  have bA := eval_bool hc (x := aSrcMem) (by simp [mainAir]) hi
+  have bB := eval_bool hc (x := bSrcMem) (by simp [mainAir]) hi
+  have bC := eval_bool hc (x := storeMem) (by simp [mainAir]) hi
+  simp only [aSrcMem, bSrcMem, storeMem, Air.eval_witness_cur _ _ hi'] at bA bB bC
+  have eA : (loadA N).eval ((mainAir N).env inst) i = ⟨MEMORY_ID, -aSrcMemVal inst i,
+      accessMsg ⟨false, (aOffsetVal inst i).val, memStepVal N inst i 0,
+        (aVal inst i 0, aVal inst i 1)⟩⟩ := by
+    simp [BusTerm.eval, loadA, BusKind.sign, accessMsg, eval_memStep hi, aSrcMem, aImm, Main.a,
+      aSrcMemVal, aOffsetVal, aVal, Air.eval_witness_cur _ _ hi']
+  have eB : (loadB N).eval ((mainAir N).env inst) i = ⟨MEMORY_ID, -bSrcMemVal inst i,
+      accessMsg ⟨false, (bOffsetVal inst i).val, memStepVal N inst i 1,
+        (bVal inst i 0, bVal inst i 1)⟩⟩ := by
+    simp [BusTerm.eval, loadB, BusKind.sign, accessMsg, eval_memStep hi, bSrcMem, bImm, Main.b,
+      bSrcMemVal, bOffsetVal, bVal, Air.eval_witness_cur _ _ hi']
+  have eC : (storeC N).eval ((mainAir N).env inst) i = ⟨MEMORY_ID, -storeMemVal inst i,
+      accessMsg ⟨true, (storeOffsetVal inst i).val, memStepVal N inst i 2,
+        (cVal inst i 0, cVal inst i 1)⟩⟩ := by
+    simp [BusTerm.eval, storeC, BusKind.sign, accessMsg, eval_memStep hi, storeMem, storeOffset,
+      Main.c, storeMemVal, storeOffsetVal, cVal, Air.eval_witness_cur _ _ hi']
+  rw [Air.rowInteractions, mainAir_rowTerms]
+  simp only [List.map_cons, List.map_nil, eA, eB, eC]
+  have hr := rangeBusId_ne_of_lt (show (10 : ℕ) < RANGE_BUS_ID_BASE by decide)
+  rcases bA with hA | hA <;> rcases bB with hB | hB <;> rcases bC with hC | hC <;>
+    simp [rowAccesses, aSrcMemVal, bSrcMemVal, storeMemVal, hA, hB, hC, List.countP_cons,
+      List.count_cons, BusTerm.eval, assumeOp, readRom, hr, one_ne.symm, MEMORY_ID,
+      OPERATION_BUS_ID, ROM_BUS_ID]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- Main's interactions once per instance are on its continuation bus. -/
+theorem mainAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
+    (hq : ∀ x, q x = true → x.busId = MEMORY_ID) :
+    ((mainAir N).instanceInteractions inst).countP q = 0 := by
+  rw [List.countP_eq_zero]
+  intro x hx hqx
+  have := hq x hqx
+  simp [Air.instanceInteractions, Air.instanceTerms, mainAir, assumeOp, readRom, loadA, loadB,
+    storeC, pullStart, pushEnd] at hx
+  rcases hx with rfl | rfl <;> simp [BusTerm.eval, MEMORY_ID, MAIN_CONTINUATION_ID] at this
+
+/-- An instance of Main pulls its accesses from the memory bus, and pushes nothing there. -/
+theorem mainAir_countP_memory (hc : (mainAir N).ConstraintsHold inst) (m : Array (ZMod p)) :
+    ((mainAir N).interactions inst).countP
+        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = -1) =
+      ((accesses N inst).map accessMsg).count m ∧
+    ((mainAir N).interactions inst).countP
+        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = 1) = 0 := by
+  rw [Air.interactions, List.countP_append, List.countP_append,
+    mainAir_countP_instance_memory _ (by simp_all), mainAir_countP_instance_memory _ (by simp_all),
+    List.countP_flatMap, List.countP_flatMap, accesses, List.map_flatMap, List.count_flatMap]
+  constructor
+  · simp only [add_zero]
+    congr 1
+    apply List.map_congr_left
+    intro i hi
+    exact (mainAir_countP_row_memory hc (List.mem_range.1 hi) m).1
+  · simp only [add_zero]
+    apply List.sum_eq_zero
+    intro c hc'
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hc'
+    exact (mainAir_countP_row_memory hc (List.mem_range.1 hi) m).2
+
+end
+
+section
+open Main
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A Main instance adds two interactions to the continuation bus: its start pull and its end
+push. -/
+theorem mainAir_countP_continuation (N : ℕ) (inst : Instance (ZMod p))
+    (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MAIN_CONTINUATION_ID) :
+    ((mainAir N).interactions inst).countP q =
+      (if q (pullStart.eval ((mainAir N).env inst) 0) then 1 else 0) +
+        (if q (pushEnd.eval ((mainAir N).env inst) 0) then 1 else 0) := by
+  have hterms : (mainAir N).instanceTerms = [pullStart, pushEnd] := by
+    simp [Air.instanceTerms, mainAir, pullStart, pushEnd, assumeOp, readRom, loadA, loadB, storeC]
+  have hrows : ((List.range (mainAir N).N).flatMap ((mainAir N).rowInteractions inst)).countP q =
+      0 := by
+    rw [List.countP_eq_zero]
+    intro x hx hqx
+    have hbus := hq x hqx
+    simp only [List.mem_flatMap, List.mem_range, Air.rowInteractions, Air.rowTerms,
+      List.mem_map, List.mem_filter] at hx
+    obtain ⟨_, _, t, ⟨ht, _⟩, rfl⟩ := hx
+    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact rangeBusId_ne_of_lt (by decide) _ _ hbus
+    all_goals first
+      | (simp [assumeOp, readRom, loadA, loadB, storeC, OPERATION_BUS_ID, ROM_BUS_ID, MEMORY_ID,
+          MAIN_CONTINUATION_ID] at hbus; done)
+      | simp_all [pullStart, pushEnd]
+  rw [Air.interactions, List.countP_append, hrows, Air.instanceInteractions, hterms]
+  simp only [List.map_cons, List.map_nil, List.countP_cons, List.countP_nil]
+  omega
+
+end
+
+namespace Main
+
+/-- What a Main instance pushes on its counted buses: where its segment ends, on its continuation
+bus. -/
+def pushes (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  if bus = MAIN_CONTINUATION_ID then [(pushEnd.eval ((mainAir N).env inst) 0).msg] else []
+
+/-- What a Main instance pulls from its counted buses: where its segment starts, on its
+continuation bus, and its accesses, on the memory bus. -/
+def pulls (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  if bus = MAIN_CONTINUATION_ID then [(pullStart.eval ((mainAir N).env inst) 0).msg]
+  else if bus = MEMORY_ID then (accesses N inst).map accessMsg
+  else []
+
+end Main
+
+section
+variable {N : ℕ} {inst : Instance (ZMod p)}
+open Main
+
+/-- On its continuation bus and the memory bus, a Main instance whose constraints hold has
+multiplicities `0`, `1` and `-1` only, and pushes and pulls there what `Main.pushes` and
+`Main.pulls` say. -/
+theorem mainAir_ledger {bus : ℕ} (hbus : bus ∈ [MAIN_CONTINUATION_ID, MEMORY_ID])
+    (hc : (mainAir N).ConstraintsHold inst) :
+    UnitMultsOn bus ((mainAir N).interactions inst) ∧
+    (pushesOn bus ((mainAir N).interactions inst)).Perm (Main.pushes N bus inst) ∧
+    (pullsOn bus ((mainAir N).interactions inst)).Perm (Main.pulls N bus inst) := by
+  have one_ne := one_ne_neg_one (p := p) (by have := (Fact.out : 2 ^ 36 < p); omega)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hbus
+  rcases hbus with rfl | rfl
+  · -- the continuation bus: the start pull and the end push
+    have mult_pull : (pullStart.eval ((mainAir N).env inst) 0).mult = -1 := by
+      simp [BusTerm.eval, BusKind.sign, pullStart]
+    have mult_push : (pushEnd.eval ((mainAir N).env inst) 0).mult = 1 := by
+      simp [BusTerm.eval, BusKind.sign, pushEnd]
+    have b1 : pullStart.busId = MAIN_CONTINUATION_ID := rfl
+    have b2 : pushEnd.busId = MAIN_CONTINUATION_ID := rfl
+    refine ⟨?_, ?_, ?_⟩
+    · intro x hx hxb
+      rcases mainAir_mem_continuation hx hxb with rfl | rfl
+      · exact .inr (.inr mult_pull)
+      · exact .inr (.inl mult_push)
+    · rw [List.perm_iff_count]
+      intro m
+      rw [count_pushesOn, mainAir_countP_continuation N inst _ fun x h => by simp_all]
+      simp [Main.pushes, b1, b2, mult_pull, mult_push, one_ne.symm, List.count_singleton]
+    · rw [List.perm_iff_count]
+      intro m
+      rw [count_pullsOn, mainAir_countP_continuation N inst _ fun x h => by simp_all]
+      simp [Main.pulls, b1, b2, mult_pull, mult_push, one_ne, List.count_singleton]
+  · -- the memory bus: the loads and stores of the rows that make them, pulled
+    refine ⟨?_, ?_, ?_⟩
+    · intro x hx hxb
+      obtain ⟨j, hj, h | h | h⟩ := mainAir_mem_memory hx hxb <;> subst h
+      · rcases eval_bool hc (x := aSrcMem) (by simp [mainAir]) hj with h | h <;>
+          simp [BusTerm.eval, loadA, BusKind.sign, h]
+      · rcases eval_bool hc (x := bSrcMem) (by simp [mainAir]) hj with h | h <;>
+          simp [BusTerm.eval, loadB, BusKind.sign, h]
+      · rcases eval_bool hc (x := storeMem) (by simp [mainAir]) hj with h | h <;>
+          simp [BusTerm.eval, storeC, BusKind.sign, h]
+    · rw [List.perm_iff_count]
+      intro m
+      rw [count_pushesOn, (mainAir_countP_memory hc m).2]
+      simp [Main.pushes, MEMORY_ID, MAIN_CONTINUATION_ID]
+    · rw [List.perm_iff_count]
+      intro m
+      rw [count_pullsOn, (mainAir_countP_memory hc m).1]
+      simp [Main.pulls, MEMORY_ID, MAIN_CONTINUATION_ID]
+
+end
+
 open Main in
-/-- Main relies on the range, operation and ROM buses, and adds no requirement that needs a
-guarantee: what it pushes on the memory and continuation buses is justified by counting, over the
-whole system. -/
+/-- Main relies on the range, operation and ROM buses, adds no requirement that needs a guarantee,
+and counts its continuation bus and the memory bus: what it pushes and pulls there is justified by
+counting, over the whole system. -/
 def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
@@ -1084,5 +1317,9 @@ def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   requirementBuses_complete := Air.requirements_of_terms (by
     intro t ht _ inst hc i hr
     exact mainAir_requirements N prog channels h_op h_seg h_rom h_mem h_cont inst hc ht hr)
+  countedBuses := [MAIN_CONTINUATION_ID, MEMORY_ID]
+  pushes := Main.pushes N
+  pulls := Main.pulls N
+  ledger _ hbus _ hc := mainAir_ledger hbus hc
 
 end Zisk

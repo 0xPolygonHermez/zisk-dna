@@ -149,8 +149,8 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : 
 
 end Air
 
-/-- An AIR with its soundness proof. -/
-structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
+/-- An AIR with its soundness proof, and what its instances push and pull on its counted buses. -/
+structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) where
   /-- The AIR being formalized. -/
   air : Air
   /-- What the AIR establishes about its instances beyond its bus requirements -/
@@ -168,5 +168,45 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
         x.Requirements (channels x.busId) inst.publics := by
     intro _ _ x hx h
     exact absurd (Air.bus_mem_buses hx) h
+  /-- The counted buses the AIR uses: buses whose meaning comes from counting their messages, not
+  from a predicate. On each, the AIR declares what its instances push and pull. -/
+  countedBuses : List ℕ := []
+  /-- The messages an instance pushes on each of the AIR's counted buses. -/
+  pushes : ℕ → Instance F → List (Array F) := fun _ _ => []
+  /-- The messages an instance pulls from each of the AIR's counted buses. -/
+  pulls : ℕ → Instance F → List (Array F) := fun _ _ => []
+  /-- On each of its counted buses, an instance whose constraints hold has multiplicities `0`, `1`
+  and `-1` only, and pushes and pulls there what the AIR declares, up to order. -/
+  ledger : ∀ bus ∈ countedBuses, ∀ inst : Instance F, air.ConstraintsHold inst →
+      UnitMultsOn bus (air.interactions inst) ∧
+      (pushesOn bus (air.interactions inst)).Perm (pushes bus inst) ∧
+      (pullsOn bus (air.interactions inst)).Perm (pulls bus inst) := by
+    intros; simp_all
+
+namespace FormalAir
+
+variable [DecidableEq F] {channels : Channels F}
+
+/-- What an instance pushes on a bus, by the AIR's ledger: what the AIR declares there if the bus
+is one of its counted buses, and nothing otherwise. -/
+def ledgerPushes (a : FormalAir F channels) (bus : ℕ) (inst : Instance F) : List (Array F) :=
+  if bus ∈ a.countedBuses then a.pushes bus inst else []
+
+/-- What an instance pulls from a bus, by the AIR's ledger: what the AIR declares there if the
+bus is one of its counted buses, and nothing otherwise. -/
+def ledgerPulls (a : FormalAir F channels) (bus : ℕ) (inst : Instance F) : List (Array F) :=
+  if bus ∈ a.countedBuses then a.pulls bus inst else []
+
+/-- An AIR pushes nothing, by its ledger, on a bus it does not count. -/
+theorem ledgerPushes_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
+    (inst : Instance F) : a.ledgerPushes bus inst = [] := by
+  simp [ledgerPushes, h]
+
+/-- An AIR pulls nothing, by its ledger, from a bus it does not count. -/
+theorem ledgerPulls_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
+    (inst : Instance F) : a.ledgerPulls bus inst = [] := by
+  simp [ledgerPulls, h]
+
+end FormalAir
 
 end PilLean

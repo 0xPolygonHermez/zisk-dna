@@ -237,6 +237,6 @@ theorem liarSystem_not_sound :
       fun k => ((liarSystem isPrime).formal k).Spec := by
   intro sound
   exact consumer_believes_four_is_prime
-    ((sound _ witness witness_accepts).2 consumerIndex consumerInst (by simp [witness, consumerIndex]))
+    ((sound _ witness witness_accepts).2.1 consumerIndex consumerInst (by simp [witness, consumerIndex]))
 
 end Examples.Liar
