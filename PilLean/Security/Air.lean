@@ -168,22 +168,5 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
         x.Requirements (channels x.busId) inst.publics := by
     intro _ _ x hx h
     exact absurd (Air.bus_mem_buses hx) h
-  /-- State buses: buses the AIR both relies on and may add requirements to, such as a bus
-  where each instance pulls the state it starts from and pushes the state it ends in. -/
-  stateBuses : List ℕ := []
-  /-- The AIR relies on its state buses. -/
-  stateBuses_relied : ∀ bus ∈ stateBuses, bus ∈ guaranteeBuses := by
-    intros; simp_all
-  /-- The rank of a message on a state bus. -/
-  rank : ℕ → Array F → ℕ := fun _ _ => 0
-  /-- Within an instance, every pull on a state bus has a lower rank than every push on one,
-  given the guarantees on the AIR's other buses. This is what rules out circular reasoning on
-  state buses: following pushes back to the pulls they depend on, the rank decreases. -/
-  rank_lt : ∀ inst : Instance F, air.ConstraintsHold inst →
-      air.Guarantees channels (guaranteeBuses.filter (· ∉ stateBuses)) inst →
-      ∀ x ∈ air.interactions inst, ∀ y ∈ air.interactions inst,
-      x.busId ∈ stateBuses → y.busId ∈ stateBuses → x.mult = -1 → y.mult ≠ 0 → y.mult ≠ -1 →
-      rank x.busId x.msg < rank y.busId y.msg := by
-    intros; simp_all
 
 end PilLean

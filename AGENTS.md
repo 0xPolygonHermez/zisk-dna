@@ -55,8 +55,8 @@ Use these words consistently, in code and docstrings.
 - A `Channel` has one `Predicate`. Its `toRaw` gives a pull the predicate as a *guarantee* and
   obliges a push to establish it as a *requirement* (`RawChannel.Guarantees`, `Requirements`).
 - In a `FormalAir`: `guaranteeBuses` is R_k, the buses whose guarantees the proof uses;
-  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees;
-  `stateBuses` are buses in both, justified by `rank_lt`.
+  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees. No AIR
+  has a bus in both: `FormalSystem.Ordered` forbids it.
 
 ## Adding an AIR
 

@@ -213,7 +213,7 @@ theorem ziskSystem_ordered (N M : ℕ) (prog : Program) (hprog : prog.Valid p) :
   have hj : j < 9 := by simpa [FormalSystem.system, ziskSystem] using hj
   -- an AIR comes after every AIR before it
   by_cases hji : j < i
-  · exact .inl (Fin.mk_lt_mk.2 hji)
+  · exact Fin.mk_lt_mk.2 hji
   exfalso
   -- the buses are distinct
   have : ∀ a b, rangeBusId a b ≠ BINARY_TABLE_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _

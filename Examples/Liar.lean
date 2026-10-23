@@ -34,8 +34,7 @@ accepts, yet 4 is not prime: the Consumer's spec is false (`consumer_believes_fo
 the system is not sound (`liarSystem_not_sound`).
 
 The framework rules this out: the Liar relies on its bus and adds requirements to it, which
-`FormalSystem.Ordered` only allows on a state bus, and the bus is not one
-(`liarSystem_not_ordered`).
+`FormalSystem.Ordered` does not allow (`liarSystem_not_ordered`).
 -/
 
 namespace Examples.Liar
@@ -156,14 +155,12 @@ def liarSystem (P : (ℕ → F) → F → Prop) : FormalSystem F where
       rcases ht with rfl | rfl <;> rfl
   normal _ := inferInstanceAs (Channel.toRaw _).Normal
 
-/-- The system is not ordered: the Liar relies on its bus and may add requirements to it, and the
-bus is not a state bus. -/
+/-- The system is not ordered: the Liar relies on its bus and may add requirements to it. -/
 theorem liarSystem_not_ordered (P : (ℕ → F) → F → Prop) : ¬ (liarSystem P).Ordered := by
   intro h
   have := h ⟨0, by simp [FormalSystem.system, liarSystem]⟩ ⟨0, by simp [FormalSystem.system, liarSystem]⟩
     LIAR_BUS_ID (by simp [FormalSystem.formal, liarSystem, liarFormal])
     (by simp [FormalSystem.formal, liarSystem, liarFormal, Air.buses, liarAir, pull, push])
-  simp [FormalSystem.formal, liarSystem, liarFormal] at this
   exact lt_irrefl _ this
 
 /-! ## A false fact the verifier accepts -/

@@ -8,8 +8,6 @@
   aspect-ratio: "16-9",
   config-common(
     breakable: false,
-    // `typst compile --input notes=true` prints the speaker notes to the right of each slide
-    show-notes-on-second-screen: if sys.inputs.at("notes", default: "false") == "true" { right } else { none },
   ),
   footer: [],
   config-info(
@@ -35,9 +33,6 @@
 #show raw.where(block: true): set text(size: 10.5pt)
 
 #title-slide()
-#speaker-note[
-  Goal of the talk: explain what pil-lean is today, the abstractions it uses, and how proofs of different kinds of AIRs look. Only a few Lean definitions and theorem statements, never proofs; the audience knows PIL and our arithmetization, so we focus on the formal-verification side.
-]
 
 == Roadmap
 
@@ -56,7 +51,9 @@
     + *Meaning for buses.* Channels: guarantees and requirements.
     + *One AIR.* Local soundness, with some examples.
     + *Many AIRs.* Why balance alone is not enough, and how ordering fixes it.
-    + *ZisK, end to end.* A mini-ZisK proved correct from public inputs.
+    + *Buses without a meaning.* Using balance to count, not to transfer truth.
+    + *ZisK, end to end.* Main, continuations, public outputs.
+    + *Memory.* ZisK's Mem, the offline memory check, and the run.
     + *Status and next steps.*
   ])
 ][
@@ -67,9 +64,6 @@
     #v(0.3em)
     Everything shown here is *machine-checked*: the repo builds with Lean 4 + Mathlib and contains no `sorry` and no extra axioms.
   ])
-]
-#speaker-note[
-  Seven parts. The middle ones (channels, local soundness, ordering) are the core ideas; the ZisK part shows they compose into a real end-to-end statement.
 ]
 
 = The Question
@@ -99,9 +93,6 @@
     Completeness (an honest prover can always produce a proof) is not modelled.
   ])
 ]
-#speaker-note[
-  Split the end-to-end claim into the cryptographic half and the arithmetization half. pil-lean is entirely about the second: from "constraints hold and buses balance" to "the computation is right". We say "soundness" for that implication throughout.
-]
 
 == Lean in One Slide
 
@@ -124,9 +115,6 @@
   #corollary-note([Consequence for this talk], [
     The interesting part to review is the *model and the statements*. That is what the rest of the talk is about.
   ])
-]
-#speaker-note[
-  The important mental shift: reviewers do not need to read proofs. They need to read definitions and theorem statements. If those are right, the kernel guarantees the rest. Mathlib gives us ZMod p, fields, characteristic, bitwise lemmas, etc.
 ]
 
 = Modelling an AIR
@@ -157,9 +145,6 @@
   #corollary-note([Why "data"?], [
     Because the AIR is a value so that we can reason and state theorems _about_ it.
   ])
-]
-#speaker-note[
-  The IR mirrors what pilout contains: expressions over witness/fixed columns with row offsets, air values, public inputs. Fixed columns are functions of the row, e.g. L1(i) = [i = 0], so proofs can reason about them symbolically instead of over a 2^21-row table.
 ]
 
 == In Lean: Expressions and AIRs
@@ -200,9 +185,6 @@
     busTerms : List BusTerm := []
   ```
 ]
-#speaker-note[
-  This is the actual code in PilLean/IR (doc comments removed). A structure is a record; `:= []` is a default value. Note that an AIR is plain data: nothing here mentions a field, a trace or a proof. Those come in the semantics.
-]
 
 == Bus Terms
 
@@ -230,9 +212,6 @@
       [`proves_operation(op, a, b, c)`], [proves $["op", a, b, c]$ on the operation bus],
     )
   ])
-]
-#speaker-note[
-  Every std/ZisK helper used so far is a thin wrapper producing one of these records. Scope "instance" covers direct updates such as assumes_padding_operation, which read air values but no columns.
 ]
 
 == Semantics: Evaluating an Expression
@@ -264,9 +243,6 @@
     Rows *wrap around*: offset $+1$ on row $N - 1$ reads row $0$.
   ])
 ]
-#speaker-note[
-  Evaluation is a recursive function: one equation per case of the grammar. This is the only place where the field, the trace, the air values and the public inputs enter; the AIR itself is field-agnostic data. The mod N is why constraints with offsets need selectors such as (1 - LN): otherwise the last row would be constrained against row 0.
-]
 
 == Semantics: Constraints and Interactions
 
@@ -291,9 +267,6 @@
     $
     as multisets.
   ])
-]
-#speaker-note[
-  Constraints and bus terms are both evaluated with the same function. ConstraintsHold is a proposition about one instance; the list of interactions is what the instance adds to the buses, and it is what balance is checked on. Instance-scope terms are evaluated once, at row 0, which is harmless because well-formedness forbids them from reading columns.
 ]
 
 == Semantics: When Does the Verifier Accept?
@@ -324,9 +297,6 @@
     + Every bus is *balanced*.
   ])
 ]
-#speaker-note[
-  The interactions of a witness are the global terms followed by every interaction of every instance of every AIR; balance is checked bus by bus on that list. Global terms are how the public inputs enter the buses: in ZisK, the initial and final states. Balance is what LogUp establishes; here it is simply part of what the verifier checks. The side condition "fewer interactions than the characteristic" is essential: without it, p copies of a pull would sum to zero in the field. In practice it is a bound on total trace size. Not yet modelled: airgroups, proof values, global constraints.
-]
 
 = Giving Buses a Meaning
 
@@ -345,12 +315,13 @@
     #set text(size: 0.9em)
     - *range*$["lo", "hi"]$: #h(0.2em) $[x]$ means $"lo" <= x <= "hi"$.
     - *binary table*: #h(0.2em) $["op", a, b, c]$: $a, b$ bytes and $("op" = "XOR" and c = a xor b) or ("op" = "AND" and c = a and b)$.
-    - *rom*: #h(0.2em) $[p c, "op"]$: $p c < "size"$, $"op" = "program"(p c)$.
-    - *main state*: #h(0.2em) $[p c, a, b]$: the state is *reachable* from the public inputs.
+    - *rom*: #h(0.2em) $[p c, "op", dots]$: the program has this instruction at $p c$.
+    - *operation*: #h(0.2em) $["op", a, b, c, "flag"]$: $c$ and flag are what op gives on $a, b$, if $a, b$ are 32-bit limbs.
   ])
-]
-#speaker-note[
-  This is the single most important abstraction. The same AIR can be "sound" or "unsound" depending on which channel we assign to its buses. Writing the channel is writing the spec of the interface between AIRs. Note how the operation channel is conditional on the operand limbs being 32-bit: we will see why with BinaryAdd.
+
+  #corollary-note([Not always], [
+    Some buses get *no* predicate at all: the memory bus and the continuation buses. We will see why.
+  ])
 ]
 
 == Guarantees and Requirements
@@ -370,9 +341,6 @@
   #corollary-note([Pushes and pulls are decided by the _value_ of $m$], [
     Not by the PIL keyword. An `assumes` with selector $2$ has $m = -2$: it is a *push in disguise* and must establish $P$. A `proves` whose multiplicity the prover sets to $-1$ is a pull: it no longer establishes $P$, so balance needs someone else's push of $v$, and nothing false gets through.
   ])
-]
-#speaker-note[
-  This is borrowed from zkSecurity's Clean framework (MIT). A pull is multiplicity exactly -1; anything else non-zero is treated as a push. This is why proofs about lookups with selectors need the selector to be boolean: otherwise the "assumes" term carries a proof obligation.
 ]
 
 == In Lean: Channels
@@ -398,9 +366,6 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
 #corollary-note([Reading it], [
   `Prop` is the type of statements, so a predicate is a function into `Prop`. `ZMod p` is $FF_p$, and `v[0].val` is the canonical representative in $[0, p)$ of the message's first element.
 ])
-#speaker-note[
-  The two lines of toRaw are exactly the guarantee and requirement rules of the previous slide. A concrete channel, like the range channel, only has to give the predicate.
-]
 
 == Why Balance Transfers Truth
 
@@ -420,9 +385,6 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   #corollary-note([Read it as], [
     "Every lookup hits a row of the table, and the table's rows are true." This is the only bridge between AIRs. Everything else is local.
   ])
-]
-#speaker-note[
-  This is where the characteristic bound is used. The corollary is the whole reason buses are useful for proofs: truth flows from pushes to pulls. Channels built from one predicate as on the previous slide are automatically consistent in this sense ("normal" channels in the code).
 ]
 
 = Soundness of One AIR
@@ -449,9 +411,6 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
     The statement is about a *whole instance*: offsets and air values span rows. A helper splits it into per-row proofs when possible.
   ])
 ]
-#speaker-note[
-  This is assume-guarantee reasoning, one AIR at a time. The proof of an AIR never mentions other AIRs: it only sees channels. That is what makes the approach modular: changing the Binary AIR does not touch the proof of Main, as long as the operation channel is unchanged.
-]
 
 == In Lean: AIR Soundness
 
@@ -476,9 +435,6 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 #corollary-note([Reading it], [
   These are definitions of statements, not proofs. Proving an AIR sound means giving a proof of this `Prop` for that AIR.
 ])
-#speaker-note[
-  All four live in namespace Air, so they are written air.ConstraintsHold and so on. `Channels F` is a function from bus id to channel: the meaning a proof gives to every bus.
-]
 
 == Splitting Soundness into Rows
 
@@ -534,19 +490,16 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
   )[It only reorganises the goal: an instance's interactions are its row-scope terms on every row, then its instance-scope terms once.]
 ]
 
-#v(0.4em)
-#cols(columns: (1fr, 1fr), gutter: 0.9em)[
-  #corollary-note([Row-local: tables, BinaryAdd, Binary], [
-    Row $i$'s requirements follow from row $i$'s constraints and lookups. Padding is the only once-per-instance term, and $0 + 0 = 0$ holds anyway.
-  ])
-][
-  #corollary-note([Not row-local: Main], [
-    Its constraints read the *next row*, and its push on the last row needs an induction from row $0$: #box($p c_i = p c_0 + i$), and every row's state is reachable.
-  ])
-]
-#speaker-note[
-  This is the helper `Air.soundness_of_rows` in Security/Air.lean. It only reorganises the goal: an instance's interactions are its row-scope terms on every row, then its instance-scope terms once, so soundness splits into three obligations, all under the same hypotheses about the whole instance. For tables and gadgets each case is a proof about one row. For Main the row case calls MainSpec.pc_val and MainSpec.reachable, which are inductions over the rows of the instance.
-]
+// #v(0.4em)
+// #cols(columns: (1fr, 1fr), gutter: 0.9em)[
+//   #corollary-note([Row-local: tables, BinaryAdd, Binary], [
+//     Row $i$'s requirements follow from row $i$'s constraints and lookups. Padding is the only once-per-instance term, and $0 + 0 = 0$ holds anyway.
+//   ])
+// ][
+//   #corollary-note([Not row-local: Main], [
+//     Its constraints read the *previous row* and the segment's air values, so its spec relates rows: #box[$p c_(i+1) = "next_pc"_i$]. And a row is one step only *given the memory its loads read*.
+//   ])
+// ]
 
 == Some Shapes of AIR
 
@@ -583,14 +536,17 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
   shape-card([Table], [RangeTable], ([nothing],))[
     Pushes *fixed columns*: sound whatever multiplicity the prover picks.
   ],
-  shape-card([Pure constraints], [BinaryAdd], ([range],))[
-    The arithmetic is in the *constraints*: carries over 16-bit chunks.
-  ],
+  // shape-card([Pure constraints], [BinaryAdd], ([range],))[
+  //   The arithmetic is in the *constraints*: carries over 16-bit chunks.
+  // ],
   shape-card([Built on a table], [Binary], ([binary table],))[
     Proves an operation *byte by byte*, looking each byte up in a table.
   ],
-  shape-card([Consumer with state], [Main], ([range], [ROM], [operation], [state]), tint: palette.gold)[
-    Depends on the rest. Pulls its start state, pushes its end.
+  shape-card([Sorted log], [Mem], ([range],))[
+    Checks each memory access against the one *before it* in the log.
+  ],
+  shape-card([Consumer], [Main], ([range], [ROM], [operation]), tint: palette.gold)[
+    Depends on the rest. Its loads and continuations only *count*.
   ],
 )
 #v(0.7em)
@@ -599,10 +555,10 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 #box(width: 100%, {
   place(horizon, block(width: 100%, height: 4pt, radius: 2pt, fill: spectrum))
   grid(
-    columns: (1fr, 1fr, 1fr, 1fr),
-    column-gutter: 0.8em,
-    ..range(4).map(k => {
-      let tint = spectrum.sample(k * 100% / 3)
+    columns: (1fr, 1fr, 1fr, 1fr, 1fr),
+    column-gutter: 0.7em,
+    ..range(5).map(k => {
+      let tint = spectrum.sample(k * 100% / 4)
       align(center, circle(radius: 0.8em, fill: palette.bg, stroke: 2pt + tint, align(center + horizon, text(
         size: 0.85em,
         weight: "bold",
@@ -622,10 +578,6 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
   )[the order of the system proof: each AIR relies on earlier ones],
   align(right, text(size: 0.7em, fill: palette.gold, weight: "semibold")[relies on more]),
 )
-
-#speaker-note[
-  These are the four examples in the repo. They cover the main proof patterns we expect for ZisK: tables, arithmetic gadgets, table-based decomposition, and the main state machine with continuations.
-]
 
 == Example 1 — A Table: RangeTable
 
@@ -649,9 +601,6 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 
 #formula-display[
   *Lesson:* tables are sound because their messages are fixed columns. Their multiplicity is a free witness, and it does not matter.
-]
-#speaker-note[
-  The side condition hi < p is the only field-dependent part: the channel talks about natural numbers (the canonical representative, .val in Lean), so the fixed values must not wrap around. BinaryTable and Rom are proved the same way.
 ]
 
 == In Lean: RangeTable, from PIL to a Theorem
@@ -678,9 +627,6 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     (rangeTableAir min max N).Soundness channels [] fun _ => True := by
   ...
 ```
-#speaker-note[
-  Top: the PIL. Bottom: its transcription and the theorem. The hypotheses are arguments: h_channel says "in whatever system this table is used, its bus means the range channel". Relied buses are the empty list, and the spec is True. The proof, hidden here, is about twenty lines.
-]
 
 == Example 2 — Pure Constraints: BinaryAdd
 
@@ -705,17 +651,15 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 #corollary-note([Why the channel is conditional], [
   BinaryAdd does not range-check $a$, $b$. So it can only promise the sum _for 32-bit operands_; making sure operands are 32-bit is the caller's job. The channel states that contract explicitly.
 ])
-#speaker-note[
-  This is the typical "no wrap-around" argument. The bound p > 2^36 is where the field size enters. The conditional channel captures a real design choice in ZisK: Main range-checks the operand chunks, so it can discharge the condition.
-]
 
 == Example 3 — Built on a Table: Binary
 
 #cols(columns: (1fr, 1.05fr), gutter: 1.4em)[
   #definition-block([The AIR], [
-    Eight lookups $["op", x_k, y_k, z_k]$ into the binary table, $k < 8$, all with the same column `op`. Bytes recombine into 32-bit limbs:
-    $ a_0 = x_0 + 2^8 x_1 + 2^16 x_2 + 2^24 x_3, quad dots $
-    and `proves_operation(op, a, b, c)`.
+    Eight lookups into the binary table, one per byte $k$, all with the same `op`:
+    $ ["pos"_k, "op", a_k, b_k, "cin"_k, c_k, "cout"_k] $
+    with $"cin"_0 = 0$, $"cin"_k = "cout"_(k-1)$, and $"pos"_7 = 1$ marking the highest byte. Then
+    $c_0 <- c_0 + "cout"_7$ and `proves_operation(op, a, b, c, flag: cout)`.
   ])
 
   #corollary-note([Padding], [
@@ -723,15 +667,12 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   ])
 ][
   #theorem-box([Soundness], [
-    Relying on the binary table bus: $c = a xor b$ or $c = a and b$ on 64-bit values, matching `op`.
+    Relying on the binary table bus: xor and and give $c = a xor b$, $a and b$; the comparisons give #box[$c = "flag" = [a < b]$] or #box[$[a = b]$].
   ])
 
   #proof-block[
-    Each lookup says: bytes, and either (XOR and #box[$z_k = x_k xor y_k$]) or (AND and #box[$z_k = x_k and y_k$]). All share `op`, and $"XOR" != "AND"$ in $FF_p$, so all eight are the same kind. Bytes recombine without wrap ($p > 2^32$), and xor/and act byte by byte.
+    The table says `op` is one of its five, and each row's $c_k$, $"cout"_k$ is what it gives. All rows share `op`. Xor and and work byte by byte. A comparison is a *carry chain* from the low byte up: the highest byte that differs decides, the sign bit overrides it for signed less-than, and equality is a not-equal chain turned around on the top byte.
   ]
-]
-#speaker-note[
-  Subtle point found while writing the proof: the table's channel must say which operations it contains, not only what each one computes. Otherwise a lookup with an unknown op code would tell us nothing. Also, the op codes must be distinct as field elements, which needs p larger than the codes.
 ]
 
 // == Example 4 — A Consumer: Main
@@ -757,9 +698,6 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 //     Range checks give 32-bit operands, which discharges the condition of the operation channel. The rest is reading the constraints with the selectors $L_1$, $L_N$ evaluated on each row.
 //   ]
 // ]
-// #speaker-note[
-//   Main relies on four buses: range, operation, ROM and its own state bus. Its only push is the end state, so its requirements are on the state bus only. The fact that it both pulls and pushes on the same bus is new, and needs the machinery of the next section.
-// ]
 
 = From AIRs to a System
 
@@ -776,9 +714,6 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 #corollary-note([The question], [
   Every AIR is locally sound, and the verifier checks that every bus balances. Is that enough for the system to be sound?
 ])
-#speaker-note[
-  This is the goal of the whole framework, stated before we see how to reach it. Guarantees cover the global terms too: the final-state pull of ZisK is a global term, and its guarantee is the statement about the public output. The next slide shows that the obvious answer to the question is no.
-]
 
 == Local Soundness + Balance Is _Not_ Enough
 
@@ -800,9 +735,6 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     *Well-foundedness*: every guarantee must be backed by a push whose proof does *not depend on that guarantee*, through any chain of pushes and pulls. *Ordering* the AIRs is how we ensure it.
   ])
 ]
-#speaker-note[
-  This is the classic problem with assume-guarantee reasoning: circular dependencies. With multiplicity 1 the Liar would cancel itself out and only its own guarantee would be false; the free multiplicity is what lets it supply other AIRs, and local soundness never looks at multiplicities. Two AIRs proving each other's facts in a cycle do the same. So "local soundness plus balance implies soundness" is false as a general theorem. What is needed is well-foundedness; ordering is one checkable way to state it, not the only one.
-]
 
 == Ordering the AIRs
 
@@ -814,156 +746,419 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
 ])
 
 #theorem-box([Ordered], [
-  If AIR $i$ relies on bus $b$ and AIR $j$ may add requirements to $b$, then $j < i$.//, or $j = i$ and $b$ is a *state bus* of $i$.
+  If AIR $i$ relies on bus $b$ and AIR $j$ may add requirements to $b$, then $j < i$.
 ])
 
 #corollary-note([Why the Liar AIR fails], [
-  Its pushes on $b$ are proved from its own pulls on $b$, so $b in R_k$ and $b in Q_k$. Taking $i = j = k$, Ordered asks for $k < k$, which is impossible, or for $b$ to be a state bus.
+  Its pushes on $b$ are proved from its own pulls on $b$, so $b in R_k$ and $b in Q_k$. Taking $i = j = k$, Ordered asks for $k < k$, which is impossible.
 ])
-
-// #formula-display[
-//   ZisK order: #h(0.3em) RangeTable, BinaryTable, Rom #h(0.3em) $<$ #h(0.3em) BinaryAdd, Binary #h(0.3em) $<$ #h(0.3em) Main
-// ]
-#speaker-note[
-  Providers come first. The ordering is checked mechanically on the concrete system by case analysis over the six AIRs. The liar AIR is rejected because it relies on, and adds requirements to, the same bus without being a well-founded state bus.
-]
-
-== State Buses and Ranks
-
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([State Bus], [
-    A bus an AIR both *relies on* and *adds requirements to*: its instances pass something on to each other, such as a running state, an accumulator, or a segment of a longer computation.
-
-    Each instance pulls what it starts from and pushes what it ends with.
-  ])
-
-  #definition-block([Rank], [
-    The AIR gives each message of the bus a rank in $NN$, and proves, within one instance:
-    $ "rank"("every pull") < "rank"("every push") $
-    Whatever it pushes is _later_ than what it pulled to justify it.
-  ])
-][
-  #theorem-box([Inner Induction on the Rank], [
-    A pull of rank $r$ is backed, by balance, by a push of the same message. If an instance of the same AIR made it, that push relied only on pulls of rank $< r$. Ranks are natural numbers, so the chain ends: at a global term, or at a push of another AIR.
-  ])
-
-  #example-panel([Example: ZisK's Main], [
-    Segments of one run. The state is $[p c, a, b]$ with rank $p c$: an instance pulls $p c_0$ on its first row and pushes $p c_0 + N$ on its last.
-  ])
-]
-#speaker-note[
-  The rank is "time". It rules out the liar pattern on the AIR's own bus: a message can only be justified by an earlier one. Main is one instance of the pattern; the RunningSum example is the same idea in isolation, with the step i as rank. In Lean, a FormalAir declares its state buses and its rank, and proves rank_lt; the condition "Ordered" then allows j = i on those buses.
-]
 
 == The Main Theorem
 
 #theorem-box([Theorem (System Soundness)], [
-  Take a system where every AIR is *locally sound*, every global term meets its requirement, and the AIRs are *ordered*. Then for any public inputs $pub$ and any witness $w$ the verifier accepts, with any number of instances of each AIR:
-  + Every *guarantee* holds: every message pulled from a bus satisfies the bus's meaning.
-  + Every instance of every AIR satisfies its *Spec*.
+  An *ordered* formal system is *sound*.
 ])
 
 #cols(columns: (1.15fr, 1fr), gutter: 1.4em)[
   #proof-block[
-    *Phase 1*, by strong induction on the AIR index $k$: every instance of AIR $k$ meets its *requirements* and its *Spec*. Its local soundness needs the guarantees it relies on. A pull of $v$ on such a bus is matched, by *balance*, by a push of $v$, whose requirement is the pull's guarantee. That push came from a *global term* (true outright), from an AIR whose requirements need no guarantee (constraints alone), from an *earlier* AIR (induction: this is where *Ordered* is used), or from AIR $k$ itself on a state bus, at a *lower rank*.
+    *Phase 1*, by strong induction on the AIR index $k$: every instance of AIR $k$ meets its *requirements* and its *Spec*. Its local soundness needs the guarantees it relies on. A pull of $v$ on such a bus is matched, by *balance*, by a push of $v$, whose requirement is the pull's guarantee. That push came from a *global term* (true outright), from an AIR whose requirements need no guarantee (constraints alone), or from an *earlier* AIR (induction: this is where *Ordered* is used).
   ]
 ][
   #proof-block[
-    *Phase 2*: now every requirement in the witness holds, so by balance every pull gets its guarantee, on every bus. That includes the pulls of *global terms* and on buses no AIR relies on (e.g., the padding).
+    *Phase 2*: now every requirement in the witness holds, so by balance every pull gets its guarantee, on every bus. That includes the pulls of *global terms* and on buses no AIR relies on (e.g., the padding, and the counted buses, where it says nothing).
   ]
 ]
-#speaker-note[
-  This is the theorem everything else plugs into. Once each AIR has a local proof and the ordering is checked, global soundness is free. Phase 1 is the only place ordering is used: a push an AIR relies on was made by an AIR whose requirements are already known, never by the AIR itself through the guarantee being proved; on a state bus, the rank plays that role. There is no separate base case: for the first AIR the earlier-AIR case cannot occur. Phase 2 needs no induction.
+
+= Buses Without a Meaning
+
+== Not Every Bus Can Have a Predicate
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([What a predicate needs], [
+    Someone must *prove* it: every push must establish the predicate from its own constraints and the guarantees it relies on. Then balance carries it to every pull.
+  ])
+
+  #example-panel([The memory bus], [
+    Main pulls $["LOAD", a, s, v]$. The predicate we would want: _$v$ is the word at address $a$ at step $s$ of the run_. Who pushes it? Mem, which only knows that its log is *sorted and consistent*. What the run's memory holds depends on *every* store of *every* Main row, in *every* segment.
+  ])
+][
+  #example-panel([The continuation bus], [
+    Wihtout memory, $["seg", 0, p c, c]$ mean _the run reaches this state after $"seg" dot N$ steps_, and each segment proved it for its end state from its own rows. With memory, a segment's end state is right only if its *loads* were: that depends on Mem, which depends on every segment.
+  ])
+
+  #corollary-note([What this means], [
+    These buses get *no predicate*: a pull is guaranteed nothing, a push owes nothing. What they mean is proved *after* system soundness, by *counting* their messages over the whole witness.
+  ])
 ]
 
-== In Lean: System Soundness
+== Balance Still Says Something: How Many
 
-```lean
-def Accepts (publics : ℕ → F) (w : sys.Witness F) : Prop :=
-  w.ConstraintsHold ∧ w.Balanced publics ∧ ∀ k, ∀ inst ∈ w.instances k, inst.publics = publics
+#cols(columns: (0.95fr, 1.05fr), gutter: 1.4em)[
+  #definition-block([Two ways to use balance], [
+    - *Quality*: every pull has a push, so what is pulled is true. This is all the guarantee argument uses, and it needs predicates.
+    - *Quantity*: every message is pushed exactly as many times as it is pulled. This needs no predicate at all.
+  ])
 
-def Soundness (channels : Channels F) (sys : System) (Spec : Fin sys.airs.length → Instance F → Prop) :
-    Prop :=
-  ∀ (publics : ℕ → F) (w : sys.Witness F), sys.Accepts publics w →
-    (∀ x ∈ w.interactions publics, x.Guarantees (channels x.busId) publics) ∧
-    (∀ k, ∀ inst ∈ w.instances k, Spec k inst)
-
-def Ordered (fs : FormalSystem F) : Prop :=
-  ∀ i j : Fin fs.system.airs.length, ∀ bus ∈ (fs.formal i).guaranteeBuses,
-    bus ∈ (fs.formal j).requirementBuses → j < i ∨ (j = i ∧ bus ∈ (fs.formal i).stateBuses)
-
-theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
-    fs.system.Soundness fs.channels fun k => (fs.formal k).Spec := by
-  ...
-```
-#speaker-note[
-  Accepts and Soundness are in namespace System, Ordered and soundness in FormalSystem. The theorem takes a formal system and a proof that it is ordered, and returns the soundness of the underlying system. Fin n is the type of indices below n.
+  #theorem-box([Lemma (`countP_push_eq_countP_pull`)], [
+    On a balanced bus where every multiplicity is $0$, $1$ or $-1$, each message is pushed exactly as often as it is pulled.
+  ])
+][
+  #set text(size: 0.85em)
+  #table(
+    columns: (1.2fr, 1fr),
+    stroke: 0.4pt + palette.frost-stroke,
+    inset: 6pt,
+    [*Cheat*], [*Why the counts differ*],
+    [segment 1 twice], [pushed once, pulled twice],
+    [a segment missing], [pulled, never pushed],
+    [a loop of segments beside the real chain], [a segment numbered $p - 1$ has no predecessor],
+    [a *phantom write* in Mem's log], [pushed, never pulled],
+    [a load Mem does not hold], [pulled, never pushed],
+  )
+  #v(0.3em)
+  #corollary-note([Guarantees cannot say], [
+    which instances exist, how many, or that nothing extra was added. Counting can.
+  ])
 ]
 
-= WIP:ZisK, End to End
+== Counted Buses in Lean
+
+#cols(columns: (1.05fr, 1fr), gutter: 1.4em)[
+  ```lean
+  def Channel.counted (name : String) (arity : ℕ) : Channel F where
+    name := name
+    arity := arity
+    Predicate _ _ := True
+
+  def mainContinuation : Channel (ZMod p) :=
+    Channel.counted "main continuation" 5
+  def memory : Channel (ZMod p) := Channel.counted "memory" 5
+  def memoryContinuation : Channel (ZMod p) :=
+    Channel.counted "memory continuation" 6
+  ```
+  #corollary-note([In the ordered system], [
+    No AIR relies on a counted bus, and no requirement needs a guarantee there: they are invisible to ordering.
+  ])
+][
+  #set text(size: 0.82em)
+  #table(
+    columns: (auto, 1fr),
+    stroke: 0.4pt + palette.frost-stroke,
+    inset: 6pt,
+    [*Bus*], [*Counting gives*],
+    [main continuation], [the Main segments are $0, dots, n - 1$, chained from `BOOT` to `END`],
+    [memory continuation], [the Mem segments form *one log* from the empty memory],
+    [memory], [Main's accesses are a *permutation* of Mem's log],
+  )
+  #v(0.3em)
+  #corollary-note([Two kinds of reasoning], [
+    *Predicates*: local, AIR by AIR, then ordering.
+
+    *Counting*: global, over the whole witness, after soundness.
+  ])
+]
+
+= ZisK, End to End
 
 == The Example System
 
-#align(center, zisk-system)
+#align(center, scale(86%, reflow: true, zisk-system))
 
 #cols(columns: (1.6fr, 1fr), gutter: 1.2em)[
   #example-panel([Setting], [
-    Over $FF_p$, $p$ prime, $p > 2^36$. A fixed program of `size` $<= 2^32$ steps using ADD, XOR, AND. Main runs it *in segments*, with any number of instances; two *global terms* on the state bus come from the public inputs.
+    Over $FF_p$, $p$ prime, $p > 2^36$ ($p > 2^39$ for memory). A *valid* program: ADD, XOR, AND, LTU, LT, EQ, PUBOUT; FLAG, COPYB; operands from immediates, *memory* or $c$; results *stored*. Main: segments of $N$ rows. Mem: segments of $M$ rows.
   ])
 ][
   #corollary-note([Legend], [
-    Blue: pushes (`proves`). Gold: pulls (`assumes`). Dashed pills: buses. Dotted: global terms.
+    Blue: pushes. Gold: pulls. Gold pills: buses with a predicate. Grey pills: *counted* buses. Dotted: global terms.
   ])
 ]
-#speaker-note[
-  Six AIRs, five buses. Every arrow corresponds to a bus term in the IR. Main is the only AIR that both pulls and pushes on the same bus, and that bus is declared as its state bus. The order used for the system is: the three tables, then BinaryAdd and Binary, then Main.
-]
 
-== Main State: From Segments to a Whole Run
+== Main: One Instruction per Row
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([Reachable states], [
-    Running the program from $(a_"in", b_"in")$: step $i$ computes $c = "program"(i)(a, b)$ and passes $(b, c)$ on.
-
-    $[p c, a, b]$ is *reachable* if $(a, b)$ are the operands at step $p c$ of that run.
+  #definition-block([A row:], [
+    - *Operands*: $a$, $b$ are an immediate from the ROM, a *word of memory* (`mem_load`), or the previous result $c$.
+    - *Operation*: external ones are pulled from the operation bus; FLAG and COPYB are run by Main itself.
+    - *Store*: $c$ may be stored to memory (`mem_store`).
+    - *Control flow*: jumps, branches on the flag, computed jumps:
+    $ p c' = s dot (c_0 + j_1) + (1 - s)(p c + j_2) + "flag" dot (j_1 - j_2) $
   ])
-
-  The state channel's predicate is "reachable from the public inputs".
 ][
-  #example-panel([Global terms], [
-    - *push* $[0, a_"in", b_"in"]$: true by definition (step 0).
-    - *pull* $["size", "prev"_"out", c_"out"]$: by Phase 2, it gets its guarantee, so this state is reachable.
+  #theorem-box([MainSpec: every row is one step _for its memory_], [
+    If the row's loads read memory $"mem"$, and the previous result is 32-bit limbs, the row takes #box[$(p c, c, "mem")$] to #box[$(p c', c', "mem"')$] by one step of the machine.
   ])
 
-  #theorem-box([Each Main instance], [
-    Pulls a reachable state; MainSpec says each row does one step; so the pushed end state is reachable.
+  #corollary-note([Why conditional], [
+    Main cannot know what memory holds. Whether its loads read the *run's* memory is proved later, for the whole system.
   ])
 ]
-#speaker-note[
-  This is how continuations become a statement about the whole run: the bus between segments carries the invariant "reachable", the global push is the base case, each Main instance is an inductive step, and the global pull reads off the final state.
+
+== Continuations
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([ZisK's protocol], [
+    Each segment, once per instance:
+    - pulls $["seg", 0, p c_"start", c_"prev"]$;
+    - pushes $[("seg" + 1)(1 - "last"), "last", p c_"next", c_"last"]$.
+    Global terms: push $[0, 0, "BOOT", 0]$, pull $[0, 1, "END", 0]$. The bus is *counted*.
+  ])
+
+  #corollary-note([The range check], [
+    $"seg" <= 2^36 \/ N - 1$: no wrap-around for $"seg" + 1$, and the run is at most $2^36$ steps.
+  ])
+][
+  #theorem-box([Counting (`chain_of_counts`)], [
+    The Main segments of an accepted proof are $0, 1, dots, n - 1$, one each, each starting where the one before ended, from `BOOT` with $c = 0$, the last ending at `END` with $c = 0$.
+  ])
+
+  #example-panel([No step in the message], [
+    Every segment has $N$ rows, so segment $k$ starts at step $k dot N$: \ `STEP = segment_number · N + SEGMENT_STEP`. ZisK's `segment_initial_step` equals `main_segment` $dot 2^24$ for its single Main air.
+  ])
+]
+
+== Public Outputs
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([As in ZisK's `zisk.pil`], [
+    For each output $i < 32$, a global term proves on the operation bus
+    $ ["PUBOUT", i, 0, "out"_i, "out"_i] $
+    where $"out"_i = (pub_(2i), pub_(2i+1))$. A program writes output $i$ by running `PUBOUT` with operands $i$, $v$.
+  ])
+][
+  #theorem-box([Two directions], [
+    + *Consistency* (guarantees): every `PUBOUT` the run executes writes the public value, since its pull's guarantee is that of the global push.
+    + *Completeness of outputs* (counting): every output is written. The global push needs a matching pull; only a Main row can pull it.
+  ])
+]
+
+== The Segments Form One Chain
+
+#theorem-box([Theorem (`chain_of_counts`, framework)], [
+  Segments each pull "segment $k$ starts with $b$" and push their successor's start, or the end. A global term pushes the start of segment 0. If every message is pushed as many times as it is pulled, the segments are exactly $0, 1, dots, n - 1$: one each, each starting where the one before ended.
+])
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #proof-block[
+    Segment 0's start is pushed once (the global term), so pulled once. If segment $k$ is unique, its push is the only push of segment $k + 1$'s start, so that is pulled at most once. A segment $k + 1$ needs a segment $k$ before it: no gaps.
+  ]
+][
+  #example-panel([Used twice in ZisK], [
+    - *Main* (`ziskSystem_segments`): from `BOOT_ADDR` to `END_PC_ADDR`.
+    - *Mem* (`ziskSystem_memSegments`, `chain_of_counts_mod`): no range check on the segment number, as in ZisK. Wrapping around $p$ would need $p$ segments: more interactions than a balanced bus has.
+  ])
+]
+
+= Memory
+
+== Memory in ZisK: Main Asks, Mem Answers
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([Main's side], [
+    ```pil
+    mem_load(addr: a_offset_imm0,
+        mem_step: main_step_to_mem_step(STEP, 0), value: a, sel: a_src_mem);
+    mem_load(addr: b_offset_imm0,
+        mem_step: main_step_to_mem_step(STEP, 1), value: b, sel: b_src_mem);
+    mem_store(addr: store_offset,
+        mem_step: main_step_to_mem_step(STEP, 2), value: c, sel: store_mem);
+    ```
+    Memory step $= 1 + 4 dot "STEP" + "slot"$: every access has its own step.
+  ])
+][
+  #definition-block([Mem's side], [
+    One row per access, *sorted by address, then by step*, each checked against the access before it:
+    ```pil
+    permutation_proves(MEMORY_ID,
+        [mem_op, addr, step, ...value], sel: is_access);
+    ```
+  ])
+
+  #corollary-note([A permutation, not a lookup], [
+    A lookup would let Mem hold rows nobody asked for. A *phantom write* would change what later reads return.
+  ])
+]
+
+== Mem: a Sorted, Consistent Log
+
+#cols(columns: (1.1fr, 1fr), gutter: 1.2em)[
+  ```pil
+  // sorted: a new address is higher, the same address later
+  is_access * (addr_changes * (delta_addr - delta_step) + delta_step
+      - (l_increment + 2**22 * h_increment + 1)) === 0;
+  (1 - addr_changes) * (addr - previous_addr) === 0;
+
+  // a read returns the access before at the same address,
+  // or 0 at a new address
+  is_access * rd * (value[i] - (1 - addr_changes) * previous_value[i]) === 0;
+
+  // padding repeats the access before it
+  is_padding * (addr - padding_addr) === 0;
+  ```
+][
+  #example-panel([`loopProg`, address 0], [
+    #set text(size: 0.85em)
+    #table(
+      columns: (auto, auto, auto, auto),
+      stroke: none,
+      inset: (x: 6pt, y: 3pt),
+      [*step*], [*op*], [*value*], [*checked against*],
+      [3], [write], [10], [new address],
+      [10], [read], [10], [write \@3 #sym.checkmark],
+      [13], [read], [10], [read \@10 #sym.checkmark],
+      [15], [write], [9], [—],
+      [17], [read], [9], [write \@15 #sym.checkmark],
+      [22], [read], [9], [read \@17 #sym.checkmark],
+    )
+  ])
+
+  #corollary-note([The $-1$ trick], [
+    The first access of the log compares against address $-1$, so it is always a new address, even at address $0$.
+  ])
+]
+
+== The Offline Memory Check
+
+#theorem-box([Theorem (`reads_of_log`, framework)], [
+  Let $R$ be a log sorted by address then step, where each read returns the value of the access just before it at its address, or $v_0$ at a new address. If $R$ is a permutation of a machine's accesses $A$, then every read of the machine returns
+  - the value of the *latest earlier access* to its address, with nothing in between; or
+  - $v_0$, if there is no earlier access to its address.
+])
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #proof-block[
+    Find the read in $R$. The entry just before it is at the same address, and then it is the latest earlier access to it, since $R$ is sorted; or at a lower address, and then nothing touched this address before.
+  ]
+][
+  #corollary-note([Pure], [
+    `PilLean/Arguments/Memory.lean`: accesses are natural numbers, values of any type. No field, no bus, no AIR.
+  ])
+]
+
+== From the Log to the Run
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([Two worlds], [
+    - The *run's memory*: what the machine really holds before step $t$, defined by the program.
+    - The *claimed accesses*: what Main's rows say they loaded and stored, chosen by the prover.
+    Mem's log only makes the claims consistent *with each other*.
+  ])
+
+  #example-panel([The bridge (`hstep`)], [
+    If a row's loads read the run's memory, its claimed store is the run's store: the ROM fixes where and whether, `MainSpec` fixes what ($c$).
+  ])
+][
+  #theorem-box([Theorem (`loads_of_log`, framework)], [
+    A machine running row by row, reads before writes, whose rows write what they claim once their reads are right: if its accesses are a log from the start, *every read returns the run's memory*.
+  ])
+
+  #proof-block[
+    Strong induction on the step of a read. The access before it is a write the run made, or a read that was right by induction, or there is none and the word is still $0$.
+  ]
+]
+
+== The Memory Proof, Layer by Layer
+
+#block[
+  #set text(size: 0.86em)
+  #table(
+    columns: (auto, auto, 1fr, auto),
+    stroke: 0.4pt + palette.frost-stroke,
+    inset: 6pt,
+    [], [*Theorem*], [*Says*], [*File*],
+    [G], [`ziskSystem_run`], [the run reaches `END` with $c = 0$; outputs written], [`Zisk/Correct`],
+    [F], [`run_of_rows`], [row $t$ of the proof is step $t$ of the run], [`Zisk/Correct`],
+    [E], [`loads_of_log`], [every load reads the run's memory], [`Arguments/Memory`],
+    [D], [`reads_of_logFrom`], [every read returns its predecessor's value], [`Arguments/Memory`],
+    [C], [`ziskSystem_memPerm`], [Main's accesses are Mem's log, each once], [`Zisk/MemoryBus`],
+    [B], [`ziskSystem_memLog`], [Mem's segments form one log from the start], [`Zisk/Segments`],
+    [A], [`memAir_segment`], [one Mem segment continues the log], [`Zisk/Airs/Mem`],
+  )
+]
+
+== Bounds Through the Bus
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([No range checks on `addr`, `step`], [
+    As in ZisK: every access in Mem's log is one Main makes (the permutation), so
+    - its address is an instruction's 32-bit offset: $< 2^32$;
+    - its step is $1 + 4 dot "STEP" + "slot" < 2^38$.
+    With increments $< 2^38$, "previous $+$ increment $+ 1$" stays below $p > 2^39$: the log's order is an order of *integers*.
+  ])
+][
+  #example-panel([ZisK also checks], [
+    - each segment's first and last address against its *region*, which keeps regions apart: we have one region;
+    - `segment_last_step`, a second bound on the clock: ours comes from the bus.
+  ])
+
+  #corollary-note([Each lemma states its bound], [
+    $p > 2^36$ for the system, $p > 2^39$ for memory; the final theorem takes the larger.
+  ])
+]
+
+== Our Mem and ZisK's
+
+#block[
+  #set text(size: 0.84em)
+  #table(
+    columns: (1fr, 0.9fr, 1.3fr),
+    stroke: 0.4pt + palette.frost-stroke,
+    inset: 6pt,
+    [*ZisK*], [*Ours*], [*Why*],
+    [`base_address`, `bytes` in messages], [none], [one region at address 0, aligned 8-byte words],
+    [`distance_base`, `distance_end`], [none], [they keep regions apart; the bus bounds our addresses],
+    [`last_step_chunks`], [none], [the bus bounds every step already],
+    [`delta_step + (1 - wr)`: reads may share a step], [strict steps], [every access of our Main has its own slot],
+    [padding: reads of the last word, cancelled by a lookup with `-padding_size`],
+    [unselected repeats (`is_access`)],
+    [counting needs multiplicities in $\{0, 1, -1\}$],
+
+    [`read_same_addr` column], [inline product], [our IR does not model degree limits],
+  )
 ]
 
 == The End-to-End Theorem
 
-#theorem-box([Theorem (ZisK example is correct)], [
-  Let $p > 2^36$ prime, a program with $0 < "size" <= 2^32$ steps using only ADD, XOR, AND. If the verifier accepts with public inputs $pub$, then
-  $ c_"out" = "run"("program", #h(0.2em) a_"in", #h(0.2em) b_"in")("size" - 1) $
-  where $a_"in" = (pub_0, pub_1)$, $b_"in" = (pub_2, pub_3)$, $c_"out" = (pub_4, pub_5)$ as 32-bit limbs.
+#theorem-box([Theorem (`ziskSystem_run`)], [
+  Let $p > 2^39$ prime, $0 < N <= "MAX_STEPS"$, $0 < M$, and a valid program. If the verifier accepts with public inputs $pub$, there is $n <= "MAX_STEPS"$ such that
+  + the run from `BOOT_ADDR`, with $c = 0$ and an *empty memory*, is at `END_PC_ADDR` with $c = 0$ after $n$ steps;
+  + every `PUBOUT` among those steps writes, to an index $i < 32$, the public output $"out"_i$;
+  + every public output is written, at some step $< n$.
 ])
 
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #example-panel([What it does _not_ depend on], [
-    - how many Main instances the prover used, or how big;
+    - how many Main and Mem instances, or how big;
     - how many BinaryAdd / Binary instances, or their padding;
     - the multiplicities of any table.
   ])
 ][
-  #corollary-note([Also proved], [
-    Row-level corollaries: an ADD row gets #box[$(a + b) mod 2^64$], XOR and AND likewise; with ADD on every row, results follow a Fibonacci sequence #box[mod $2^64$].
+  #corollary-note([How], [
+    System soundness gives every row's spec. Counting joins the segments and the memory log. The induction on memory steps makes every row a step of the run.
   ])
 ]
-#speaker-note[
-  This is the payoff: a statement purely about public inputs and the program, with all the trace freedom quantified away. The proof is about twenty lines on top of system soundness: take the final-state pull's guarantee and unfold "reachable".
+
+== Programs: What a Proof Says
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([Four example programs], [
+    - `sumProg`: $c = 2 + 3$, written to output 0.
+    - `maxProg`: LTU(3, 7), branch on the flag, write the larger.
+    - `jumpProg`: a computed jump to an address it computed.
+    - `loopProg`: $10 + 9 + dots + 1$, with the counter and the sum *in memory*.
+  ])
+
+  #theorem-box([E.g. `loopProg_outputs`], [
+    Every accepted proof of `loopProg` has #box[$"out"_0 = 55$] and #box[$"out"_i = 0$] for $i > 0$.
+  ])
+][
+  #proof-block[
+    The run is simulated over $NN$, with memory as a list of writes, and checked by `decide` in the kernel: 65 steps for `loopProg`. While $p c < 2^32$ it is the run in $FF_p$, and `ziskSystem_run` turns what it outputs into the public outputs.
+  ]
+
+  #corollary-note([Registers], [
+    `loopProg` keeps what ZisK keeps in registers in memory words: memory *is* our register file for now.
+  ])
 ]
 
 == What We Trust, Precisely
@@ -971,23 +1166,21 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
 #cols(columns: (1fr, 1fr), gutter: 1.4em)[
   #definition-block([Trusted (must be reviewed)], [
     - The *IR transcription* of each PIL AIR (hand-written today).
-    - The *channel predicates*: the meaning of each bus.
-    - The *final statement*: `run`, the public-input layout.
+    - The *channel predicates*. A counted bus trusts nothing.
+    - The *final statement*: the machine, the run, the public-output layout.
     - The model of *acceptance*: constraints + balance + shared publics.
   ])
 ][
   #theorem-box([Hypotheses of the theorem], [
-    - $p$ prime, $p > 2^36$;
-    - program size $<= 2^32$; only modelled ops;
+    - $p$ prime, $p > 2^39$;
+    - $0 < N <= "MAX_STEPS"$ rows per Main segment, $0 < M$ per Mem segment;
+    - a valid program: distinct addresses, modelled ops, 64-bit immediates, 32-bit store offsets;
     - total interactions per bus $< p$ (inside "balanced").
   ])
 
   #corollary-note([Not trusted], [
-    Every proof: about 2,200 lines of examples on a 1,100-line framework, all kernel-checked.
+    Every proof: about 5,700 lines for ZisK and 1,500 for small examples, on a 2,700-line framework, all kernel-checked.
   ])
-]
-#speaker-note[
-  Be explicit: the guarantee is only as good as the IR matching the real PIL and the channels saying what we mean. Automating the PIL-to-IR step would remove the first trusted item.
 ]
 
 = Status and Next Steps
@@ -999,26 +1192,26 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     - IR for expressions, AIRs, bus terms (row and instance scope), global terms.
     - Semantics: evaluation with wrap-around, constraints, interactions, acceptance.
     - Channels, balance, and the push/pull lemma (adapted from Clean).
-    - Local AIR soundness; ordered system soundness, including state buses with ranks.
+    - Local AIR soundness; ordered system soundness.
+    - *Counting*: pushes equal pulls; counted channels.
+    - *Arguments*: chains of segments; the offline memory check.
   ])
 ][
-  #example-panel([Examples (done)], [
-    - std: lookups, direct updates, range checks, the generic range table.
-    - ZisK: BinaryTable, Binary (xor, and), BinaryAdd, Rom, simplified Main.
-    - End-to-end theorem from public inputs.
+  #example-panel([ZisK (done)], [
+    - BinaryTable and Binary (xor, and, ltu, lt, eq), BinaryAdd, Rom.
+    - Main: control flow, operands from memory, stores, FLAG/COPYB, continuations, PUBOUT.
+    - *Mem*: the sorted log, its continuations, the memory proof.
+    - End-to-end theorem; four example programs, one with a loop.
   ])
 
   #corollary-note([Not modelled yet], [
-    Airgroups, proof values, global constraints.
+    Registers in Main, memory regions, unaligned accesses (MemAlign), precompiles, more operations, airgroups, proof values.
   ])
-]
-#speaker-note[
-  Summary of what exists in the repo today. The framework is small; most of the effort so far has gone into getting the abstractions right (channels, ordering, state buses) so that the examples are routine.
 ]
 
 == Lessons from the Proofs
 
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+#cols(columns: (1fr, 1fr, 1fr), gutter: 0.9em)[
   #example-panel([Multiplicities are values, not keywords], [
     Only $m = -1$ is a pull. Selectors of `assumes` terms must be boolean, or the term carries a proof obligation.
   ])
@@ -1028,23 +1221,29 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   ])
 ][
   #example-panel([Specs are contracts], [
-    BinaryAdd promises a sum only for 32-bit operands; Main supplies the range checks. The channel makes that split visible.
+    BinaryAdd promises a sum only for 32-bit operands; Main's operands are 32-bit by induction along the run.
   ])
 
   #example-panel([Tables must say what they contain], [
-    The binary table's meaning includes _which_ op codes it holds; otherwise a lookup with any op proves nothing about it.
+    The binary table's meaning includes _which_ op codes it holds; otherwise a lookup with any op proves nothing.
   ])
-]
-#speaker-note[
-  These are the things that writing the proofs forced us to make precise. Each of them corresponds to an assumption that is implicit in the PIL and explicit in Lean.
+][
+  #example-panel([Not every bus has a meaning], [
+    Memory and continuations carry no predicate: no AIR could prove one. Balance still *counts* their messages.
+  ])
+
+  #example-panel([Bounds can come through the bus], [
+    Mem needs no range checks on addresses and steps: every access is one Main made.
+  ])
 ]
 
 == Possible Next Steps
 
 #cols(columns: (1fr, 1fr, 1fr), gutter: 0.9em)[
   #definition-block([Coverage], [
-    - Airgroups, proof values, global constraints.
-    - More ZisK operations and AIRs; the full Main.
+    - *Registers* in Main, flushed through the memory bus, as in ZisK.
+    - Memory regions (`base_address`), MemAlign, precompiles.
+    - More operations; real programs; airgroups, proof values.
   ])
 ][
   #definition-block([Trust base], [
@@ -1061,11 +1260,5 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
 #formula-display[
   Discussion: which of these matters most for us?
 ]
-#speaker-note[
-  These are directions for discussion, not commitments. The highest-leverage item is probably IR extraction from pilout, since it removes hand transcription from the trusted base.
-]
 
 #ending-slide[Questions?]
-#speaker-note[
-  Open the floor. Useful follow-ups: walk through one proof in Lean live, or look at how a new operation would be added (a clause in OpSpec plus one AIR proof).
-]
