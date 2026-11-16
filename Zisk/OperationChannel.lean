@@ -28,11 +28,6 @@ variable {p : ℕ}
 /-- The number a pair of 32-bit limbs stands for. -/
 def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 
-/-- The external operations modelled so far. -/
-def modelledOps : List ℕ :=
-  [OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT,
-    OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W]
-
 /-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
 def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
 
@@ -56,6 +51,62 @@ theorem opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_
     OpPublic publics op a b :=
   fun h' => absurd h' h
 
+/-- Reverses the bits of a byte: `x.reverse_bits()`. -/
+def revByte (x : ℕ) : ℕ := ∑ j ∈ Finset.range 8, x / 2 ^ j % 2 * 2 ^ (7 - j)
+
+/-- Reverses the bits of each of the `n` low bytes of `x`. -/
+def brevBytes (n x : ℕ) : ℕ := ∑ k ∈ Finset.range n, revByte (x / 256 ^ k % 256) * 256 ^ k
+
+/-- What binary operation `op` computes on `w`-bit values `a` and `b`. Signed operations read
+their operands in two's complement (`toSignedW`). -/
+def aluResult (w op a b : ℕ) : ℕ :=
+  if op = OP_MINU then (if a < b then a else b)
+  else if op = OP_MIN then (if toSignedW w a < toSignedW w b then a else b)
+  else if op = OP_MAXU then (if b < a then a else b)
+  else if op = OP_MAX then (if toSignedW w b < toSignedW w a then a else b)
+  else if op = OP_LTU then (if a < b then 1 else 0)
+  else if op = OP_LT then (if toSignedW w a < toSignedW w b then 1 else 0)
+  else if op = OP_GT then (if toSignedW w b < toSignedW w a then 1 else 0)
+  else if op = OP_EQ then (if a = b then 1 else 0)
+  else if op = OP_ADD then (a + b) % 2 ^ w
+  else if op = OP_SUB then (a + 2 ^ w - b) % 2 ^ w
+  else if op = OP_LEU then (if a ≤ b then 1 else 0)
+  else if op = OP_LE then (if toSignedW w a ≤ toSignedW w b then 1 else 0)
+  else if op = OP_AND then a &&& b
+  else if op = OP_OR then a ||| b
+  else if op = OP_XOR then a ^^^ b
+  else if op = OP_LT_ABS_NP then (if 2 ^ w - a < b then 1 else 0)
+  else if op = OP_LT_ABS_PN then (if a < 2 ^ w - b then 1 else 0)
+  else if op = OP_BREV8 then brevBytes (w / 8) b
+  else if op = OP_ANDN then a &&& (b ^^^ (2 ^ w - 1))
+  else if op = OP_ORN then a ||| (b ^^^ (2 ^ w - 1))
+  else if op = OP_XNOR then (a ^^^ b) ^^^ (2 ^ w - 1)
+  else if op = OP_SH1ADD then (a * 2 + b) % 2 ^ w
+  else if op = OP_SH2ADD then (a * 4 + b) % 2 ^ w
+  else if op = OP_SH3ADD then (a * 8 + b) % 2 ^ w
+  else if op = OP_UNAL8 then (if (a ||| b) % 8 = 0 then 0 else 1)
+  else 0
+
+/-- The binary operations on 64-bit values. -/
+def aluOps : List ℕ :=
+  [OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE,
+    OP_AND, OP_OR, OP_XOR, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_BREV8, OP_ANDN, OP_ORN, OP_XNOR,
+    OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_UNAL8]
+
+/-- The binary operations with a 32-bit variant. -/
+def wOps : List ℕ :=
+  [OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE]
+
+/-- The binary operations whose result is a comparison, 0 or 1, returned as their flag too. -/
+def cmpOps : List ℕ :=
+  [OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LEU, OP_LE, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_UNAL8]
+
+/-- What the 32-bit variant of `op` computes: `op` on the low 32 bits of `a` and `b`, the result
+sign-extended to 64 bits unless it is a comparison. -/
+def wResult (op a b : ℕ) : ℕ :=
+  if op ∈ cmpOps then aluResult 32 op (a % 2 ^ 32) (b % 2 ^ 32)
+  else sext32 (aluResult 32 op (a % 2 ^ 32) (b % 2 ^ 32))
+
 /-- What multiplication `op` computes on 64-bit values. The low 64 bits of a product are the same,
 signed or unsigned. -/
 def mulResult (op a b : ℕ) : ℕ :=
@@ -67,25 +118,74 @@ def mulResult (op a b : ℕ) : ℕ :=
   else if op = OP_MUL_W then sext32 (a * b % 2 ^ 32)
   else 0
 
+/-- The multiplications. -/
+def mulOps : List ℕ := [OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W]
+
+/-- The external operations modelled so far. -/
+def modelledOps : List ℕ := aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps
+
 /-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
 def opResult (op a b : ℕ) : ℕ :=
-  if op = OP_ADD then (a + b) % 2 ^ 64
-  else if op = OP_XOR then a ^^^ b
-  else if op = OP_AND then a &&& b
-  else if op = OP_LTU then (if a < b then 1 else 0)
-  else if op = OP_LT then (if toSigned64 a < toSigned64 b then 1 else 0)
-  else if op = OP_GT then (if toSigned64 b < toSigned64 a then 1 else 0)
-  else if op = OP_EQ then (if a = b then 1 else 0)
-  else if op = OP_LT_ABS_NP then (if 2 ^ 64 - a < b then 1 else 0)
-  else if op = OP_LT_ABS_PN then (if a < 2 ^ 64 - b then 1 else 0)
-  else if op = OP_PUBOUT then b
+  if op = OP_PUBOUT then b
+  else if op ∈ aluOps then aluResult 64 op a b
+  else if 0x10 ≤ op ∧ op - 0x10 ∈ wOps then wResult (op - 0x10) a b
   else mulResult op a b
 
-/-- The flag operation `op` returns. -/
+/-- The flag operation `op` returns: its result for a comparison, or the 32-bit variant of one,
+and 0 otherwise. -/
 def opFlag (op a b : ℕ) : ℕ :=
-  if op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ op = OP_EQ ∨ op = OP_LT_ABS_NP ∨ op = OP_LT_ABS_PN then
-    opResult op a b
+  if op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps) then opResult op a b
   else 0
+
+/-- On a multiplication, the operation computes `mulResult` and returns flag 0. -/
+theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
+    opResult op a b = mulResult op a b ∧ opFlag op a b = 0 := by
+  simp only [mulOps, List.mem_cons, List.not_mem_nil, or_false] at h
+  have h1 : ¬ op = OP_PUBOUT := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h2 : ¬ op ∈ aluOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps) := by
+    rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
+    rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  simp only [opResult, opFlag, h1, h2, h3, h4, ite_false, and_self]
+
+/-- On a 64-bit binary operation, the operation computes `aluResult 64`, and returns it as its
+flag if it is a comparison. -/
+theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
+    opResult op a b = aluResult 64 op a b ∧
+      opFlag op a b = if op ∈ cmpOps then aluResult 64 op a b else 0 := by
+  have h' := h
+  simp only [aluOps, List.mem_cons, List.not_mem_nil, or_false] at h'
+  have h1 : ¬ op = OP_PUBOUT := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps) := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have e : opResult op a b = aluResult 64 op a b := by simp only [opResult, h1, h, ite_false, ite_true]
+  refine ⟨e, ?_⟩
+  simp only [opFlag, h3, or_false, e]
+
+/-- On the 32-bit variant of a binary operation, the operation computes `wResult`, and returns
+it as its flag if it is a comparison. -/
+theorem opResult_of_w {op a b : ℕ} (h : op ∈ wOps) :
+    opResult (op + 0x10) a b = wResult op a b ∧
+      opFlag (op + 0x10) a b = if op ∈ cmpOps then wResult op a b else 0 := by
+  have h' := h
+  simp only [wOps, List.mem_cons, List.not_mem_nil, or_false] at h'
+  have h1 : ¬ op + 0x10 = OP_PUBOUT := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h2 : ¬ op + 0x10 ∈ aluOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h4 : ¬ op + 0x10 ∈ cmpOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h3 : 0x10 ≤ op + 0x10 ∧ op + 0x10 - 0x10 ∈ wOps := ⟨by omega, by simpa using h⟩
+  have e : opResult (op + 0x10) a b = wResult op a b := by
+    simp only [opResult, h1, h2, ite_false, Nat.add_sub_cancel, h, and_true,
+      show 0x10 ≤ op + 0x10 by omega, ite_true]
+  refine ⟨e, ?_⟩
+  simp only [opFlag, h4, false_or, Nat.add_sub_cancel, e, show 0x10 ≤ op + 0x10 by omega, h,
+    true_and]
 
 /-- What the operation computes. -/
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=
@@ -94,8 +194,10 @@ def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p
 
 /-- Every modelled op code fits in a byte. -/
 theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
-  simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP,
-    OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
+  simp [modelledOps, aluOps, wOps, mulOps, OP_PUBOUT, OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU,
+    OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE, OP_AND, OP_OR, OP_XOR, OP_LT_ABS_NP,
+    OP_LT_ABS_PN, OP_BREV8, OP_ANDN, OP_ORN, OP_XNOR, OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_UNAL8,
+    OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
   omega
 
 /-- What a modelled operation computes, read off its op code. -/

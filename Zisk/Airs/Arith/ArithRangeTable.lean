@@ -8,50 +8,15 @@ import Zisk.Operations
 /-!
 # The arithmetic range table
 
-ZisK's `state-machines/arith/pil/arith_range_table.pil`: the ranges Arith checks its chunks and
-carries against.
-
-```
-const int ARITH_RANGE_CARRY = 100;
-
-airtemplate ArithRangeTable(const int N) {
-    const int MIN_CARRY_RANGE = -262142;
-    const int MAX_CARRY_RANGE = 262142;
-    const int CARRY_RANGE_SIZE = MAX_CARRY_RANGE - MIN_CARRY_RANGE + 1;
-
-    const int FULL = 2**16;
-    const int POS = 2**15;
-    const int NEG = 2**15;
-
-    const int FULL_RANGES = 12;
-    const int POS_RANGES = 3;
-    const int NEG_RANGES = 5;
-
-    const int ROWS = FULL_RANGES * FULL + POS_RANGES * POS + NEG_RANGES * NEG + CARRY_RANGE_SIZE;
-
-    col fixed RANGE_ID = [1:FULL, 3:FULL..6:FULL, 8:FULL, 10:FULL..12:FULL, 14:FULL, 16:FULL, 18:FULL,
-                          9:POS, 13:POS, 15:POS,
-                          0:NEG, 2:NEG, 7:NEG, 17:NEG, 19:NEG,
-                          ARITH_RANGE_CARRY...];
-
-    col fixed RANGE_VALUES = [[0x0000..0xFFFF]:FULL_RANGES,
-                              [0x0000..0x7FFF]:POS_RANGES,
-                              [0x8000..0xFFFF]:NEG_RANGES,
-                              [MIN_CARRY_RANGE..MAX_CARRY_RANGE]...];
-
-    col witness multiplicity;
-
-    lookup_proves(ARITH_RANGE_TABLE_ID, [RANGE_ID, RANGE_VALUES], multiplicity);
-}
-
-function arith_range_table_assumes(const expr range_type, const expr value) {
-    lookup_assumes(ARITH_RANGE_TABLE_ID, [range_type, value]);
-}
-```
+The ranges Arith checks its chunks and carries against.
 
 The table has 20 *slots*, each a range: `FULL` (a 16-bit chunk), `POS` (a 16-bit chunk with its
 top bit clear) or `NEG` (one with its top bit set), and one carry range, signed. Arith reads the
 range of a chunk at a slot it computes from its flags (`Zisk.Arith`).
+
+## Differences from ZisK
+
+* `arith_range_table_assumes` has its selector fixed to 1, as Arith calls it.
 -/
 
 namespace Zisk
@@ -104,13 +69,13 @@ def arithRange : Channel (ZMod p) where
 
 /-- `arith_range_table_assumes(range_type, value)` -/
 @[simp] def arithRangeCheck (rangeType value : Expr) : BusTerm :=
-  lookupAssumes ARITH_RANGE_TABLE_ID [rangeType, value]
+  lookupAssumes ARITH_RANGE_TABLE_BUS_ID [rangeType, value]
 
 /-- What a range check lets its AIR assume: the value is in the range of its slot, or a carry. -/
 theorem arithRangeCheck_guarantees {channels : Channels (ZMod p)}
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw)
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw)
     {rid v : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
-    (g : ((arithRangeCheck rid v).eval env i).Guarantees (channels ARITH_RANGE_TABLE_ID) publics) :
+    (g : ((arithRangeCheck rid v).eval env i).Guarantees (channels ARITH_RANGE_TABLE_BUS_ID) publics) :
     ((rid.eval env i).val < 20 ∧ InArithRange (slotRange (rid.eval env i).val) (v.eval env i).val) ∨
       ((rid.eval env i).val = ARITH_RANGE_CARRY ∧
         ∃ c : ℤ, -(MAX_CARRY : ℤ) ≤ c ∧ c ≤ MAX_CARRY ∧ v.eval env i = (c : ZMod p)) := by
@@ -119,9 +84,9 @@ theorem arithRangeCheck_guarantees {channels : Channels (ZMod p)}
 
 /-- A range check is a pull: it adds no requirement. -/
 theorem arithRangeCheck_requirements {channels : Channels (ZMod p)}
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw) (rid v : Expr)
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (rid v : Expr)
     (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
-    ((arithRangeCheck rid v).eval env i).Requirements (channels ARITH_RANGE_TABLE_ID) publics :=
+    ((arithRangeCheck rid v).eval env i).Requirements (channels ARITH_RANGE_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := arithRangeCheck ..) h_range rfl (by simp)
 
 /-- A check at a slot whose range is known: the value is in it. -/
@@ -190,7 +155,7 @@ def arithRangeTableAir : Air where
   witness := ["multiplicity"]
   fixed := [{ name := "RANGE_ID", value := fun i => (rangeTableId i : ℤ) },
     { name := "RANGE_VALUES", value := rangeTableValue }]
-  busTerms := [lookupProves ARITH_RANGE_TABLE_ID [.fixed 0 0, .fixed 1 0] (.witness 0 0)]
+  busTerms := [lookupProves ARITH_RANGE_TABLE_BUS_ID [.fixed 0 0, .fixed 1 0] (.witness 0 0)]
 
 /-- Row `i` of the table is in the range it names: a value of the range of its slot, or a
 carry. -/
@@ -232,7 +197,7 @@ theorem arithRangeTable_row (i : ℕ) :
 pushes `[RANGE_ID, RANGE_VALUES]`, a value in the range of its slot, or a carry, whatever its
 multiplicity. Its slots and values are natural numbers read back from the field, below `2¹⁶`. -/
 theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
     arithRangeTableAir.Soundness channels [] fun _ => True := by
   apply Air.soundness_of_rows
   · intro inst _ _ i hi x hx
@@ -261,7 +226,7 @@ theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `arithRange`. -/
 def arithRangeTableFormal (channels : Channels (ZMod p))
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
     FormalAir (ZMod p) channels where
   air := arithRangeTableAir
   guaranteeBuses := []

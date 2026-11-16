@@ -1,0 +1,35 @@
+import Mathlib.Data.Nat.Notation
+
+/-!
+# Bus IDs
+
+The IDs of the buses the modelled AIRs use.
+-/
+
+namespace Zisk
+
+/-- The bus ID for operation messages. -/
+def OPERATION_BUS_ID : ℕ := 5000
+
+/-- The bus ID of Main's continuations. -/
+def MAIN_CONTINUATION_BUS_ID : ℕ := 1000
+
+/-- The bus ID of the memory's continuations. -/
+def MEMORY_CONTINUATION_BUS_ID : ℕ := 11
+
+/-- The bus ID of the ROM. -/
+def ROM_BUS_ID : ℕ := 7890
+
+/-- The bus ID of memory accesses. -/
+def MEMORY_BUS_ID : ℕ := 10
+
+/-- The bus ID of the arithmetic table. -/
+def ARITH_TABLE_BUS_ID : ℕ := 331
+
+/-- The bus ID of the arithmetic range table. -/
+def ARITH_RANGE_TABLE_BUS_ID : ℕ := 330
+
+/-- The bus ID of the binary table. -/
+def BINARY_TABLE_BUS_ID : ℕ := 125
+
+end Zisk

@@ -53,47 +53,47 @@ theorem ziskSystem_memMsgPerm
       (((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.accesses M)).map accessMsg) := by
   -- no global term is on the memory bus
   have hglobal : ∀ x ∈ (ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics,
-      x.busId ≠ MEMORY_ID := by
+      x.busId ≠ MEMORY_BUS_ID := by
     intro x hx
     simp only [System.globalInteractions, FormalSystem.system, ziskSystem, List.map_append,
       List.mem_append, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false,
       List.map_map, List.mem_map, List.mem_range, Function.comp_def] at hx
     rcases hx with (rfl | rfl | rfl) | ⟨j, -, rfl⟩ <;>
       simp [BusTerm.eval, Main.initialState, Main.finalState, Mem.memoryStart, publicOutputTerm,
-        MEMORY_ID, MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID, OPERATION_BUS_ID]
+        MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
   -- Mem pushes its accesses, Main pushes nothing, and the other AIRs have no ledger
   have hpush : ∀ j, j ≠ memIndex N M hM prog hprog → ∀ inst,
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_ID inst = [] := by
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_BUS_ID inst = [] := by
     intro j hj inst
     by_cases hj' : j = mainIndex N M hM prog hprog
     · rw [hj']
       simp [FormalAir.ledgerPushes, (ziskSystem_formal_main N M hM prog hprog).1,
-        (ziskSystem_formal_main N M hM prog hprog).2.1, Main.pushes, MEMORY_ID,
-        MAIN_CONTINUATION_ID]
+        (ziskSystem_formal_main N M hM prog hprog).2.1, Main.pushes, MEMORY_BUS_ID,
+        MAIN_CONTINUATION_BUS_ID]
     · exact (ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (absurd · hj') inst).1
   -- Main pulls its accesses, Mem pulls nothing, and the other AIRs have no ledger
   have hpull : ∀ j, j ≠ mainIndex N M hM prog hprog → ∀ inst,
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_ID inst = [] := by
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_BUS_ID inst = [] := by
     intro j hj inst
     by_cases hj' : j = memIndex N M hM prog hprog
     · rw [hj']
       simp [FormalAir.ledgerPulls, (ziskSystem_formal_mem N M hM prog hprog).1,
-        (ziskSystem_formal_mem N M hM prog hprog).2.2, Mem.pulls, MEMORY_ID,
-        MEMORY_CONTINUATION_ID]
+        (ziskSystem_formal_mem N M hM prog hprog).2.2, Mem.pulls, MEMORY_BUS_ID,
+        MEMORY_CONTINUATION_BUS_ID]
     · exact (ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj') (absurd · hj) inst).2
   have hm : ((ziskSystem (p := p) N M hM prog hprog).formal
-      (memIndex N M hM prog hprog)).ledgerPushes MEMORY_ID =
+      (memIndex N M hM prog hprog)).ledgerPushes MEMORY_BUS_ID =
       fun inst => (Mem.accesses M inst).map accessMsg := by
     funext inst
     simp [FormalAir.ledgerPushes, (ziskSystem_formal_mem N M hM prog hprog).1,
       (ziskSystem_formal_mem N M hM prog hprog).2.1, Mem.pushes]
   have hn : ((ziskSystem (p := p) N M hM prog hprog).formal
-      (mainIndex N M hM prog hprog)).ledgerPulls MEMORY_ID =
+      (mainIndex N M hM prog hprog)).ledgerPulls MEMORY_BUS_ID =
       fun inst => (Main.accesses N inst).map accessMsg := by
     funext inst
     simp [FormalAir.ledgerPulls, (ziskSystem_formal_main N M hM prog hprog).1,
-      (ziskSystem_formal_main N M hM prog hprog).2.2, Main.pulls, MEMORY_ID, MAIN_CONTINUATION_ID]
-  have h := (ziskSystem_matched accepts (bus := MEMORY_ID) (by simp)).1
+      (ziskSystem_formal_main N M hM prog hprog).2.2, Main.pulls, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID]
+  have h := (ziskSystem_matched accepts (bus := MEMORY_BUS_ID) (by simp)).1
   rw [System.Witness.pushed_eq_single _ _ _ _ _ hpush,
     System.Witness.pulled_eq_single _ _ _ _ _ hpull, pushesOn_eq_nil hglobal,
     pullsOn_eq_nil hglobal, hm, hn, List.nil_append, List.nil_append] at h

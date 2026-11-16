@@ -9,38 +9,15 @@ import PilLean.Utils.ZMod
 /-!
 # BinaryAdd
 
-ZisK's `state-machines/binary/pil/binary_add.pil` at `v1.2.0-alpha`, with `RC = 2`, written out
-as IR:
-
-```
-airtemplate BinaryAdd(const int N = 2**21, const int RC = 2) {
-    col witness bits(32) a[RC];
-    col witness bits(32) b[RC];
-    col witness bits(16) c_chunks[RC*2];
-    col witness bits(1) cout[RC];
-    const expr c[RC];
-
-    for (int i = 0; i < RC; i++) {
-        cout[i] * (1 - cout[i]) === 0;
-        expr left = a[i] + b[i];
-        if (i > 0) {
-            left = left + cout[i-1];
-        }
-        left === cout[i] * 2 ** 32 + c_chunks[i * 2 + 1] * 2 ** 16 + c_chunks[i * 2];
-        c[i] = c_chunks[i * 2 + 1] * 2 ** 16 + c_chunks[i * 2];
-        range_check(expression: c_chunks[i * 2], min: 0, max: 2**16 - 1);
-        range_check(expression: c_chunks[i * 2 + 1], min: 0, max: 2**16 - 1);
-    }
-
-    proves_operation(op: OP_ADD, a:, b:, c:);
-
-    airval padding_size;
-    assumes_padding_operation(op: OP_ADD, padding_size:);
-}
-```
+64-bit additions, in two 32-bit limbs chained by a carry.
 
 Every row proves one addition. The AIR does not range-check `a` and `b`, so what it proves is
 conditional: if the operand limbs are below 2³², the result limbs encode the sum modulo 2⁶⁴.
+
+## Differences from ZisK
+
+* `RC = 2`, one operation per row (`lanes_x_row = 1`) and no `SH3ADD` lanes (`sh3add_x_row = 0`):
+  every row proves `ADD`. Binary proves `SH3ADD` instead.
 -/
 
 namespace Zisk
@@ -184,10 +161,11 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
       (range 3 (by omega)) ha0 ha1 hb0 hb1
     norm_num at this ⊢
     have hp := (Fact.out : 2 ^ 36 < p)
-    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [modelledOps])).2
-      ⟨?_, ?_, opPublic_of_ne (by simp [OP_ADD, OP_PUBOUT])⟩⟩
-    · rw [this.2.2]; simp [opResult]
-    · simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN]
+    have hadd : OP_ADD ∈ aluOps := by simp [aluOps]
+    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+      ⟨?_, ?_, opPublic_of_ne (by simp [opcodes])⟩⟩
+    · rw [this.2.2, (opResult_of_alu hadd).1]; simp [aluResult, opcodes]
+    · rw [(opResult_of_alu hadd).2]; simp [cmpOps, opcodes]
   · intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
@@ -196,9 +174,10 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     have hp := (Fact.out : 2 ^ 36 < p)
-    exact (opSpec_iff (by omega) (by simp [modelledOps])).2
-      ⟨by simp [opResult], by simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN],
-        opPublic_of_ne (by simp [OP_ADD, OP_PUBOUT])⟩
+    have hadd := opResult_of_alu (op := OP_ADD) (a := 0) (b := 0) (by simp [aluOps])
+    exact (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+      ⟨by rw [hadd.1]; simp [aluResult, opcodes], by rw [hadd.2]; simp [cmpOps, opcodes],
+        opPublic_of_ne (by simp [opcodes])⟩
   · intros
     trivial
 

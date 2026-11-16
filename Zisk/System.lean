@@ -1,12 +1,12 @@
 import PilLean.Security.BusTerm
 import PilLean.Security.System
 import PilLean.Std.RangeTable
-import Zisk.Airs.BinaryTable
-import Zisk.Airs.BinaryAdd
-import Zisk.Airs.Binary
-import Zisk.Airs.ArithTable
-import Zisk.Airs.ArithRangeTable
-import Zisk.Airs.Arith
+import Zisk.Airs.Binary.BinaryTable
+import Zisk.Airs.Binary.BinaryAdd
+import Zisk.Airs.Binary.Binary
+import Zisk.Airs.Arith.ArithTable
+import Zisk.Airs.Arith.ArithRangeTable
+import Zisk.Airs.Arith.Arith
 import Zisk.Airs.Rom
 import Zisk.Airs.Mem
 import Zisk.Airs.Main
@@ -81,11 +81,11 @@ def channel (prog : Program) : ℕ → Channel (ZMod p) :=
     if busId = OPERATION_BUS_ID then operation
     else if busId = BINARY_TABLE_BUS_ID then binaryTable
     else if busId = ROM_BUS_ID then romChannel prog
-    else if busId = MAIN_CONTINUATION_ID then mainContinuation
-    else if busId = MEMORY_ID then memory
-    else if busId = MEMORY_CONTINUATION_ID then memoryContinuation
-    else if busId = ARITH_TABLE_ID then arithTable
-    else if busId = ARITH_RANGE_TABLE_ID then arithRange
+    else if busId = MAIN_CONTINUATION_BUS_ID then mainContinuation
+    else if busId = MEMORY_BUS_ID then memory
+    else if busId = MEMORY_CONTINUATION_BUS_ID then memoryContinuation
+    else if busId = ARITH_TABLE_BUS_ID then arithTable
+    else if busId = ARITH_RANGE_TABLE_BUS_ID then arithRange
     else unused
 
 def channels (prog : Program) : Channels (ZMod p) :=
@@ -114,52 +114,52 @@ variable {prog : Program}
     show ROM_BUS_ID ≠ OPERATION_BUS_ID by decide, show ROM_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide]
 
 @[simp] theorem channels_continuation :
-    channels (p := p) prog MAIN_CONTINUATION_ID =
+    channels (p := p) prog MAIN_CONTINUATION_BUS_ID =
       (mainContinuation (p := p)).toRaw := by
   simp [channels, channel,
-    withRanges_of_lt _ (show MAIN_CONTINUATION_ID < RANGE_BUS_ID_BASE by decide),
-    show MAIN_CONTINUATION_ID ≠ OPERATION_BUS_ID by decide,
-    show MAIN_CONTINUATION_ID ≠ BINARY_TABLE_BUS_ID by decide,
-    show MAIN_CONTINUATION_ID ≠ ROM_BUS_ID by decide]
+    withRanges_of_lt _ (show MAIN_CONTINUATION_BUS_ID < RANGE_BUS_ID_BASE by decide),
+    show MAIN_CONTINUATION_BUS_ID ≠ OPERATION_BUS_ID by decide,
+    show MAIN_CONTINUATION_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show MAIN_CONTINUATION_BUS_ID ≠ ROM_BUS_ID by decide]
 
 @[simp] theorem channels_memory :
-    channels (p := p) prog MEMORY_ID = (memory (p := p)).toRaw := by
-  simp [channels, channel, withRanges_of_lt _ (show MEMORY_ID < RANGE_BUS_ID_BASE by decide),
-    show MEMORY_ID ≠ OPERATION_BUS_ID by decide, show MEMORY_ID ≠ BINARY_TABLE_BUS_ID by decide,
-    show MEMORY_ID ≠ ROM_BUS_ID by decide, show MEMORY_ID ≠ MAIN_CONTINUATION_ID by decide]
+    channels (p := p) prog MEMORY_BUS_ID = (memory (p := p)).toRaw := by
+  simp [channels, channel, withRanges_of_lt _ (show MEMORY_BUS_ID < RANGE_BUS_ID_BASE by decide),
+    show MEMORY_BUS_ID ≠ OPERATION_BUS_ID by decide, show MEMORY_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show MEMORY_BUS_ID ≠ ROM_BUS_ID by decide, show MEMORY_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide]
 
 @[simp] theorem channels_memoryContinuation :
-    channels (p := p) prog MEMORY_CONTINUATION_ID =
+    channels (p := p) prog MEMORY_CONTINUATION_BUS_ID =
       (memoryContinuation (p := p)).toRaw := by
   simp [channels, channel,
-    withRanges_of_lt _ (show MEMORY_CONTINUATION_ID < RANGE_BUS_ID_BASE by decide),
-    show MEMORY_CONTINUATION_ID ≠ OPERATION_BUS_ID by decide,
-    show MEMORY_CONTINUATION_ID ≠ BINARY_TABLE_BUS_ID by decide,
-    show MEMORY_CONTINUATION_ID ≠ ROM_BUS_ID by decide,
-    show MEMORY_CONTINUATION_ID ≠ MAIN_CONTINUATION_ID by decide,
-    show MEMORY_CONTINUATION_ID ≠ MEMORY_ID by decide]
+    withRanges_of_lt _ (show MEMORY_CONTINUATION_BUS_ID < RANGE_BUS_ID_BASE by decide),
+    show MEMORY_CONTINUATION_BUS_ID ≠ OPERATION_BUS_ID by decide,
+    show MEMORY_CONTINUATION_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show MEMORY_CONTINUATION_BUS_ID ≠ ROM_BUS_ID by decide,
+    show MEMORY_CONTINUATION_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide,
+    show MEMORY_CONTINUATION_BUS_ID ≠ MEMORY_BUS_ID by decide]
 
 @[simp] theorem channels_arithTable :
-    channels (p := p) prog ARITH_TABLE_ID = (arithTable (p := p)).toRaw := by
-  simp [channels, channel, withRanges_of_lt _ (show ARITH_TABLE_ID < RANGE_BUS_ID_BASE by decide),
-    show ARITH_TABLE_ID ≠ OPERATION_BUS_ID by decide,
-    show ARITH_TABLE_ID ≠ BINARY_TABLE_BUS_ID by decide,
-    show ARITH_TABLE_ID ≠ ROM_BUS_ID by decide,
-    show ARITH_TABLE_ID ≠ MAIN_CONTINUATION_ID by decide,
-    show ARITH_TABLE_ID ≠ MEMORY_ID by decide,
-    show ARITH_TABLE_ID ≠ MEMORY_CONTINUATION_ID by decide]
+    channels (p := p) prog ARITH_TABLE_BUS_ID = (arithTable (p := p)).toRaw := by
+  simp [channels, channel, withRanges_of_lt _ (show ARITH_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
+    show ARITH_TABLE_BUS_ID ≠ OPERATION_BUS_ID by decide,
+    show ARITH_TABLE_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show ARITH_TABLE_BUS_ID ≠ ROM_BUS_ID by decide,
+    show ARITH_TABLE_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide,
+    show ARITH_TABLE_BUS_ID ≠ MEMORY_BUS_ID by decide,
+    show ARITH_TABLE_BUS_ID ≠ MEMORY_CONTINUATION_BUS_ID by decide]
 
 @[simp] theorem channels_arithRange :
-    channels (p := p) prog ARITH_RANGE_TABLE_ID = (arithRange (p := p)).toRaw := by
+    channels (p := p) prog ARITH_RANGE_TABLE_BUS_ID = (arithRange (p := p)).toRaw := by
   simp [channels, channel,
-    withRanges_of_lt _ (show ARITH_RANGE_TABLE_ID < RANGE_BUS_ID_BASE by decide),
-    show ARITH_RANGE_TABLE_ID ≠ OPERATION_BUS_ID by decide,
-    show ARITH_RANGE_TABLE_ID ≠ BINARY_TABLE_BUS_ID by decide,
-    show ARITH_RANGE_TABLE_ID ≠ ROM_BUS_ID by decide,
-    show ARITH_RANGE_TABLE_ID ≠ MAIN_CONTINUATION_ID by decide,
-    show ARITH_RANGE_TABLE_ID ≠ MEMORY_ID by decide,
-    show ARITH_RANGE_TABLE_ID ≠ MEMORY_CONTINUATION_ID by decide,
-    show ARITH_RANGE_TABLE_ID ≠ ARITH_TABLE_ID by decide]
+    withRanges_of_lt _ (show ARITH_RANGE_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
+    show ARITH_RANGE_TABLE_BUS_ID ≠ OPERATION_BUS_ID by decide,
+    show ARITH_RANGE_TABLE_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show ARITH_RANGE_TABLE_BUS_ID ≠ ROM_BUS_ID by decide,
+    show ARITH_RANGE_TABLE_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide,
+    show ARITH_RANGE_TABLE_BUS_ID ≠ MEMORY_BUS_ID by decide,
+    show ARITH_RANGE_TABLE_BUS_ID ≠ MEMORY_CONTINUATION_BUS_ID by decide,
+    show ARITH_RANGE_TABLE_BUS_ID ≠ ARITH_TABLE_BUS_ID by decide]
 
 end
 
@@ -248,8 +248,8 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       simp [operation, publicOutputTerm, System.globalEnv]
       intro _ hb0 hb1
       refine ⟨hb0, hb1, (opSpec_iff (by omega) (by simp [modelledOps])).2 ⟨?_, ?_, ?_⟩⟩
-      · simp [opResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT]
-      · simp [opFlag, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT]
+      · simp [opResult]
+      · simp [opFlag, cmpOps, wOps, opcodes]
       · intro _
         simp [limbs, publicOutput, val_natCast_of_lt (show i < p by omega), NUM_PUBLIC_OUTPUTS, hi']
   counted := by
@@ -265,12 +265,12 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
     simp [rangeTableAir, binaryTableAir, romAir, binaryAddAir, BinaryAdd.proveAdd,
       BinaryAdd.padding, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding,
       arithTableAir, arithRangeTableAir, arithAir, Arith.padding, Arith.proveOp, Arith.lookupTable,
-      Arith.carryChecks, Arith.chunkChecks, ARITH_TABLE_ID, ARITH_RANGE_TABLE_ID, memAir,
+      Arith.carryChecks, Arith.chunkChecks, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, memAir,
       Mem.proveAccess, Mem.pullStart, Mem.pushEnd, mainAir, Main.assumeOp,
       Main.readRom, Main.loadA, Main.loadB, Main.storeC, Main.pullStart, Main.pushEnd, Air.buses,
       eq_rangeBusId_false (busId := 1000) (by decide), eq_rangeBusId_false (busId := 10) (by decide),
       eq_rangeBusId_false (busId := 11) (by decide), BINARY_TABLE_BUS_ID, ROM_BUS_ID,
-      OPERATION_BUS_ID, MEMORY_ID, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID] at hused ⊢
+      OPERATION_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID, MAIN_CONTINUATION_BUS_ID] at hused ⊢
   globalUnitMults := by
     -- every global term has multiplicity `1` or `-1`
     intro publics bus _ x hx _
@@ -304,11 +304,11 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
   have : ∀ a b, rangeBusId a b ≠ ROM_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
   have : ∀ a b, rangeBusId a b ≠ OPERATION_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
   have : BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID := by decide
-  have : ∀ a b, rangeBusId a b ≠ ARITH_TABLE_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
-  have : ∀ a b, rangeBusId a b ≠ ARITH_RANGE_TABLE_ID := fun _ _ =>
+  have : ∀ a b, rangeBusId a b ≠ ARITH_TABLE_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
+  have : ∀ a b, rangeBusId a b ≠ ARITH_RANGE_TABLE_BUS_ID := fun _ _ =>
     rangeBusId_ne_of_lt (by decide) _ _
-  have : OPERATION_BUS_ID ≠ ARITH_TABLE_ID := by decide
-  have : OPERATION_BUS_ID ≠ ARITH_RANGE_TABLE_ID := by decide
+  have : OPERATION_BUS_ID ≠ ARITH_TABLE_BUS_ID := by decide
+  have : OPERATION_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID := by decide
   -- the AIRs that rely on a bus, and those after them
   interval_cases i <;>
     simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
@@ -348,7 +348,7 @@ theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M hM prog hprog)
 up to order, as the AIRs' ledgers give them. -/
 theorem ziskSystem_matched
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) {bus : ℕ}
-    (hbus : bus ∈ [MAIN_CONTINUATION_ID, MEMORY_ID, MEMORY_CONTINUATION_ID]) :
+    (hbus : bus ∈ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]) :
     (w.pushed publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
         bus).Perm
       (w.pulled publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
@@ -356,7 +356,7 @@ theorem ziskSystem_matched
     ((w.pulled publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
         bus).length < p) := by
   have hcounted : (ziskSystem (p := p) N M hM prog hprog).countedBuses =
-      [MEMORY_ID, MEMORY_CONTINUATION_ID, MAIN_CONTINUATION_ID, MEMORY_ID] := rfl
+      [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID, MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID] := rfl
   obtain ⟨h, hlen⟩ := ((ziskSystem (p := p) N M hM prog hprog).soundness
     (ziskSystem_ordered N M hM prog hprog) publics w accepts).2.2 bus (by
       rw [hcounted]
@@ -371,7 +371,7 @@ end
 what `Mem.pushes` and `Mem.pulls` say. -/
 theorem ziskSystem_formal_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).countedBuses =
-      [MEMORY_ID, MEMORY_CONTINUATION_ID] ∧
+      [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).pushes =
       Mem.pushes M ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).pulls =
@@ -382,7 +382,7 @@ theorem ziskSystem_formal_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog :
 what `Main.pushes` and `Main.pulls` say. -/
 theorem ziskSystem_formal_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).countedBuses =
-      [MAIN_CONTINUATION_ID, MEMORY_ID] ∧
+      [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID] ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).pushes =
       Main.pushes N ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).pulls =
@@ -406,8 +406,8 @@ theorem ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
 continuation bus, and Main nothing on Mem's. -/
 theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length) {bus : ℕ}
-    (hmem : k = memIndex N M hM prog hprog → bus ∉ [MEMORY_ID, MEMORY_CONTINUATION_ID])
-    (hmain : k = mainIndex N M hM prog hprog → bus ∉ [MAIN_CONTINUATION_ID, MEMORY_ID])
+    (hmem : k = memIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID])
+    (hmain : k = mainIndex N M hM prog hprog → bus ∉ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
     (inst : Instance (ZMod p)) :
     ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes bus inst = [] ∧
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls bus inst = [] := by
@@ -452,7 +452,7 @@ theorem globalBalance_publicOutput (N M : ℕ) (hM : 0 < M) (prog : Program) (hp
       (List.range NUM_PUBLIC_OUTPUTS).map fun j => (publicOutputTerm j).eval (System.globalEnv publics) 0 := by
     simp [FormalSystem.system, ziskSystem, System.globalInteractions, Main.initialState, Main.finalState,
       Mem.memoryStart, List.filter_map, Function.comp_def, BusTerm.eval, publicOutputTerm,
-      MAIN_CONTINUATION_ID, MEMORY_CONTINUATION_ID, OPERATION_BUS_ID]
+      MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
   rw [hfilter, balanceOf_eq_of_const_mult (mult := 1)]
   · -- it is pushed once
     rw [List.countP_map, one_mul]
@@ -523,8 +523,8 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
     simp [FormalSystem.system, ziskSystem, rangeTableFormal, rangeTableAir, binaryTableFormal,
       binaryTableAir, arithTableFormal, arithTableAir, arithRangeTableFormal, arithRangeTableAir,
       romFormal, romAir, memFormal, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd, Air.buses,
-      hxbus, hr, OPERATION_BUS_ID, ROM_BUS_ID, BINARY_TABLE_BUS_ID, ARITH_TABLE_ID,
-      ARITH_RANGE_TABLE_ID, MEMORY_ID, MEMORY_CONTINUATION_ID] at this; done)
+      hxbus, hr, OPERATION_BUS_ID, ROM_BUS_ID, BINARY_TABLE_BUS_ID, ARITH_TABLE_BUS_ID,
+      ARITH_RANGE_TABLE_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at this; done)
   · -- BinaryAdd carries additions only
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨7, hk⟩ : Fin _)] = binaryAddAir by
       simp [FormalSystem.system, ziskSystem, binaryAddFormal]] at hx
@@ -547,15 +547,13 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
     · simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       all_goals try (simp [Binary.lookupTable, BINARY_TABLE_BUS_ID, OPERATION_BUS_ID] at hxbus; done)
-      · -- the operation push: its op code is `b_op + 0x10·mode32`, with `mode32 = 0` and `b_op`
-        -- one of the table's operations
-        obtain ⟨hm32, hop⟩ := binaryAir_row_op channels_binaryTable (by omega) hcB hgB hr
+      · -- the operation push: its op code `b_op + 0x10·mode32` is not `PUBOUT`
+        have hne := binaryAir_row_op channels_binaryTable (by omega) hcB hgB hr
         have r0 : rowAt binaryAir.N r 0 = r := rowAt_zero hr
         simp [BusTerm.eval, Binary.proveOp, Binary.bOp, Binary.mode32, Air.env] at hm0
-        rw [r0, hm32, mul_zero, add_zero] at hm0
-        rw [hm0, val_natCast_of_lt (by simp [OP_PUBOUT]; omega)] at hop
-        simp [tableOps, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN,
-          OP_PUBOUT] at hop
+        rw [r0] at hm0
+        rw [hm0, val_natCast_of_lt (by simp [OP_PUBOUT]; omega)] at hne
+        exact (hne rfl).elim
       · simp [Binary.padding] at hscope
     · simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -566,7 +564,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
   · -- Arith carries multiplications only: by its lookup, its op code is one of them
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨9, hk⟩ : Fin _)] = arithAir by
       simp [FormalSystem.system, ziskSystem, arithFormal]] at hx
-    have hgA : arithAir.Guarantees (channels prog) [ARITH_TABLE_ID] inst := guar ⟨9, hk⟩ inst hinst _
+    have hgA : arithAir.Guarantees (channels prog) [ARITH_TABLE_BUS_ID] inst := guar ⟨9, hk⟩ inst hinst _
     have hmulu := hpub_ne OP_MULU (by simp [OP_MULU]) (by simp [OP_MULU, OP_PUBOUT])
     obtain ⟨t, ht, ⟨hscope, r, hr, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
     · simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, Arith.carryChecks,
@@ -574,7 +572,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
         or_assoc] at ht
       rcases ht with rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
         rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      all_goals try (simp [Arith.lookupTable, ARITH_TABLE_ID, ARITH_RANGE_TABLE_ID,
+      all_goals try (simp [Arith.lookupTable, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
         OPERATION_BUS_ID] at hxbus; done)
       · simp [Arith.padding] at hscope
       · -- the operation push: its op code is the row's `op`, a multiplication by the table

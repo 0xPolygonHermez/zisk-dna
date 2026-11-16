@@ -6,180 +6,13 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Utils.ZMod
 import Zisk.OperationChannel
-import Zisk.Airs.ArithTable
-import Zisk.Airs.ArithRangeTable
+import Zisk.Airs.Arith.ArithTable
+import Zisk.Airs.Arith.ArithRangeTable
 
 /-!
 # Arith (multiplications)
 
-A cut-down `state-machines/arith/pil/arith.pil`: the multiplications `MULU`, `MULUH`, `MULSUH`,
-`MUL`, `MULH` and `MUL_W`, proven chunk by chunk.
-
-```
-airtemplate Arith(const int N = 2**18) {
-    const int CHUNK_SIZE = 2**16;
-    const int CHUNKS_INPUT = 4;
-    const int CHUNKS_OP = CHUNKS_INPUT * 2;
-
-    // Every 64-bit value is four 16-bit chunks: a = a[0] + 2^16 a[1] + 2^32 a[2] + 2^48 a[3].
-    // a and b are the operands; the 128-bit product is c + 2^64 d: c its low half, d its high.
-    // A product of two chunks is below 2^32 and a column sums at most four of them, so every
-    // equation below stays far below p and holds on the integers.
-    col witness carry[CHUNKS_OP - 1];
-    col witness a[CHUNKS_INPUT];
-    col witness b[CHUNKS_INPUT];
-    col witness c[CHUNKS_INPUT];
-    col witness d[CHUNKS_INPUT];
-
-    // na, nb: a, b are negative, read as signed (their top bits, by the range checks below)
-    // np:     the product is negative, so c + 2^64 d holds it in two's complement: 2^128 - |a·b|
-    // sext:   a 32-bit result is sign-extended to 64 bits
-    // m32:    a 32-bit operation
-    col witness na, nb, np, sext, m32;
-    na * (1 - na) === 0;
-    nb * (1 - nb) === 0;
-    np * (1 - np) === 0;
-    sext * (1 - sext) === 0;
-    m32 * (1 - m32) === 0;
-
-    // main_mul:       the operation returns the low half c, not the high d
-    // signed:         a or b is signed
-    // result_is_zero: the product is 0, and so has no sign (see below)
-    col witness main_mul, signed, result_is_zero;
-    main_mul * (main_mul - 1) === 0;
-    signed * (1 - signed) === 0;
-    result_is_zero * (1 - result_is_zero) === 0;
-
-    // The AIR multiplies absolute values, so it never sign-extends to 128 bits. With
-    //   |a| = (1 - 2·na)·a + 2^64·na        (a if na = 0, 2^64 - a if na = 1)
-    // the product of absolute values expands to
-    //   |a|·|b| = fab·a·b + 2^64·(na_fb·b + nb_fa·a) + 2^128·na·nb.
-    // fab, na_fb and nb_fa are columns, not expressions, to keep every constraint of degree 3.
-    col witness fab, na_fb, nb_fa;
-    fab <== 1 - 2 * na - 2 * nb + 4 * na * nb;   // (1 - 2·na)·(1 - 2·nb): 1 if same sign, else -1
-    na_fb <== na * (1 - 2 * nb);                 // 1 if only a is negative, -1 if both are, else 0
-    nb_fa <== nb * (1 - 2 * na);                 // 1 if only b is negative, -1 if both are, else 0
-
-    // Schoolbook multiplication: column k holds the products a[i]·b[j] with i + j = k, less the
-    // result chunk that belongs there. On the product side,
-    //   |a|·|b| = (1 - 2·np)(c + 2^64·d) + 2^128·np,
-    // so -c[k] + 2·np·c[k] is -(1 - 2·np)·c[k], and so for d.
-    //
-    //   k:    0     1     2     3     4     5     6     7
-    //       a0b0  a1b0  a2b0  a3b0  a3b1  a3b2  a3b3                 times fab
-    //             a0b1  a1b1  a2b1  a2b2  a2b3
-    //                   a0b2  a1b2  a1b3
-    //                         a0b3
-    //                               b0    b1    b2    b3             times na_fb: 2^64 na_fb b
-    //                               a0    a1    a2    a3             times nb_fa: 2^64 nb_fa a
-    //                                                 2^16 na nb     2^128 na nb
-    //                                                 -2^16 np       the 2^128 np of the product
-    //      -c0   -c1   -c2   -c3   -d0   -d1   -d2   -d3             times (1 - 2 np)
-    //
-    // With m32 = 1 the operands are 32-bit, and the 2^64 terms move to 2^32 (columns 2 to 4).
-    // ZisK uses them for its signed 32-bit divisions; on multiplications the table makes
-    // na = nb = np = 0 when m32 = 1, so they are 0.
-    const expr eq[8];
-    eq[0] = fab * a[0] * b[0] - c[0] + 2 * np * c[0];
-    eq[1] = fab * a[1] * b[0] + fab * a[0] * b[1] - c[1] + 2 * np * c[1];
-    eq[2] = fab * a[2] * b[0] + fab * a[1] * b[1] + fab * a[0] * b[2]
-            + a[0] * nb_fa * m32 + b[0] * na_fb * m32 - c[2] + 2 * np * c[2];
-    eq[3] = fab * a[3] * b[0] + fab * a[2] * b[1] + fab * a[1] * b[2] + fab * a[0] * b[3]
-            + a[1] * nb_fa * m32 + b[1] * na_fb * m32 - c[3] + 2 * np * c[3];
-    eq[4] = fab * a[3] * b[1] + fab * a[2] * b[2] + fab * a[1] * b[3] + na * nb * m32
-            + b[0] * na_fb * (1 - m32) + a[0] * nb_fa * (1 - m32) - np * m32
-            - d[0] + 2 * np * d[0];
-    eq[5] = fab * a[3] * b[2] + fab * a[2] * b[3]
-            + a[1] * nb_fa * (1 - m32) + b[1] * na_fb * (1 - m32) - d[1] + d[1] * 2 * np;
-    eq[6] = fab * a[3] * b[3] + a[2] * nb_fa * (1 - m32) + b[2] * na_fb * (1 - m32)
-            - d[2] + 2 * np * d[2];
-    eq[7] = CHUNK_SIZE * na * nb * (1 - m32) + a[3] * nb_fa * (1 - m32) + b[3] * na_fb * (1 - m32)
-            - CHUNK_SIZE * np * (1 - m32) - d[3] + 2 * np * d[3];
-
-    // A column's sum does not fit in 16 bits: what is left over moves to the next column. Weighted
-    // by 2^(16 k) and summed, the carries cancel in pairs, and what is left is
-    //   sum_k eq[k] 2^(16 k) = 0,   that is   |a|·|b| = (1 - 2 np)(c + 2^64 d) + 2^128 np.
-    // Carries are signed: the signs make columns negative, and a negative column borrows from the
-    // next. The range table bounds them by 262142 < 2^18 in absolute value (column 3 adds four
-    // products below 2^32: |carry| < 4·2^16).
-    eq[0] - carry[0] * CHUNK_SIZE === 0;
-    for (int index = 1; index < CHUNKS_OP - 1; ++index) {
-        eq[index] + carry[index-1] - carry[index] * CHUNK_SIZE === 0;
-    }
-    eq[CHUNKS_OP - 1] + carry[CHUNKS_OP - 2] === 0;
-
-    col witness op;
-
-    // A zero product has no sign. In 0·(-5) the signs differ, so the table wants np = 1, but then
-    // c + 2^64 d would be 2^128, which does not fit: no witness would prove it. result_is_zero is
-    // the way out: the table allows np = 0 with different signs only with it, and then every
-    // chunk of c and d is 0 (they are non-negative, so their sum is 0 only if each is).
-    expr sum_all_cs = 0;
-    expr sum_all_ds = 0;
-    for (int index = 0; index < CHUNKS_INPUT; ++index) {
-        sum_all_cs = sum_all_cs + c[index];
-        sum_all_ds = sum_all_ds + d[index];
-    }
-    result_is_zero * (sum_all_cs + sum_all_ds) === 0;
-
-    // On the bus, values are two 32-bit limbs. The result is the half the operation asks for: c for
-    // MULU, MUL and MUL_W (main_mul), d for MULUH, MULSUH and MULH (secondary).
-    const expr secondary = 1 - main_mul;
-    const expr bus_a0 = a[0] + a[1] * CHUNK_SIZE;
-    const expr bus_a1 = a[2] + a[3] * CHUNK_SIZE;
-    const expr bus_b0 = b[0] + b[1] * CHUNK_SIZE;
-    const expr bus_b1 = b[2] + b[3] * CHUNK_SIZE;
-    const expr bus_res0 = secondary * (d[0] + d[1] * CHUNK_SIZE) + main_mul * (c[0] + c[1] * CHUNK_SIZE);
-    const expr bus_res1_64 = secondary * (d[2] + d[3] * CHUNK_SIZE) + main_mul * (c[2] + c[3] * CHUNK_SIZE);
-
-    // The high limb: for a 32-bit result, all ones or all zeros, its sign extension; otherwise
-    // the high limb of the half returned.
-    col witness bus_res1;
-    bus_res1 <== sext * 0xFFFF_FFFF + (1 - m32) * bus_res1_64;
-
-    // A 32-bit operation has 32-bit operands.
-    m32 * bus_a1 === 0;
-    m32 * bus_b1 === 0;
-
-    // Rows that prove nothing prove 0 · 0 = 0; this term cancels them on the bus.
-    airval padding_size;
-    assumes_padding_operation(op: OP_MULU, a:[0,0], b:[0,0], c:[0,0], flag:0, padding_size:);
-
-    proves_operation(op:, a: [bus_a0, bus_a1], b: [bus_b0, bus_b1], c: [bus_res0, bus_res1], flag: 0);
-
-    for (int index = 0; index < length(carry); ++index) {
-         arith_range_table_assumes(ARITH_RANGE_CARRY, carry[index]);
-    }
-
-    // The table ties the flags to the operation: which operands are signed (MULU and MULUH none,
-    // MULSUH a, MUL and MULH both), np = na xor nb unless result_is_zero, main_mul, and, in
-    // range_ab and range_cd, the slots of the range table to check the chunks against.
-    col witness range_ab, range_cd;
-    arith_table_assumes(op, m32, 0, na, nb, np, 0, sext, 0, 0, main_mul, 0, signed,
-                        result_is_zero, 0, range_ab, range_cd);
-
-    // The range checks make the flags the bits they claim to be. The top chunk of a signed value
-    // is checked at a slot whose range is POS, [0, 2^15), if its sign flag is 0, and NEG,
-    // [2^15, 2^16), if it is 1: so na is the top bit of a, nb of b, and np of d. For MUL_W, c[1]
-    // gets the slot of sext, so sext is bit 31 of the result. Every other chunk gets a FULL
-    // slot, any 16-bit value. One rid names four slots, read at offsets 0 to 3: range_ab for
-    // a[3], a[1], b[3], b[1], and range_cd for c[3], c[1], d[3], d[1].
-    arith_range_table_assumes(range_ab + 1, a[1]);
-    arith_range_table_assumes(range_ab + 3, b[1]);
-    arith_range_table_assumes(range_cd + 1, c[1]);
-    arith_range_table_assumes(range_cd + 3, d[1]);
-    arith_range_table_assumes(range_ab, a[3]);
-    arith_range_table_assumes(range_ab + 2, b[3]);
-    arith_range_table_assumes(range_cd, c[3]);
-    arith_range_table_assumes(range_cd + 2, d[3]);
-    for (int index = 0; index < 2; ++index) {
-        arith_range_table_assumes(ARITH_RANGE_16_BITS, a[2 * index]);
-        arith_range_table_assumes(ARITH_RANGE_16_BITS, b[2 * index]);
-        arith_range_table_assumes(ARITH_RANGE_16_BITS, c[2 * index]);
-        arith_range_table_assumes(ARITH_RANGE_16_BITS, d[2 * index]);
-    }
-}
-```
+The multiplications `MULU`, `MULUH`, `MULSUH`, `MUL`, `MULH` and `MUL_W`, proven chunk by chunk.
 
 ## Why it is sound
 
@@ -225,6 +58,15 @@ eq[7] = -2¹⁶·np + d3 + carry[6]    = -65536 + 65535 + 1   =  0
 The low columns are negative, since `fab = -1`, and borrow from the next; the term `2⁶⁴ · b` of
 `|a| = 2⁶⁴ - a` pays the borrow back in column 4; and column 7 absorbs the `2¹²⁸` of the two's
 complement.
+
+## Differences from ZisK
+
+* No divisions yet. The AIR keeps what multiplications use, and drops the columns `div`, `nr`,
+  `main_div`, `div_by_zero`, `div_overflow`, `remainder_is_zero` and `inv_sum_all_bs`, the
+  constraints on them, and their terms in the others, which are 0 on a multiplication. So it has
+  no `assumes_operation` of the comparison `|d| < |b|`, its first bus operand is `a` rather than
+  `c`, and its flag is 0. Dividing needs Arith to rely on Binary's comparisons through the
+  operation bus, on which it also proves its own operations (`FormalAir.guaranteeMsgs`).
 -/
 
 namespace Zisk
@@ -461,13 +303,15 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
   have ops : OP_MULU = 0xb0 ∧ OP_MULUH = 0xb1 ∧ OP_MULSUH = 0xb3 ∧ OP_MUL = 0xb4 ∧
       OP_MULH = 0xb5 ∧ OP_MUL_W = 0xb6 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨o1, o2, o3, o4, o5, o6⟩ := ops
+  -- a multiplication computes `mulResult`
+  rw [(opResult_of_mul (by rcases hop with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mulOps])).1]
   rcases hop with rfl | rfl | rfl | rfl | rfl | rfl
   · -- `MULU`: the low 64 bits of the product
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
     have h1 : mm = 1 := hmmop.2 (.inl rfl)
     subst h0 h1
     rw [hsx rfl]
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU]
+    simp [mulResult, opcodes]
     omega
   · -- `MULUH`: the high 64 bits of the unsigned product
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
@@ -477,7 +321,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     subst h0 h1
     rw [hsx rfl]
     simp at eD
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH]
+    simp [mulResult, opcodes]
     omega
   · -- `MULSUH`: the high 64 bits of the product of a signed `a` and an unsigned `b`
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
@@ -488,16 +332,14 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     have sA := toSigned64_of_sign hA hna ((hsa (.inl rfl)).trans topA.symm)
     simp only [Nat.cast_zero, mul_zero, sub_zero] at eD
     rw [← sA] at eD
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
-      OP_MULSUH, high64]
+    simp [mulResult, opcodes, high64]
     omega
   · -- `MUL`: the low 64 bits of the product, the same signed or unsigned
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
     have h1 : mm = 1 := hmmop.2 (.inr (.inl rfl))
     subst h0 h1
     rw [hsx rfl]
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
-      OP_MULSUH, OP_MUL]
+    simp [mulResult, opcodes]
     omega
   · -- `MULH`: the high 64 bits of the signed product
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
@@ -507,8 +349,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     have sA := toSigned64_of_sign hA hna ((hsa (.inr (.inr rfl))).trans topA.symm)
     have sB := toSigned64_of_sign hB hnb ((hsb (.inr rfl)).trans topB.symm)
     rw [← sA, ← sB] at eD
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
-      OP_MULSUH, OP_MUL, OP_MULH, high64]
+    simp [mulResult, opcodes, high64]
     omega
   · -- `MUL_W`: the low 32 bits of the product of 32-bit values, sign-extended
     have h0 : m32 = 1 := hm32op.2 rfl
@@ -517,8 +358,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     obtain ⟨e2, e3, f2, f3⟩ := hhi h0
     have hs := hsc rfl
     subst h0 h1
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
-      OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W, sext32]
+    simp [mulResult, opcodes, sext32]
     split_ifs <;> omega
 
 
@@ -781,9 +621,9 @@ theorem res1_lt {s m x : ℕ} (hs : s ≤ 1) (hm : m ≤ 1) (hsx : m = 0 → s =
 /-- A multiplication writes no public output and returns flag 0. -/
 theorem mulOp_facts {o : ℕ} (h : o = OP_MULU ∨ o = OP_MULUH ∨ o = OP_MULSUH ∨ o = OP_MUL ∨
     o = OP_MULH ∨ o = OP_MUL_W) : o ≠ OP_PUBOUT ∧ ∀ x y, opFlag o x y = 0 := by
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [opFlag, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH,
-      OP_MUL_W]
+  have hm : o ∈ mulOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mulOps]
+  refine ⟨?_, fun x y => (opResult_of_mul hm).2⟩
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [opcodes]
 
 /-- The constraint on `eq[k]` is the cast of its integer form, on the values of the columns, once
 `fab`, `na_fb` and `nb_fa` are what their constraints make them. -/
@@ -820,10 +660,10 @@ open Arith in
 /-- On every row, the operation Arith proves is the one ZisK's emulator computes. -/
 theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw)
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw) {inst : Instance (ZMod p)}
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) {inst : Instance (ZMod p)}
     (hc : arithAir.ConstraintsHold inst)
-    (hg : arithAir.Guarantees channels [ARITH_TABLE_ID, ARITH_RANGE_TABLE_ID] inst)
+    (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID] inst)
     {i : ℕ} (hi : i < arithAir.N) :
     (proveOp.eval (arithAir.env inst) i).Requirements (channels OPERATION_BUS_ID) inst.publics := by
   have hp := (Fact.out : 2 ^ 36 < p)
@@ -1071,9 +911,9 @@ arithmetic range table their meanings: every multiplication it proves is the one
 computes. Its lookups are pulls, and its padding is `0 * 0 = 0`. -/
 theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw)
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw) :
-    arithAir.Soundness channels [ARITH_TABLE_ID, ARITH_RANGE_TABLE_ID] fun _ => True := by
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
+    arithAir.Soundness channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID] fun _ => True := by
   have hp := (Fact.out : 2 ^ 36 < p)
   apply Air.soundness_of_rows
   · intro inst hc hg i hi x hx
@@ -1098,9 +938,9 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
-    exact (opSpec_iff (by omega) (by simp [modelledOps])).2
-      ⟨by simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU],
-        by simp [opFlag, OP_MULU, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN], opPublic_of_ne (by simp [OP_MULU, OP_PUBOUT])⟩
+    exact (opSpec_iff (by omega) (by simp [modelledOps, mulOps])).2
+      ⟨by rw [(opResult_of_mul (by simp [mulOps])).1]; simp [mulResult, opcodes],
+        by rw [(opResult_of_mul (by simp [mulOps])).2]; simp, opPublic_of_ne (by simp [opcodes])⟩
   · intros
     trivial
 
@@ -1109,11 +949,11 @@ open Arith in
 operation bus only: its lookups and range checks are pulls. -/
 def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw)
-    (h_range : channels ARITH_RANGE_TABLE_ID = arithRange.toRaw) :
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
     FormalAir (ZMod p) channels where
   air := arithAir
-  guaranteeBuses := [ARITH_TABLE_ID, ARITH_RANGE_TABLE_ID]
+  guaranteeBuses := [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID]
   soundness := arithAir_soundness channels h_op h_table h_range
   requirementBuses := [OPERATION_BUS_ID]
   requirementBuses_complete := Air.requirements_of_terms (by

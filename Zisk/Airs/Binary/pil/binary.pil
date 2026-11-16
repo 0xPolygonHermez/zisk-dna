@@ -1,0 +1,125 @@
+/*
+    Operation table summary:
+    ==========================
+
+    List of 64-bit proven operations:
+    ┼───────────────┼──────────┼──────────┼────────────────┼───────┼────────────────────┼─────────┼
+    │     name      │    op    │   b_op   │ use_first_byte │ carry │ use_last_cout_as_c │ ZisK OP │
+    ┼───────────────┼──────────┼──────────┼────────────────┼───────┼────────────────────┼─────────┼
+    │ MINU          │   0x02   │   0x02   │                │   X   │                    │    X    │
+    │ MIN           │   0x03   │   0x03   │                │   X   │                    │    X    │
+    │ MAXU          │   0x04   │   0x04   │                │   X   │                    │    X    │
+    │ MAX           │   0x05   │   0x05   │                │   X   │                    │    X    │
+    │ LTU           │   0x06   │   0x06   │                │   X   │       X            │    X    │
+    │ LT            │   0x07   │   0x07   │                │   X   │       X            │    X    │
+    │ GT (*)        │   0x08   │   0x08   │                │   X   │       X            │         │
+    │ EQ            │   0x09   │   0x09   │                │   X   │       X            │    X    │
+    │ ADD           │   0x0a   │   0x0a   │                │   X   │                    │    X    │
+    │ SUB           │   0x0b   │   0x0b   │                │   X   │                    │    X    │
+    │ LEU           │   0x0c   │   0x0c   │                │   X   │       X            │    X    │
+    │ LE            │   0x0d   │   0x0d   │                │   X   │       X            │    X    │
+    │ AND           │   0x0e   │   0x0e   │                │       │                    │    X    │
+    │ OR            │   0x0f   │   0x0f   │                │       │                    │    X    │
+    │ XOR           │   0x10   │   0x10   │                │       │                    │    X    │
+    │ LT_ABS_NP (*) │   0x50   │   0x50   │        X       │   X   │       X            │         │
+    │ LT_ABS_PN (*) │   0x51   │   0x51   │        X       │   X   │       X            │         │
+    │ BREV8         │   0x52   │   0x52   │                │       │                    │    X    │
+    │ ANDN          │   0x53   │   0x53   │                │       │                    │    X    │
+    │ ORN           │   0x54   │   0x54   │                │       │                    │    X    │
+    │ XNOR          │   0x55   │   0x55   │                │       │                    │    X    │
+    │ SH1ADD        │   0x56   │   0x56   │                │   X   │                    │    X    │
+    │ SH2ADD        │   0x57   │   0x57   │                │   X   │                    │    X    │
+    │ SH3ADD        │   0x58   │   0x58   │                │   X   │                    │    X    │
+    │ UNAL8         │   0x5a   │   0x5a   │                │   X   │       X            │    X    │
+    ┼───────────────┼──────────┼──────────┼────────────────┼───────┼────────────────────┼─────────┼
+    (*) This operation is used by the Arith component
+
+    List of 32-bit proven operations:
+    │───────────┼──────────┼──────────┼───────┼────────────────────┼─────────│
+    │   name    │    op    │   b_op   │ carry │ use_last_cout_as_c │ ZisK OP │
+    │───────────┼──────────┼──────────┼───────┼────────────────────┼─────────│
+    │ MINU_W    │   0x12   │   0x02   │   X   │                    │    X    │
+    │ MIN_W     │   0x13   │   0x03   │   X   │                    │    X    │
+    │ MAXU_W    │   0x14   │   0x04   │   X   │                    │    X    │
+    │ MAX_W     │   0x15   │   0x05   │   X   │                    │    X    │
+    │ LTU_W     │   0x16   │   0x06   │   X   │       X            │    X    │
+    │ LT_W      │   0x17   │   0x07   │   X   │       X            │    X    │
+    │ GT_W      │   0x18   │   0x08   │   X   │       X            │         │
+    │ EQ_W      │   0x19   │   0x09   │   X   │       X            │    X    │
+    │ ADD_W     │   0x1a   │   0x0a   │   X   │                    │    X    │
+    │ SUB_W     │   0x1b   │   0x0b   │   X   │                    │    X    │
+    │ LEU_W     │   0x1c   │   0x0c   │   X   │       X            │    X    │
+    │ LE_W      │   0x1d   │   0x0d   │   X   │       X            │    X    │
+    │───────────┼──────────┼──────────┼───────┼────────────────────┼─────────│
+    Note: op = b_op + 0x10*mode32
+
+    mode32 is a free witness, so from any b_op this air can also prove b_op + 0x10. Every opcode
+    in the first table therefore reserves opcode+0x10 as well, and the ops with no 32-bit variant
+    (LT_ABS_*, BREV8, ANDN, ORN, XNOR, SHxADD, UNAL8) leave their shadows 0x60-0x6a permanently empty:
+    handing one of those slots to a different operation would let this air satisfy it with the
+    wrong semantics
+*/
+
+airtemplate Binary(const int N = 2**21, const int RC = 2, const int bits = 64) {
+    col witness bits(7) b_op;                  // binary operation code
+    col witness bits(8) free_in_a[8];          // input A per byte
+    col witness bits(8) free_in_b[8];          // input B per byte
+    col witness bits(8) free_in_c[8];          // output C per byte
+    col witness bits(4) carry[8];              // per-byte carry chain (cin[i]=carry[i-1], cout[i]=carry[i])
+
+    col witness bits(1) mode32;                // 1 if operation is in 32-bit mode; 0 if in 64-bit mode
+    col witness bits(1) result_is_a;           // 1 if operation result is A (MIN/MAX family)
+    col witness bits(1) use_first_byte;        // 1 if operation uses first byte (LT_ABS_*)
+    col witness bits(1) c_is_signed;           // 1 if output C is signed
+
+    col witness bits(10) b_op_or_sext;
+    col witness bits(1) mode32_and_c_is_signed;
+
+    const expr mode64 = 1 - mode32;
+    const expr cout = carry[7];
+
+    mode32 * (1 - mode32) === 0;
+    cout * (1 - cout) === 0;
+    result_is_a * (1 - result_is_a) === 0;
+    use_first_byte * (1 - use_first_byte) === 0;
+    c_is_signed * (1 - c_is_signed) === 0;
+
+    b_op_or_sext <== mode32 * (c_is_signed * (OP_SEXT_FF - OP_SEXT_00) + OP_SEXT_00 - b_op) + b_op;
+    mode32_and_c_is_signed <== mode32 * c_is_signed;
+
+    // [pos_ind, opid, a, b, cin, c, cout + flags], one lookup per byte
+    lookup_assumes(BINARY_TABLE_ID, [2*use_first_byte, b_op, free_in_a[0], free_in_b[0], 0, free_in_c[0],
+                   carry[0] + 16*result_is_a + 32*use_first_byte]);
+    for (int i = 1; i < 8; i++) {
+        if (i < 3) {
+            lookup_assumes(BINARY_TABLE_ID, [0, b_op, free_in_a[i], free_in_b[i], carry[i-1], free_in_c[i],
+                           carry[i] + 16*result_is_a + 32*use_first_byte]);
+        } else if (i == 3) {
+            lookup_assumes(BINARY_TABLE_ID, [mode32, b_op, free_in_a[i], free_in_b[i], carry[i-1], free_in_c[i],
+                           carry[i] + 16*result_is_a + 32*use_first_byte + 64*mode32_and_c_is_signed]);
+        } else if (i < 7) {
+            lookup_assumes(BINARY_TABLE_ID, [0, b_op_or_sext, free_in_a[i], free_in_b[i], carry[i-1], free_in_c[i],
+                           carry[i] + 16*result_is_a + 32*use_first_byte + 64*mode32_and_c_is_signed]);
+        } else {
+            lookup_assumes(BINARY_TABLE_ID, [mode64, b_op_or_sext, free_in_a[i], free_in_b[i], carry[i-1], free_in_c[i],
+                           carry[i] + 16*result_is_a + 32*use_first_byte + 64*c_is_signed]);
+        }
+    }
+
+    expr a[2], b[2], c[2];
+    for (int i = 0; i < 2; i++) { a[i] = 0; b[i] = 0; c[i] = 0; }
+    for (int i = 0; i < 8; i++) {
+        const int byte_weight = 256 ** (i % 4);
+        a[i / 4] += byte_weight * free_in_a[i];
+        b[i / 4] += byte_weight * free_in_b[i];
+        c[i / 4] += byte_weight * free_in_c[i];
+    }
+
+    // In comparison operations, we set c = 0 and so the result is cout
+    c[0] += cout;
+
+    proves_operation(op: b_op + 0x10 * mode32, a: a, b: b, c: c, flag: cout);
+
+    airval padding_size;
+    assumes_padding_operation(op: OP_ADD, padding_size:);
+}

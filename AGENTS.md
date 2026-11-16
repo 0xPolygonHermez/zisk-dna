@@ -66,8 +66,9 @@ Use these words consistently, in code and docstrings.
 
 ## Adding an AIR
 
-1. Define it in `Zisk/Airs/<Name>.lean`, or in its example's folder, quoting its PIL. Name the
-   columns with small `def`s (`a i`, `cout i`, …) rather than raw indices.
+1. Define it in `Zisk/Airs/<Machine>/<Name>.lean`, with its PIL in `Zisk/Airs/<Machine>/pil/`, or
+   in its example's folder, quoting its PIL. Name the columns with
+   small `def`s (`a i`, `cout i`, …) rather than raw indices.
 2. Give each bus it uses a `Channel`, or reuse one, in a file of its own if several AIRs share it.
 3. Prove `<name>Air_soundness` for *every* channel assignment that gives its buses their meaning
    (hypotheses like `h_op : channels OPERATION_BUS_ID = operation.toRaw`). Use

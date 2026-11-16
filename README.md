@@ -60,7 +60,8 @@ PilLean/         the framework
   Utils/         arithmetic in ZMod p and on bytes
   Axioms.lean    the trust base of the framework's theorems, checked at build time
 Zisk/            ZisK, the goal
-  Operations.lean, OperationChannel.lean: the operation bus and its meaning
+  Buses.lean     the bus IDs
+  Operations.lean, OperationChannel.lean: the op codes, the operation bus and its meaning
   Airs/          the various AIRs that compose the system
   System.lean    the system and its soundness
   Segments.lean  the Main and Mem segments form chains

@@ -7,40 +7,18 @@ import Zisk.Operations
 /-!
 # The arithmetic table
 
-A cut-down `state-machines/arith/pil/arith_table.pil`: the combinations of flags Arith may use for
-each operation, and the slots of the ranges of its chunks (`Zisk.ArithRangeTable`).
+The combinations of flags Arith may use for each operation, and the slots of the ranges of its
+chunks (`Zisk.ArithRangeTable`).
 
-```
-airtemplate ArithTable(int N = 0) {
-    col fixed OP;
-    col fixed FLAGS;
-    col fixed RANGE_AB;
-    col fixed RANGE_CD;
+## Differences from ZisK
 
-    // for each operation, every combination of its flags na, nb, np, nr, sext, div_by_zero,
-    // div_overflow, result_is_zero and remainder_is_zero that the filters let through:
-    //   FLAGS = m32 + 2 * div + 4 * na + 8 * nb + 16 * np + 32 * nr + 64 * sext +
-    //           128 * div_by_zero + 256 * div_overflow + 512 * main_mul + 1024 * main_div +
-    //           2048 * signed + 4096 * result_is_zero + 8192 * remainder_is_zero
-    //   RANGE_AB, RANGE_CD: the slots of the ranges of a3, a1, b3, b1 and of c3, c1, d3, d1
-
-    col witness multiplicity;
-    lookup_proves(ARITH_TABLE_ID, mul: multiplicity, expressions: [OP, FLAGS, RANGE_AB, RANGE_CD]);
-}
-
-function arith_table_assumes(const expr op, const expr flag_m32, const expr flag_div, ...,
-                             const expr range_ab, const expr range_cd) {
-    lookup_assumes(ARITH_TABLE_ID, expressions: [op, flag_m32 + 2 * flag_div + ... +
-                                                 8192 * flag_remainder_is_zero,
-                                                 range_ab, range_cd]);
-}
-```
-
-ZisK's table holds the rows of its 14 multiplications and divisions. This one holds the 25 rows of
-the six multiplications, `MULU`, `MULUH`, `MULSUH`, `MUL`, `MULH` and `MUL_W`, as the PIL
-generator gives them: Arith does not divide yet. On these rows `div`, `nr`, `div_by_zero`,
-`div_overflow`, `main_div` and `remainder_is_zero` are 0. Padding rows repeat the first row, as in
-ZisK.
+* Only the rows of the multiplications. ZisK's table holds the 124 rows of its 14 multiplications
+  and divisions; this one holds the 25 rows of the six multiplications, `MULU`, `MULUH`, `MULSUH`,
+  `MUL`, `MULH` and `MUL_W`, as ZisK's generator gives them, on 32 rows. On them `div`, `nr`,
+  `div_by_zero`, `div_overflow`, `main_div` and `remainder_is_zero` are 0. Padding rows repeat the
+  first row, as in ZisK.
+* The rows are listed (`arithTableRows`) rather than generated: they were checked against ZisK's
+  generator outside Lean.
 -/
 
 namespace Zisk
@@ -80,14 +58,14 @@ def arithTable : Channel (ZMod p) where
 /-- `arith_table_assumes(op, m32, div, na, nb, np, nr, sext, div_by_zero, div_overflow, main_mul,
 main_div, signed, result_is_zero, remainder_is_zero, range_ab, range_cd)`, with the flags packed. -/
 @[simp] def arithTableLookup (op flags rangeAB rangeCD : Expr) : BusTerm :=
-  lookupAssumes ARITH_TABLE_ID [op, flags, rangeAB, rangeCD]
+  lookupAssumes ARITH_TABLE_BUS_ID [op, flags, rangeAB, rangeCD]
 
 /-- What a lookup lets its AIR assume: its message is a row of the table. -/
 theorem arithTableLookup_guarantees {channels : Channels (ZMod p)}
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw)
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     {op flags rangeAB rangeCD : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((arithTableLookup op flags rangeAB rangeCD).eval env i).Guarantees
-      (channels ARITH_TABLE_ID) publics) :
+      (channels ARITH_TABLE_BUS_ID) publics) :
     ((op.eval env i).val, (flags.eval env i).val, (rangeAB.eval env i).val,
       (rangeCD.eval env i).val) ∈ arithTableRows := by
   simpa [arithTable] using
@@ -95,10 +73,10 @@ theorem arithTableLookup_guarantees {channels : Channels (ZMod p)}
 
 /-- A lookup is a pull: it adds no requirement. -/
 theorem arithTableLookup_requirements {channels : Channels (ZMod p)}
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw) (op flags rangeAB rangeCD : Expr)
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw) (op flags rangeAB rangeCD : Expr)
     (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((arithTableLookup op flags rangeAB rangeCD).eval env i).Requirements
-      (channels ARITH_TABLE_ID) publics :=
+      (channels ARITH_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := arithTableLookup ..) h_table rfl (by simp)
 
 /-! ## The table -/
@@ -124,14 +102,14 @@ def arithTableAir : Air where
     { name := "FLAGS", value := fun i => ((arithTableRow i).2.1 : ℤ) },
     { name := "RANGE_AB", value := fun i => ((arithTableRow i).2.2.1 : ℤ) },
     { name := "RANGE_CD", value := fun i => ((arithTableRow i).2.2.2 : ℤ) }]
-  busTerms := [lookupProves ARITH_TABLE_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0]
+  busTerms := [lookupProves ARITH_TABLE_BUS_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0]
     (.witness 0 0)]
 
 /-- The table is sound in every system that gives its bus the meaning `arithTable`: row `i`
 pushes one of the combinations, whatever its multiplicity. Its entries are natural numbers read
 back from the field, below `2¹⁴`. -/
 theorem arithTableAir_soundness (channels : Channels (ZMod p))
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw) (hp : 2 ^ 14 < p) :
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw) (hp : 2 ^ 14 < p) :
     arithTableAir.Soundness channels [] fun _ => True := by
   apply Air.soundness_of_rows
   · intro inst _ _ i hi x hx
@@ -154,7 +132,7 @@ theorem arithTableAir_soundness (channels : Channels (ZMod p))
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `arithTable`. -/
 def arithTableFormal (channels : Channels (ZMod p))
-    (h_table : channels ARITH_TABLE_ID = arithTable.toRaw) (hp : 2 ^ 14 < p) :
+    (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw) (hp : 2 ^ 14 < p) :
     FormalAir (ZMod p) channels where
   air := arithTableAir
   guaranteeBuses := []

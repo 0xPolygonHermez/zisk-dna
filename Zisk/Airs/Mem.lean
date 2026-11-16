@@ -311,19 +311,19 @@ def memOp : Expr :=
 
 /-- `permutation_proves(MEMORY_ID, [mem_op, addr, step, ...value], sel: is_access)` -/
 def proveAccess : BusTerm :=
-  permutationProves MEMORY_ID [memOp, addr, step, value 0, value 1] isAccess
+  permutationProves MEMORY_BUS_ID [memOp, addr, step, value 0, value 1] isAccess
 
 /-- `direct_update_assumes(MEMORY_CONTINUATION_ID, [segment_number, is_first_segment,
 segment_previous_addr, segment_previous_step, ...segment_previous_value])` -/
 def pullStart : BusTerm :=
-  directUpdateAssumes MEMORY_CONTINUATION_ID
+  directUpdateAssumes MEMORY_CONTINUATION_BUS_ID
     [segmentNumber, isFirst, segmentPreviousAddr, segmentPreviousStep, segmentPreviousValue 0,
       segmentPreviousValue 1]
 
 /-- `direct_update_proves(MEMORY_CONTINUATION_ID, [segment_number + 1, 0, segment_last_addr,
 segment_last_step, ...segment_last_value], sel: 1 - is_last_segment)` -/
 def pushEnd : BusTerm :=
-  directUpdateProves MEMORY_CONTINUATION_ID
+  directUpdateProves MEMORY_CONTINUATION_BUS_ID
     [.add segmentNumber (.const 1), .const 0, segmentLastAddr, segmentLastStep, segmentLastValue 0,
       segmentLastValue 1]
     (.sub (.const 1) isLast)
@@ -331,7 +331,7 @@ def pushEnd : BusTerm :=
 /-- `direct_global_update_proves(MEMORY_CONTINUATION_ID, [0, 1, 0, 0, 0, 0])`: the log starts
 empty, in segment 0, the first; a global term of the system. -/
 def memoryStart : BusTerm :=
-  { kind := .proves, busId := MEMORY_CONTINUATION_ID,
+  { kind := .proves, busId := MEMORY_CONTINUATION_BUS_ID,
     msg := [.const 0, .const 1, .const 0, .const 0, .const 0, .const 0] }
 
 /-! Helpers for Main -/
@@ -344,11 +344,11 @@ def mainStepToMemStep (mainStep : Expr) (k : ℕ) : Expr :=
 
 /-- `mem_load(addr, mem_step, value, sel)`: a load, assumed on the memory bus. -/
 @[simp] def memLoad (address memStep : Expr) (v : List Expr) (s : Expr) : BusTerm :=
-  permutationAssumes MEMORY_ID ([.const MEMORY_LOAD_OP, address, memStep] ++ v) s
+  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_LOAD_OP, address, memStep] ++ v) s
 
 /-- `mem_store(addr, mem_step, value, sel)`: a store, assumed on the memory bus. -/
 @[simp] def memStore (address memStep : Expr) (v : List Expr) (s : Expr) : BusTerm :=
-  permutationAssumes MEMORY_ID ([.const MEMORY_STORE_OP, address, memStep] ++ v) s
+  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_STORE_OP, address, memStep] ++ v) s
 
 end Mem
 
@@ -401,8 +401,8 @@ its range checks give. -/
 theorem memAir_soundness (N : ℕ) (channels : Channels (ZMod p))
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h22 : channels (rangeBusId 0 (2 ^ 22 - 1)) = (rangeChannel 0 (2 ^ 22 - 1)).toRaw)
-    (h_mem : channels MEMORY_ID = memory.toRaw)
-    (h_cont : channels MEMORY_CONTINUATION_ID =
+    (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
+    (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) :
     (memAir N).Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
       (MemBounds N) := by
@@ -768,25 +768,25 @@ theorem memAir_rowTerms :
   simp [Air.rowTerms, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd]
 
 /-- Every interaction of Mem on the memory bus is the access of a row. -/
-theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions inst) (h_bus : x.busId = MEMORY_ID) :
+theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions inst) (h_bus : x.busId = MEMORY_BUS_ID) :
     ∃ i < N, x = Mem.proveAccess.eval ((memAir N).env inst) i := by
   obtain ⟨t, ht, ⟨hscope, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · refine ⟨i, hi, ?_⟩
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl
     all_goals first
-      | exact absurd h_bus (rangeBusId_ne_of_lt (busId := MEMORY_ID) (by decide) _ _)
+      | exact absurd h_bus (rangeBusId_ne_of_lt (busId := MEMORY_BUS_ID) (by decide) _ _)
       | rfl
       | simp [Mem.pullStart, Mem.pushEnd] at hscope
   · exfalso
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl
-    all_goals simp [Mem.proveAccess, Mem.pullStart, Mem.pushEnd, MEMORY_ID,
-      MEMORY_CONTINUATION_ID] at h_bus hscope
+    all_goals simp [Mem.proveAccess, Mem.pullStart, Mem.pushEnd, MEMORY_BUS_ID,
+      MEMORY_CONTINUATION_BUS_ID] at h_bus hscope
 
 /-- Every interaction of Mem on its continuation bus is its start pull or its end push. -/
 theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
-    (h_bus : x.busId = MEMORY_CONTINUATION_ID) :
+    (h_bus : x.busId = MEMORY_CONTINUATION_BUS_ID) :
     x = Mem.pullStart.eval ((memAir N).env inst) 0 ∨ x = Mem.pushEnd.eval ((memAir N).env inst) 0 := by
   obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · exfalso
@@ -794,7 +794,7 @@ theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
     rcases ht with rfl | rfl | rfl | rfl | rfl
     any_goals exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
     all_goals first
-      | (simp [Mem.proveAccess, MEMORY_ID, MEMORY_CONTINUATION_ID] at h_bus; done)
+      | (simp [Mem.proveAccess, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at h_bus; done)
       | simp [Mem.pullStart, Mem.pushEnd] at hscope
   · simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl
@@ -803,7 +803,7 @@ theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
 /-- A Mem instance adds two interactions to the memory continuation bus: its start pull and its
 end push. -/
 theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
-    (hq : ∀ x, q x = true → x.busId = MEMORY_CONTINUATION_ID) :
+    (hq : ∀ x, q x = true → x.busId = MEMORY_CONTINUATION_BUS_ID) :
     ((memAir N).interactions inst).countP q =
       (if q (Mem.pullStart.eval ((memAir N).env inst) 0) then 1 else 0) +
         (if q (Mem.pushEnd.eval ((memAir N).env inst) 0) then 1 else 0) := by
@@ -821,7 +821,7 @@ theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
     rcases ht with rfl | rfl | rfl | rfl | rfl
     any_goals exact rangeBusId_ne_of_lt (by decide) _ _ hbus
     all_goals first
-      | (simp [Mem.proveAccess, MEMORY_ID, MEMORY_CONTINUATION_ID] at hbus; done)
+      | (simp [Mem.proveAccess, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at hbus; done)
       | simp_all [Mem.pullStart, Mem.pushEnd]
   rw [Air.interactions, List.countP_append, hrows, Air.instanceInteractions, hterms]
   simp only [List.map_cons, List.map_nil, List.countP_cons, List.countP_nil]
@@ -829,14 +829,14 @@ theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
 
 /-- Mem's interactions once per instance are on its continuation bus. -/
 theorem memAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
-    (hq : ∀ x, q x = true → x.busId = MEMORY_ID) :
+    (hq : ∀ x, q x = true → x.busId = MEMORY_BUS_ID) :
     ((memAir N).instanceInteractions inst).countP q = 0 := by
   rw [List.countP_eq_zero]
   intro x hx hqx
   have := hq x hqx
   simp [Air.instanceInteractions, Air.instanceTerms, memAir, Mem.proveAccess, Mem.pullStart,
     Mem.pushEnd] at hx
-  rcases hx with rfl | rfl <;> simp [BusTerm.eval, MEMORY_ID, MEMORY_CONTINUATION_ID] at this
+  rcases hx with rfl | rfl <;> simp [BusTerm.eval, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at this
 
 variable [Fact p.Prime]
 
@@ -845,10 +845,10 @@ there. -/
 theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold inst) {i : ℕ}
     (hi : i < N) (m : Array (ZMod p)) :
     ((memAir N).rowInteractions inst i).countP
-        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = 1) =
+        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
       (if inst.witness 6 i = 1 ∧ accessMsg (Mem.access inst i) = m then 1 else 0) ∧
     ((memAir N).rowInteractions inst i).countP
-        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
+        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
   have hi' : i < (memAir N).N := hi
   have one_ne := one_ne_neg_one (p := p) hp
   have bool (x : Expr) (hx : Mem.boolean x ∈ (memAir N).constraints) :
@@ -863,7 +863,7 @@ theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold i
   have bW := bool Mem.wr (by simp [memAir])
   simp only [Mem.isAccess, Mem.wr, Air.eval_witness_cur _ _ hi'] at bS bW
   have eP : Mem.proveAccess.eval ((memAir N).env inst) i =
-      ⟨MEMORY_ID, inst.witness 6 i, accessMsg (Mem.access inst i)⟩ := by
+      ⟨MEMORY_BUS_ID, inst.witness 6 i, accessMsg (Mem.access inst i)⟩ := by
     rcases bW with hw | hw <;>
       simp [BusTerm.eval, Mem.proveAccess, BusKind.sign, accessMsg, Mem.access, Mem.memOp, Mem.wr,
         Mem.isAccess, Mem.value, Mem.eval_addr hi, Mem.eval_stepExpr hi, hw,
@@ -871,16 +871,16 @@ theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold i
   have hr := rangeBusId_ne_of_lt (show (10 : ℕ) < RANGE_BUS_ID_BASE by decide)
   rw [Air.rowInteractions, memAir_rowTerms]
   simp only [List.map_cons, List.map_nil, eP]
-  rcases bS with hs | hs <;> simp [List.countP_cons, BusTerm.eval, hr, hs, one_ne, MEMORY_ID]
+  rcases bS with hs | hs <;> simp [List.countP_cons, BusTerm.eval, hr, hs, one_ne, MEMORY_BUS_ID]
 
 /-- An instance of Mem pushes its accesses to the memory bus, and pulls nothing there. -/
 theorem memAir_countP_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold inst)
     (m : Array (ZMod p)) :
     ((memAir N).interactions inst).countP
-        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = 1) =
+        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
       ((Mem.accesses N inst).map accessMsg).count m ∧
     ((memAir N).interactions inst).countP
-        (fun x => x.busId = MEMORY_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
+        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
   rw [Air.interactions, List.countP_append, List.countP_append,
     memAir_countP_instance_memory _ (by simp_all), memAir_countP_instance_memory _ (by simp_all),
     List.countP_flatMap, List.countP_flatMap]
@@ -909,15 +909,15 @@ namespace Mem
 /-- What a Mem instance pushes on its counted buses: its accesses on the memory bus, and where its
 log ends on the continuation bus, unless it is the last segment. -/
 def pushes (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
-  if bus = MEMORY_ID then (accesses N inst).map accessMsg
-  else if bus = MEMORY_CONTINUATION_ID ∧ inst.airval 2 ≠ 1 then
+  if bus = MEMORY_BUS_ID then (accesses N inst).map accessMsg
+  else if bus = MEMORY_CONTINUATION_BUS_ID ∧ inst.airval 2 ≠ 1 then
     [(pushEnd.eval ((memAir N).env inst) 0).msg]
   else []
 
 /-- What a Mem instance pulls from its counted buses: where its log starts, on the continuation
 bus. -/
 def pulls (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
-  if bus = MEMORY_CONTINUATION_ID then [(pullStart.eval ((memAir N).env inst) 0).msg] else []
+  if bus = MEMORY_CONTINUATION_BUS_ID then [(pullStart.eval ((memAir N).env inst) 0).msg] else []
 
 end Mem
 
@@ -927,7 +927,7 @@ variable {N : ℕ} {inst : Instance (ZMod p)}
 has multiplicities `0`, `1` and `-1` only, and pushes and pulls there what `Mem.pushes` and
 `Mem.pulls` say. -/
 theorem memAir_ledger (hp : 2 < p) (hN : 0 < N) {bus : ℕ}
-    (hbus : bus ∈ [MEMORY_ID, MEMORY_CONTINUATION_ID]) (hc : (memAir N).ConstraintsHold inst) :
+    (hbus : bus ∈ [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]) (hc : (memAir N).ConstraintsHold inst) :
     UnitMultsOn bus ((memAir N).interactions inst) ∧
     (pushesOn bus ((memAir N).interactions inst)).Perm (Mem.pushes N bus inst) ∧
     (pullsOn bus ((memAir N).interactions inst)).Perm (Mem.pulls N bus inst) := by
@@ -954,7 +954,7 @@ theorem memAir_ledger (hp : 2 < p) (hN : 0 < N) {bus : ℕ}
     · rw [List.perm_iff_count]
       intro m
       rw [count_pullsOn, (memAir_countP_memory hp hc m).2]
-      simp [Mem.pulls, MEMORY_ID, MEMORY_CONTINUATION_ID]
+      simp [Mem.pulls, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
   · -- the continuation bus: the start pull, and the end push unless the segment is the last
     have hlast : inst.airval 2 = 0 ∨ inst.airval 2 = 1 := by
       have e := hc (Mem.boolean Mem.isLast) (by simp [memAir]) 0 hN
@@ -967,8 +967,8 @@ theorem memAir_ledger (hp : 2 < p) (hN : 0 < N) {bus : ℕ}
       simp [BusTerm.eval, BusKind.sign, Mem.pullStart]
     have mult_push : (Mem.pushEnd.eval ((memAir N).env inst) 0).mult = 1 - inst.airval 2 := by
       simp [BusTerm.eval, BusKind.sign, Mem.pushEnd, Mem.isLast]
-    have b3 : Mem.pullStart.busId = MEMORY_CONTINUATION_ID := rfl
-    have b4 : Mem.pushEnd.busId = MEMORY_CONTINUATION_ID := rfl
+    have b3 : Mem.pullStart.busId = MEMORY_CONTINUATION_BUS_ID := rfl
+    have b4 : Mem.pushEnd.busId = MEMORY_CONTINUATION_BUS_ID := rfl
     refine ⟨?_, ?_, ?_⟩
     · intro x hx hxb
       rcases memAir_mem_continuation hx hxb with rfl | rfl
@@ -980,7 +980,7 @@ theorem memAir_ledger (hp : 2 < p) (hN : 0 < N) {bus : ℕ}
       rw [count_pushesOn, memAir_countP_continuation _ fun x h => by simp_all]
       rcases hlast with h | h <;>
         simp [Mem.pushes, b3, b4, mult_pull, mult_push, h, one_ne.symm, List.count_singleton,
-          MEMORY_ID, MEMORY_CONTINUATION_ID]
+          MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
     · rw [List.perm_iff_count]
       intro m
       rw [count_pullsOn, memAir_countP_continuation _ fun x h => by simp_all]
@@ -995,8 +995,8 @@ a constraint on rows. -/
 def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h22 : channels (rangeBusId 0 (2 ^ 22 - 1)) = (rangeChannel 0 (2 ^ 22 - 1)).toRaw)
-    (h_mem : channels MEMORY_ID = memory.toRaw)
-    (h_cont : channels MEMORY_CONTINUATION_ID =
+    (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
+    (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) (hp : 2 < p) :
     FormalAir (ZMod p) channels where
   air := memAir N
@@ -1013,7 +1013,7 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
       | exact rangeCheck_requirements h22 _ _ _
       | exact BusTerm.counted_requirements h_mem
       | exact BusTerm.counted_requirements h_cont)
-  countedBuses := [MEMORY_ID, MEMORY_CONTINUATION_ID]
+  countedBuses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
   pushes := Mem.pushes N
   pulls := Mem.pulls N
   ledger _ hbus _ hc := memAir_ledger hp hN hbus hc

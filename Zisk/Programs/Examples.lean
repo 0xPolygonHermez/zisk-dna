@@ -176,8 +176,9 @@ theorem loopProg_valid : loopProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
--- The ten iterations of the run take more than the default heartbeats to elaborate.
-set_option maxHeartbeats 400000 in
+-- The ten iterations of the run take more than the default heartbeats to elaborate: each step
+-- evaluates `opResult`, which dispatches over every modelled operation.
+set_option maxHeartbeats 1000000 in
 /-- Every accepted proof of `loopProg` has public output 0 equal to `55`, and the others 0: the
 loop runs ten times, each reading what the one before stored. -/
 theorem loopProg_outputs (hp : 2 ^ 39 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
