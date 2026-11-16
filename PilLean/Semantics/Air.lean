@@ -46,6 +46,12 @@ theorem rowAt_of_lt {N i k : ℕ} (h : i + k < N) : rowAt N i k = i + k := by
 /-- Offset `1` reads the next row, off the last row. -/
 theorem rowAt_one {N i : ℕ} (h : i + 1 < N) : rowAt N i 1 = i + 1 := rowAt_of_lt h
 
+/-- Offset `-1` reads the previous row, off the first row. -/
+theorem rowAt_prev {N i : ℕ} (h : i + 1 < N) : rowAt N (i + 1) (-1) = i := by
+  simp only [rowAt]
+  rw [show ((i + 1 : ℕ) : ℤ) + -1 = i by omega, Int.emod_eq_of_lt (by omega) (by omega)]
+  simp
+
 /-- Offset `1` on the last row wraps around to row `0`. -/
 theorem rowAt_last_one {N : ℕ} (h : 0 < N) : rowAt N (N - 1) 1 = 0 := by
   simp only [rowAt]
@@ -165,6 +171,12 @@ theorem eval_witness_next (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 
     (Expr.witness c 1).eval (air.env inst) r = inst.witness c (r + 1) := by
   show inst.witness c (rowAt air.N r 1) = _
   rw [show rowAt air.N r 1 = r + 1 from rowAt_of_lt hr]
+
+/-- A witness column at offset -1 reads the previous row, off the first row. -/
+theorem eval_witness_prev (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
+    (Expr.witness c (-1)).eval (air.env inst) (r + 1) = inst.witness c r := by
+  show inst.witness c (rowAt air.N (r + 1) (-1)) = _
+  rw [rowAt_prev hr]
 
 /-- Every constraint vanishes on every row. -/
 def ConstraintsHold (air : Air) (inst : Instance F) : Prop :=
