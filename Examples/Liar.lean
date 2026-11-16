@@ -158,9 +158,11 @@ def liarSystem (P : (ℕ → F) → F → Prop) : FormalSystem F where
 /-- The system is not ordered: the Liar relies on its bus and may add requirements to it. -/
 theorem liarSystem_not_ordered (P : (ℕ → F) → F → Prop) : ¬ (liarSystem P).Ordered := by
   intro h
-  have := h ⟨0, by simp [FormalSystem.system, liarSystem]⟩ ⟨0, by simp [FormalSystem.system, liarSystem]⟩
+  have := h.order ⟨0, by simp [FormalSystem.system, liarSystem]⟩
+    ⟨0, by simp [FormalSystem.system, liarSystem]⟩
     LIAR_BUS_ID (by simp [FormalSystem.formal, liarSystem, liarFormal])
     (by simp [FormalSystem.formal, liarSystem, liarFormal, Air.buses, liarAir, pull, push])
+    #[] trivial trivial
   exact lt_irrefl _ this
 
 /-! ## A false fact the verifier accepts -/

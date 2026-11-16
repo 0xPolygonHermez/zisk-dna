@@ -284,7 +284,15 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
 /-- The ZisK system is ordered. -/
 theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     (ziskSystem (p := p) N M hM prog hprog).Ordered := by
-  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req
+  -- no AIR narrows its requirements, so none needs a grounded bus
+  refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
+  swap
+  · have hk : k < 12 := by simpa [FormalSystem.system, ziskSystem] using hk
+    interval_cases k <;>
+      simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
+        binaryAddFormal, binaryFormal, arithTableFormal, arithRangeTableFormal, arithFormal,
+        memFormal, mainFormal] at h
+  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg - -
   have hi : i < 12 := by simpa [FormalSystem.system, ziskSystem] using hi
   have hj : j < 12 := by simpa [FormalSystem.system, ziskSystem] using hj
   -- an AIR comes after every AIR before it
@@ -487,7 +495,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
   have guar : ∀ k, ∀ inst ∈ w.instances k, ∀ buses : List ℕ,
       ((ziskSystem (p := p) N M hM prog hprog).system.airs[k]).Guarantees
         (channels prog) buses inst := by
-    intro k inst hinst buses y hy _
+    intro k inst hinst buses y hy _ _
     rw [accepts.2.2 k inst hinst]
     exact sound.1 y (System.Witness.mem_interactions.2 (.inr ⟨k, inst, hinst, hy⟩))
   -- the operation bus balances, and the global terms carry output `i` once: an instance carries it

@@ -100,7 +100,14 @@ def fibonacciSqSystem : FormalSystem (ZMod p) where
 add requirements to; FibonacciSquare relies on the module bus, which only Module adds requirements
 to. -/
 theorem fibonacciSqSystem_ordered : (fibonacciSqSystem (p := p)).Ordered := by
-  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req
+  -- no AIR narrows its requirements, so none needs a grounded bus
+  refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
+  swap
+  · have hk : k < 4 := by simpa [FormalSystem.system, fibonacciSqSystem] using hk
+    interval_cases k <;>
+      simp [FormalSystem.formal, fibonacciSqSystem, rangeTableFormal, moduleFormal,
+        fibonacciSquareFormal] at h
+  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg - -
   have hi : i < 4 := by simpa [FormalSystem.system, fibonacciSqSystem] using hi
   have hj : j < 4 := by simpa [FormalSystem.system, fibonacciSqSystem] using hj
   -- the buses are distinct

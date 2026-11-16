@@ -55,8 +55,9 @@ Use these words consistently, in code and docstrings.
 - A `Channel` has one `Predicate`. Its `toRaw` gives a pull the predicate as a *guarantee* and
   obliges a push to establish it as a *requirement* (`RawChannel.Guarantees`, `Requirements`).
 - In a `FormalAir`: `guaranteeBuses` is R_k, the buses whose guarantees the proof uses;
-  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees. No AIR
-  has a bus in both: `FormalSystem.Ordered` forbids it.
+  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees. Both can
+  be narrowed to some messages of a bus (`guaranteeMsgs`, `requirementMsgs`), for instance to some
+  op codes. No AIR has a message in both: `FormalSystem.Ordered` forbids it.
 - A *counted* bus has multiplicities `0`, `1` and `-1` only, and its meaning comes from counting,
   not from a predicate (`Channel.counted`). An AIR counts it by declaring its *ledger* there
   (`countedBuses`, `pushes`, `pulls`, `ledger`); every other AIR that uses the bus must count it
@@ -73,6 +74,9 @@ Use these words consistently, in code and docstrings.
    `Air.soundness_of_rows` when the argument is per row.
 4. Wrap it in a `FormalAir` with the smallest R_k and Q_k the proof allows. Leaving a bus out of
    Q_k means proving `requirementBuses_complete`: its requirements hold from the constraints alone.
+   Leaving messages of a bus out of Q_k means proving `requirementMsgs_complete`: their
+   requirements hold from the constraints and the guarantees of *grounded* buses (`groundBuses`),
+   those whose providers rely on nothing, like the tables.
    On every counted bus it uses, give its ledger: what an instance pushes and pulls there.
 5. Add it to its system (`Zisk/System.lean`, `Examples/<Name>/System.lean`), then repair the
    `…_ordered` theorem and the `arity` field. Providers come before the AIRs that rely on them.
