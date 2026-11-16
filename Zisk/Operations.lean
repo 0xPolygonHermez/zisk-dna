@@ -58,6 +58,30 @@ def OP_AND : ℕ := 0x0e
 /-- The operation ID for bitwise xor. -/
 def OP_XOR : ℕ := 0x10
 
+/-- The operation ID for the low 64 bits of a product. -/
+def OP_MULU : ℕ := 0xb0
+
+/-- The operation ID for the high 64 bits of an unsigned product. -/
+def OP_MULUH : ℕ := 0xb1
+
+/-- The operation ID for the high 64 bits of a signed-by-unsigned product. -/
+def OP_MULSUH : ℕ := 0xb3
+
+/-- The operation ID for the low 64 bits of a signed product. -/
+def OP_MUL : ℕ := 0xb4
+
+/-- The operation ID for the high 64 bits of a signed product. -/
+def OP_MULH : ℕ := 0xb5
+
+/-- The operation ID for the 32-bit product, sign-extended to 64 bits. -/
+def OP_MUL_W : ℕ := 0xb6
+
+/-- The bus ID of the arithmetic range table. -/
+def ARITH_RANGE_TABLE_ID : ℕ := 330
+
+/-- The bus ID of the arithmetic table. -/
+def ARITH_TABLE_ID : ℕ := 331
+
 /-- `[op, ...a, ...b, ...c, flag]`: with two-limb operands, 8 fields. -/
 @[simp] def operationMsg (op : Expr) (a b c : List Expr) (flag : Expr) : List Expr :=
   [op] ++ a ++ b ++ c ++ [flag]

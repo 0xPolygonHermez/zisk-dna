@@ -29,7 +29,16 @@ variable {p : ℕ}
 def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 
 /-- The external operations modelled so far. -/
-def modelledOps : List ℕ := [OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT]
+def modelledOps : List ℕ :=
+  [OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL,
+    OP_MULH, OP_MUL_W]
+
+/-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
+def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
+
+/-- The high 64 bits of a 128-bit integer, as an unsigned value: `(x >> 64) as u64`, with an
+arithmetic shift. -/
+def high64 (x : ℤ) : ℕ := (x / 2 ^ 64 % 2 ^ 64).toNat
 
 /-- The number of public outputs. -/
 def NUM_PUBLIC_OUTPUTS : ℕ := 32
@@ -47,6 +56,17 @@ theorem opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_
     OpPublic publics op a b :=
   fun h' => absurd h' h
 
+/-- What multiplication `op` computes on 64-bit values. The low 64 bits of a product are the same,
+signed or unsigned. -/
+def mulResult (op a b : ℕ) : ℕ :=
+  if op = OP_MULU then a * b % 2 ^ 64
+  else if op = OP_MULUH then a * b / 2 ^ 64
+  else if op = OP_MULSUH then high64 (toSigned64 a * b)
+  else if op = OP_MUL then a * b % 2 ^ 64
+  else if op = OP_MULH then high64 (toSigned64 a * toSigned64 b)
+  else if op = OP_MUL_W then sext32 (a * b % 2 ^ 32)
+  else 0
+
 /-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
 def opResult (op a b : ℕ) : ℕ :=
   if op = OP_ADD then (a + b) % 2 ^ 64
@@ -56,7 +76,7 @@ def opResult (op a b : ℕ) : ℕ :=
   else if op = OP_LT then (if toSigned64 a < toSigned64 b then 1 else 0)
   else if op = OP_EQ then (if a = b then 1 else 0)
   else if op = OP_PUBOUT then b
-  else 0
+  else mulResult op a b
 
 /-- The flag operation `op` returns. -/
 def opFlag (op a b : ℕ) : ℕ :=
@@ -67,14 +87,18 @@ def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p
   op.val ∈ modelledOps → c = opResult op.val a b ∧ flag = (opFlag op.val a b : ZMod p) ∧
     OpPublic publics op.val a b
 
+/-- Every modelled op code fits in a byte. -/
+theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
+  simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU,
+    OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
+  omega
+
 /-- What a modelled operation computes, read off its op code. -/
 theorem opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o ∈ modelledOps)
     {a b c : ℕ} {flag : ZMod p} :
     OpSpec publics (o : ZMod p) a b c flag ↔
       c = opResult o a b ∧ flag = (opFlag o a b : ZMod p) ∧ OpPublic publics o a b := by
-  have : o < 2 ^ 8 := by
-    simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT] at ho
-    omega
+  have := lt_of_mem_modelledOps ho
   simp [OpSpec, val_natCast_of_lt (show o < p by omega), ho]
 
 /-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]` channel. -/

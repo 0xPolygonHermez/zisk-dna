@@ -61,7 +61,7 @@ PilLean/         the framework
   Axioms.lean    the trust base of the framework's theorems, checked at build time
 Zisk/            ZisK, the goal
   Operations.lean, OperationChannel.lean: the operation bus and its meaning
-  Airs/          Main, Mem, Binary, BinaryAdd, BinaryTable, Rom
+  Airs/          the various AIRs that compose the system
   System.lean    the system and its soundness
   Segments.lean  the Main and Mem segments form chains
   MemoryBus.lean Main's memory accesses are those Mem holds
