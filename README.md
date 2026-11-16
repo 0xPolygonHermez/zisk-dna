@@ -36,7 +36,9 @@ accepts, the public output is what the program computes.
 5. **Soundness of a system** (`Security/System.lean`): local soundness and balance are not enough,
    since an AIR that pulls and pushes the same message is locally sound for any predicate. An
    *ordered* system, where every guarantee is backed by requirements proved earlier, is sound:
-   `FormalSystem.soundness`.
+   `FormalSystem.soundness`. Some buses carry no predicate and are *counted* instead: each AIR
+   declares what its instances push and pull there (its *ledger*), and soundness adds that, on
+   every counted bus, the messages pushed are the messages pulled, up to order.
 
 ## Layout
 

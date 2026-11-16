@@ -57,6 +57,11 @@ Use these words consistently, in code and docstrings.
 - In a `FormalAir`: `guaranteeBuses` is R_k, the buses whose guarantees the proof uses;
   `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees. No AIR
   has a bus in both: `FormalSystem.Ordered` forbids it.
+- A *counted* bus has multiplicities `0`, `1` and `-1` only, and its meaning comes from counting,
+  not from a predicate (`Channel.counted`). An AIR counts it by declaring its *ledger* there
+  (`countedBuses`, `pushes`, `pulls`, `ledger`); every other AIR that uses the bus must count it
+  too (`FormalSystem.counted`). System Soundness gives that on every counted bus the messages
+  pushed are the messages pulled, up to order (`FormalSystem.matched`).
 
 ## Adding an AIR
 
@@ -68,6 +73,7 @@ Use these words consistently, in code and docstrings.
    `Air.soundness_of_rows` when the argument is per row.
 4. Wrap it in a `FormalAir` with the smallest R_k and Q_k the proof allows. Leaving a bus out of
    Q_k means proving `requirementBuses_complete`: its requirements hold from the constraints alone.
+   On every counted bus it uses, give its ledger: what an instance pushes and pulls there.
 5. Add it to its system (`Zisk/System.lean`, `Examples/<Name>/System.lean`), then repair the
    `…_ordered` theorem and the `arity` field. Providers come before the AIRs that rely on them.
 

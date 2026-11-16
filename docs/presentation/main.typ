@@ -48,10 +48,9 @@
   #definition-block([What we will see], [
     + *The question.* What does "this AIR is correct" mean, formally?
     + *The model.* An AIR as data, and what it means for a trace to satisfy it.
-    + *Meaning for buses.* Channels: guarantees and requirements.
+    + *Meaning for buses.* Channels with a predicate: guarantees and requirements. Counted channels: balance used to count.
     + *One AIR.* Local soundness, with some examples.
     + *Many AIRs.* Why balance alone is not enough, and how ordering fixes it.
-    + *Buses without a meaning.* Using balance to count, not to transfer truth.
     + *ZisK, end to end.* Main, continuations, public outputs.
     + *Memory.* ZisK's Mem, the offline memory check, and the run.
     + *Status and next steps.*
@@ -319,9 +318,9 @@
     - *operation*: #h(0.2em) $["op", a, b, c, "flag"]$: $c$ and flag are what op gives on $a, b$, if $a, b$ are 32-bit limbs.
   ])
 
-  #corollary-note([Not always], [
-    Some buses get *no* predicate at all: the memory bus and the continuation buses. We will see why.
-  ])
+  // #corollary-note([Not always], [
+  //   Some buses get *no* predicate at all: the memory bus and the continuation buses. They are *counted* instead, as we will see.
+  // ])
 ]
 
 == Guarantees and Requirements
@@ -387,6 +386,76 @@ def rangeChannel (min max : ℕ) : Channel (ZMod p) where
   ])
 ]
 
+== Not Every Bus Can Have a Predicate
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([What a Predicate Needs], [
+    Someone must *prove* it: every push must establish the predicate from its own constraints and the guarantees it relies on.
+  ])
+
+  #example-panel([Same values], [
+    AIR $A$ produces values in its own order; AIR $S$ holds them *sorted*, to check something on neighbouring pairs. We want: _$S$ holds exactly $A$'s values_. A message $[x]$ means nothing alone: what matters is that *every* value appears in $S$ *as often as* in $A$, no more, no less.
+  ])
+][
+  #example-panel([Exactly once], [
+    A long computation is split into pieces: piece $k$ pulls the state it starts from and pushes the state it ends in. We want: _the pieces form one chain $0, dots, n - 1$, each exactly once_. That is about *which pieces exist*, not about any one message.
+  ])
+
+  #corollary-note([What this means], [
+    These buses get *no predicate*: a pull is guaranteed nothing, a push owes nothing. They are *counted* instead: their pushes are exactly their pulls, and what that means is proved from it.
+  ])
+]
+
+== Balance Still Says Something: How Many
+
+#cols(columns: (0.95fr, 1.05fr), gutter: 1.4em)[
+  #definition-block([Two ways to use balance], [
+    - *Quality*: every pull has a push, so what is pulled is true. This is all the guarantee argument uses, and it needs predicates.
+    - *Quantity*: every message is pushed exactly as many times as it is pulled. This needs no predicate at all.
+  ])
+
+  #theorem-box([Lemma], [
+    On a balanced bus where every multiplicity is $0$, $1$ or $-1$, each message is pushed exactly as often as it is pulled.
+  ])
+][
+  #set text(size: 0.85em)
+  #table(
+    columns: (1.2fr, 1fr),
+    stroke: 0.4pt + palette.frost-stroke,
+    inset: 6pt,
+    [*Cheat*], [*Why the counts differ*],
+    [piece 1 twice], [its start is pushed once, pulled twice],
+    [a piece missing], [the next piece's start is pulled, never pushed],
+    [an *extra value* in $S$], [pushed, never pulled],
+    [a value of $A$ missing from $S$], [pulled, never pushed],
+    [a value of $A$ twice in $S$], [pushed twice, pulled once],
+  )
+  #v(0.3em)
+  #corollary-note([Guarantees cannot say], [
+    Which instances exist, how many, or that nothing extra was added. Counting can.
+  ])
+]
+
+== Two Kinds of Channel
+
+#cols(columns: (1fr, 1fr), gutter: 1.4em)[
+  #definition-block([Channel with a predicate], [
+    - A message *means* $P(pub, v)$.
+    - A push must *establish* it, a pull may *assume* it.
+    - Any multiplicities.
+    - Balance carries truth *one message at a time*: every pull has a push.
+    - Reasoning: *local*, AIR by AIR, plus an *order* on the AIRs.
+  ])
+][
+  #definition-block([Counted channel], [
+    - A single message means *nothing*.
+    - Multiplicities are $0$, $1$ or $-1$ only.
+    - Balance says the messages pushed *are* the messages pulled, as a multiset: both directions, and how many.
+    - Its meaning is a property of the *whole* bus, proved from that matching.
+    - Reasoning: *global*, over the whole witness. No order needed.
+  ])
+]
+
 = Soundness of One AIR
 
 == Local Soundness
@@ -435,6 +504,33 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 #corollary-note([Reading it], [
   These are definitions of statements, not proofs. Proving an AIR sound means giving a proof of this `Prop` for that AIR.
 ])
+
+== Counted Buses: the AIR's Ledger
+
+#cols(columns: (1.05fr, 1fr), gutter: 1.4em)[
+  ```lean
+  structure FormalAir ... where
+    ...
+    countedBuses : List ℕ := []
+    pushes : ℕ → Instance F → List (Array F)
+    pulls : ℕ → Instance F → List (Array F)
+    ledger : ∀ bus ∈ countedBuses, ∀ inst,
+      air.ConstraintsHold inst →
+      UnitMultsOn bus (air.interactions inst) ∧
+      (pushesOn bus (air.interactions inst)).Perm
+        (pushes bus inst) ∧
+      (pullsOn bus (air.interactions inst)).Perm
+        (pulls bus inst)
+  ```
+][
+  #definition-block([Ledger], [
+    On each counted bus it uses, an AIR declares what an instance *pushes* and *pulls* there, in its own terms, and proves it from its *constraints alone*.
+  ])
+
+  #corollary-note([Still local], [
+    The ledger is about one instance, like the requirements. No AIR relies on a counted bus, and no requirement needs a guarantee there: counted buses are invisible to ordering.
+  ])
+]
 
 == Splitting Soundness into Rows
 
@@ -542,10 +638,10 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
   shape-card([Built on a table], [Binary], ([binary table],))[
     Proves an operation *byte by byte*, looking each byte up in a table.
   ],
-  shape-card([Sorted log], [Mem], ([range],))[
+  shape-card([Sorted log], [Memory], ([range],))[
     Checks each memory access against the one *before it* in the log.
   ],
-  shape-card([Consumer], [Main], ([range], [ROM], [operation]), tint: palette.gold)[
+  shape-card([Consumer], [Main], ([range], [ROM], [operations]), tint: palette.gold)[
     Depends on the rest. Its loads and continuations only *count*.
   ],
 )
@@ -555,9 +651,9 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
 #box(width: 100%, {
   place(horizon, block(width: 100%, height: 4pt, radius: 2pt, fill: spectrum))
   grid(
-    columns: (1fr, 1fr, 1fr, 1fr, 1fr),
+    columns: (1fr, 1fr, 1fr, 1fr),
     column-gutter: 0.7em,
-    ..range(5).map(k => {
+    ..range(4).map(k => {
       let tint = spectrum.sample(k * 100% / 4)
       align(center, circle(radius: 0.8em, fill: palette.bg, stroke: 2pt + tint, align(center + horizon, text(
         size: 0.85em,
@@ -707,8 +803,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   A system is *sound* when every witness $w$ the verifier accepts (i.e., every instance satisfies its AIR's constraints and every bus is balanced) with public inputs $pub$ meets:
   + every *guarantee*: whatever any AIR, or global term, assumed from a bus is true,
   + every *spec*: every instance of every AIR satisfies its Spec, and
-  + on every *counted* bus (part 6), the messages pushed are the messages pulled, up to order,
-
+  + on every *counted* bus, the messages pushed are the messages pulled, up to order,
   for any number of instances of each AIR.
 ])
 
@@ -772,77 +867,21 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
   ]
 ]
 
-= Buses Without a Meaning
-
-== Not Every Bus Can Have a Predicate
-
-#cols(columns: (1fr, 1fr), gutter: 1.4em)[
-  #definition-block([What a predicate needs], [
-    Someone must *prove* it: every push must establish the predicate from its own constraints and the guarantees it relies on. Then balance carries it to every pull.
-  ])
-
-  #example-panel([The memory bus], [
-    Main pulls $["LOAD", a, s, v]$. The predicate we would want: _$v$ is the word at address $a$ at step $s$ of the run_. Who pushes it? Mem, which only knows that its log is *sorted and consistent*. What the run's memory holds depends on *every* store of *every* Main row, in *every* segment.
-  ])
-][
-  #example-panel([The continuation bus], [
-    Wihtout memory, $["seg", 0, p c, c]$ mean _the run reaches this state after $"seg" dot N$ steps_, and each segment proved it for its end state from its own rows. With memory, a segment's end state is right only if its *loads* were: that depends on Mem, which depends on every segment.
-  ])
-
-  #corollary-note([What this means], [
-    These buses get *no predicate*: a pull is guaranteed nothing, a push owes nothing. They are *counted* instead: system soundness says their pushes are their pulls, and what that means is proved from it.
-  ])
-]
-
-== Balance Still Says Something: How Many
-
-#cols(columns: (0.95fr, 1.05fr), gutter: 1.4em)[
-  #definition-block([Two ways to use balance], [
-    - *Quality*: every pull has a push, so what is pulled is true. This is all the guarantee argument uses, and it needs predicates.
-    - *Quantity*: every message is pushed exactly as many times as it is pulled. This needs no predicate at all.
-  ])
-
-  #theorem-box([Lemma (`countP_push_eq_countP_pull`)], [
-    On a balanced bus where every multiplicity is $0$, $1$ or $-1$, each message is pushed exactly as often as it is pulled.
-  ])
-][
-  #set text(size: 0.85em)
-  #table(
-    columns: (1.2fr, 1fr),
-    stroke: 0.4pt + palette.frost-stroke,
-    inset: 6pt,
-    [*Cheat*], [*Why the counts differ*],
-    [segment 1 twice], [pushed once, pulled twice],
-    [a segment missing], [pulled, never pushed],
-    [a loop of segments beside the real chain], [a segment numbered $p - 1$ has no predecessor],
-    [a *phantom write* in Mem's log], [pushed, never pulled],
-    [a load Mem does not hold], [pulled, never pushed],
-  )
-  #v(0.3em)
-  #corollary-note([Guarantees cannot say], [
-    which instances exist, how many, or that nothing extra was added. Counting can.
-  ])
-]
-
-== Counted Buses in Lean
+== Counted Buses in the System
 
 #cols(columns: (1.05fr, 1fr), gutter: 1.4em)[
   ```lean
-  structure FormalAir ... where
-    ...
-    countedBuses : List ℕ := []
-    pushes : ℕ → Instance F → List (Array F)
-    pulls : ℕ → Instance F → List (Array F)
-    ledger : ∀ bus ∈ countedBuses, ∀ inst,
-      air.ConstraintsHold inst →
-      UnitMultsOn bus (air.interactions inst) ∧
-      (pushesOn bus (air.interactions inst)).Perm
-        (pushes bus inst) ∧
-      (pullsOn bus (air.interactions inst)).Perm
-        (pulls bus inst)
+  theorem matched (fs : FormalSystem F) ...
+      (constraints : w.ConstraintsHold)
+      (balanced : w.Balanced publics)
+      (h_bus : bus ∈ fs.countedBuses) :
+      (w.pushed publics bus fun k =>
+          (fs.formal k).ledgerPushes bus).Perm
+        (w.pulled publics bus fun k =>
+          (fs.formal k).ledgerPulls bus) ∧ ...
   ```
   #corollary-note([System soundness, third part], [
-    On every counted bus, what the global terms and every instance push, by the *ledgers*, is what they pull, up to order (`FormalSystem.matched`). Local, AIR by AIR: the ledger. Global: the matching.
+    A system's counted buses are those its AIRs count, and every AIR that uses one must count it: nothing reaches it outside the ledgers. Then what the global terms and every instance push is what they pull.
   ])
 ][
   #set text(size: 0.82em)

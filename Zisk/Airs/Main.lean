@@ -1306,8 +1306,7 @@ def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
     (h_mem : channels MEMORY_ID = memory.toRaw)
-    (h_cont : channels MAIN_CONTINUATION_ID =
-      mainContinuation.toRaw)
+    (h_cont : channels MAIN_CONTINUATION_ID = mainContinuation.toRaw)
     (hprog : prog.Valid p) : FormalAir (ZMod p) channels where
   air := mainAir N
   Spec := MainSpec N prog

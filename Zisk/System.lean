@@ -289,7 +289,7 @@ theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M hM prog hprog)
     accepts).2.1 (memIndex N M hM prog hprog)
 
 /-- In every accepted witness, on every counted bus, the messages pushed are the messages pulled,
-up to order, as the AIRs' ledgers give them, and fewer than `p`. -/
+up to order, as the AIRs' ledgers give them. -/
 theorem ziskSystem_matched
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) {bus : ℕ}
     (hbus : bus ∈ [MAIN_CONTINUATION_ID, MEMORY_ID, MEMORY_CONTINUATION_ID]) :
