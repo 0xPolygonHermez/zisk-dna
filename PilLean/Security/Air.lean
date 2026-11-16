@@ -54,12 +54,21 @@ theorem Guarantees.mono {channels : Channels F} {air : Air} {buses buses' : List
     air.Guarantees channels buses' inst msgs :=
   fun x hx hbus => h x hx (h_sub _ hbus)
 
+/-- The guarantee of a row term on row `i`, on a bus the AIR relies on, for a message it relies
+on there. -/
+theorem guarantees_of_rowTerm_msg {channels : Channels F} {air : Air} {buses : List ℕ}
+    {inst : Instance F} {msgs : ℕ → Array F → Prop} (h : air.Guarantees channels buses inst msgs)
+    {t : BusTerm} (ht : t ∈ air.rowTerms) (hbus : t.busId ∈ buses) {i : ℕ} (hi : i < air.N)
+    (hmsg : msgs t.busId (t.eval (air.env inst) i).msg) :
+    (t.eval (air.env inst) i).Guarantees (channels t.busId) inst.publics :=
+  h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus hmsg
+
 /-- The guarantee of a row term on row `i`, on a bus the AIR relies on. -/
 theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List ℕ}
     {inst : Instance F} (h : air.Guarantees channels buses inst) {t : BusTerm}
     (ht : t ∈ air.rowTerms) (hbus : t.busId ∈ buses) {i : ℕ} (hi : i < air.N) :
     (t.eval (air.env inst) i).Guarantees (channels t.busId) inst.publics :=
-  h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus trivial
+  guarantees_of_rowTerm_msg h ht hbus hi trivial
 
 /-- The guarantee of an instance term, on a bus the AIR relies on. -/
 theorem guarantees_of_instanceTerm {channels : Channels F} {air : Air} {buses : List ℕ}
