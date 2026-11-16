@@ -187,7 +187,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [modelledOps])).2
       ⟨?_, ?_, opPublic_of_ne (by simp [OP_ADD, OP_PUBOUT])⟩⟩
     · rw [this.2.2]; simp [opResult]
-    · simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_EQ]
+    · simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN]
   · intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
@@ -197,7 +197,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     have hp := (Fact.out : 2 ^ 36 < p)
     exact (opSpec_iff (by omega) (by simp [modelledOps])).2
-      ⟨by simp [opResult], by simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_EQ],
+      ⟨by simp [opResult], by simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN],
         opPublic_of_ne (by simp [OP_ADD, OP_PUBOUT])⟩
   · intros
     trivial

@@ -188,6 +188,154 @@ theorem neChain_bytesValue (as bs : List ℕ) (hlen : as.length = bs.length)
     neChain as bs 0 = if bytesValue as = bytesValue bs then 0 else 1 := by
   simpa using neChain_lex as bs hlen ha hb (M := 1) (x := 0) (y := 0) one_pos one_pos
 
+/-- From carry 1, the less-than chain says whether the first number is at most the second. -/
+theorem ltChain_one_bytesValue (as bs : List ℕ) (hlen : as.length = bs.length)
+    (ha : ∀ v ∈ as, v < 2 ^ 8) (hb : ∀ v ∈ bs, v < 2 ^ 8) :
+    ltChain as bs 1 = if bytesValue as ≤ bytesValue bs then 1 else 0 := by
+  have := ltChain_lex as bs hlen ha hb (M := 2) (x := 0) (y := 1) (by norm_num) (by norm_num)
+  simp only [show (0 : ℕ) < 1 from one_pos, ite_true] at this
+  rw [this]
+  congr 1
+  exact propext (by omega)
+
+/-! ## Complements -/
+
+/-- The bitwise complement of a byte is `255` minus it. -/
+theorem xor_255 {b : ℕ} (hb : b < 2 ^ 8) : b ^^^ 255 = 255 - b := by
+  have h : ∀ x : Fin 256, x.val ^^^ 255 = 255 - x.val := by decide +kernel
+  exact h ⟨b, hb⟩
+
+/-- The bytes of the bitwise complement. -/
+def notBytes (bs : List ℕ) : List ℕ := bs.map (255 - ·)
+
+/-- A number and its complement add up to all ones. -/
+theorem bytesValue_notBytes : ∀ bs : List ℕ, (∀ v ∈ bs, v < 2 ^ 8) →
+    bytesValue (notBytes bs) + bytesValue bs + 1 = 2 ^ (8 * bs.length)
+  | [], _ => by simp [notBytes, bytesValue]
+  | b :: bs, hb => by
+    have hb' := hb b (by simp)
+    have ih := bytesValue_notBytes bs fun v hv => hb v (by simp [hv])
+    simp only [notBytes, List.map_cons, bytesValue, List.length_cons] at ih ⊢
+    rw [show 8 * (bs.length + 1) = 8 + 8 * bs.length by ring, pow_add, ← ih]
+    omega
+
+/-- The complement of bytes is made of bytes. -/
+theorem notBytes_lt {bs : List ℕ} : ∀ v ∈ notBytes bs, v < 2 ^ 8 := by
+  intro v hv
+  simp only [notBytes, List.mem_map] at hv
+  obtain ⟨b, -, rfl⟩ := hv
+  omega
+
+/-! ## Comparing an absolute value: `|a| < b` for a negative `a`
+
+The table compares `-a`, the two's complement of `a`, with `b`, byte by byte. The negation
+`(~a) + 1` carries from the low byte up just as the comparison does, so both carries travel
+together: the chain's carry is `lt + 2 · neg`, where `neg` is the carry of the negation and `lt`
+that of the comparison. -/
+
+/-- One step of the chain: the byte of `-a` is `~a + neg`, compared with `b`. -/
+def npStep (a b cin : ℕ) : ℕ :=
+  ltStep ((255 - a + cin / 2) % 2 ^ 8) b (cin % 2) + 2 * ((255 - a + cin / 2) / 2 ^ 8)
+
+/-- The chain over two little-endian byte lists, from the carry `cin` up. -/
+def npChain : List ℕ → List ℕ → ℕ → ℕ
+  | a :: as, b :: bs, cin => npChain as bs (npStep a b cin)
+  | _, _, cin => cin
+
+/-- The carry of the chain on lower parts `x`, `y` below `M`: whether `-x`, modulo `M`, is less
+than `y`, plus twice whether the negation carries out, that is whether `x` is zero. -/
+def npState (M x y : ℕ) : ℕ :=
+  (if (M - x) % M < y then 1 else 0) + 2 * (if x = 0 then 1 else 0)
+
+/-- A step of the chain adds a higher digit. -/
+theorem npStep_lex {M a b x y : ℕ} (ha : a < 2 ^ 8) (hb : b < 2 ^ 8) (hx : x < M) (hy : y < M) :
+    npStep a b (npState M x y) = npState (2 ^ 8 * M) (a * M + x) (b * M + y) := by
+  have hM : 0 < M := by omega
+  have haM := Nat.mul_le_mul_right M (show a ≤ 255 by omega)
+  have hbM := Nat.mul_le_mul_right M (show b ≤ 255 by omega)
+  unfold npStep npState
+  by_cases hx0 : x = 0
+  · subst hx0
+    -- the negation carries in: the byte of `-a` is `256 - a`
+    have e1 : (M - 0) % M = 0 := by rw [Nat.sub_zero, Nat.mod_self]
+    have hlt : (if 0 < y then 1 else 0) ≤ 1 := by split_ifs <;> omega
+    have e2 : ((if 0 < y then 1 else 0) + 2 * 1) / 2 = 1 := by omega
+    have e3 : ((if 0 < y then 1 else 0) + 2 * 1) % 2 = if 0 < y then 1 else 0 := by omega
+    simp only [e1, ite_true, e2, e3]
+    by_cases ha0 : a = 0
+    · -- `-0 = 0`, and the negation carries out
+      subst ha0
+      have e4 : (255 - 0 + 1) % 2 ^ 8 = 0 := by norm_num
+      have e5 : (255 - 0 + 1) / 2 ^ 8 = 1 := by norm_num
+      have e6 : (2 ^ 8 * M - (0 * M + 0)) % (2 ^ 8 * M) = 0 := by simp
+      rw [e4, e5, e6]
+      simp only [Nat.zero_mul, Nat.zero_add, ite_true]
+      congr 1
+      unfold ltStep
+      rcases Nat.eq_zero_or_pos b with rfl | hb0
+      · simp
+      · have := Nat.mul_le_mul_right M hb0
+        have h2 : 0 < b * M + y := by omega
+        simp only [hb0, h2, ite_true]
+    · -- the byte of `-a` is `256 - a`, and nothing carries out
+      have hpos : M ≤ a * M := Nat.le_mul_of_pos_left M (by omega)
+      have e4 : (255 - a + 1) % 2 ^ 8 = 255 - a + 1 := Nat.mod_eq_of_lt (by omega)
+      have e5 : (255 - a + 1) / 2 ^ 8 = 0 := Nat.div_eq_of_lt (by omega)
+      have e6 : (2 ^ 8 * M - a * M) % (2 ^ 8 * M) = 2 ^ 8 * M - a * M :=
+        Nat.mod_eq_of_lt (by omega)
+      have e7 : (255 - a + 1) * M = 2 ^ 8 * M - a * M := by
+        rw [show 255 - a + 1 = 2 ^ 8 - a by omega, Nat.sub_mul]
+      have hz : ¬ a * M = 0 := by omega
+      simp only [e4, e5, Nat.mul_zero, Nat.add_zero, e6, hz, ite_false]
+      rw [ltStep_lex (a := 255 - a + 1) (b := b) hM hy, e7, Nat.add_zero]
+  · -- the negation does not carry in: the byte of `-a` is `255 - a`
+    have e1 : (M - x) % M = M - x := Nat.mod_eq_of_lt (by omega)
+    have hlt : (if M - x < y then 1 else 0) ≤ 1 := by split_ifs <;> omega
+    have e2 : (if M - x < y then 1 else 0) / 2 = 0 := by omega
+    have e3 : (if M - x < y then 1 else 0) % 2 = if M - x < y then 1 else 0 := by omega
+    have e4 : (255 - a + 0) % 2 ^ 8 = 255 - a := Nat.mod_eq_of_lt (by omega)
+    have e5 : (255 - a + 0) / 2 ^ 8 = 0 := Nat.div_eq_of_lt (by omega)
+    have e6 : (2 ^ 8 * M - (a * M + x)) % (2 ^ 8 * M) = 2 ^ 8 * M - (a * M + x) :=
+      Nat.mod_eq_of_lt (by omega)
+    have e7 : (255 - a) * M + (M - x) = 2 ^ 8 * M - (a * M + x) := by
+      rw [Nat.sub_mul]; omega
+    have hne : ¬ a * M + x = 0 := by omega
+    simp only [e1, hx0, ite_false, Nat.mul_zero, Nat.add_zero, e2, e3, e6, hne]
+    rw [show 255 - a + 0 = 255 - a from rfl] at e4 e5
+    rw [e4, e5, ltStep_lex (a := 255 - a) (b := b) (show M - x < M by omega) hy, e7, Nat.mul_zero,
+      Nat.add_zero]
+
+/-- The chain compares `-x` with `y` on the numbers the bytes stand for, above lower parts. -/
+theorem npChain_lex : ∀ (as bs : List ℕ), as.length = bs.length → (∀ v ∈ as, v < 2 ^ 8) →
+    (∀ v ∈ bs, v < 2 ^ 8) → ∀ {M x y : ℕ}, x < M → y < M →
+      npChain as bs (npState M x y) =
+        npState (2 ^ (8 * as.length) * M) (bytesValue as * M + x) (bytesValue bs * M + y)
+  | [], [], _, _, _, _, _, _, _, _ => by simp [npChain, bytesValue]
+  | a :: as, b :: bs, hlen, ha, hb, M, x, y, hx, hy => by
+    have ha' := ha a (by simp)
+    have hb' := hb b (by simp)
+    have hxa := Nat.mul_le_mul_right M (show a ≤ 2 ^ 8 - 1 by omega)
+    have hyb := Nat.mul_le_mul_right M (show b ≤ 2 ^ 8 - 1 by omega)
+    simp only [npChain]
+    rw [npStep_lex ha' hb' hx hy, npChain_lex as bs (by simpa using hlen)
+      (fun v hv => ha v (by simp [hv])) (fun v hv => hb v (by simp [hv]))
+      (M := 2 ^ 8 * M) (by omega) (by omega)]
+    rw [show bytesValue as * (2 ^ 8 * M) + (a * M + x) = bytesValue (a :: as) * M + x by
+        simp only [bytesValue]; ring,
+      show bytesValue bs * (2 ^ 8 * M) + (b * M + y) = bytesValue (b :: bs) * M + y by
+        simp only [bytesValue]; ring,
+      show 2 ^ (8 * as.length) * (2 ^ 8 * M) = 2 ^ (8 * (a :: as).length) * M by
+        simp only [List.length_cons]; ring]
+  | [], _ :: _, hlen, _, _, _, _, _, _, _ => by simp at hlen
+  | _ :: _, [], hlen, _, _, _, _, _, _, _ => by simp at hlen
+
+/-- From the carry `2` (the `+1` of the negation, and nothing compared yet), the chain compares
+`-x`, modulo the bytes' range, with `y`, and says whether `x` is zero. -/
+theorem npChain_bytesValue (as bs : List ℕ) (hlen : as.length = bs.length)
+    (ha : ∀ v ∈ as, v < 2 ^ 8) (hb : ∀ v ∈ bs, v < 2 ^ 8) :
+    npChain as bs 2 = npState (2 ^ (8 * as.length)) (bytesValue as) (bytesValue bs) := by
+  simpa [npState] using npChain_lex as bs hlen ha hb (M := 1) (x := 0) (y := 0) one_pos one_pos
+
 /-! ## Signed comparison -/
 
 /-- A 64-bit number as a signed integer, in two's complement. -/

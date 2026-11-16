@@ -467,7 +467,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     have h1 : mm = 1 := hmmop.2 (.inl rfl)
     subst h0 h1
     rw [hsx rfl]
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU]
+    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU]
     omega
   · -- `MULUH`: the high 64 bits of the unsigned product
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
@@ -477,7 +477,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     subst h0 h1
     rw [hsx rfl]
     simp at eD
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH]
+    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH]
     omega
   · -- `MULSUH`: the high 64 bits of the product of a signed `a` and an unsigned `b`
     have h0 : m32 = 0 := by have := hm32op.not.2 (by decide); omega
@@ -488,7 +488,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     have sA := toSigned64_of_sign hA hna ((hsa (.inl rfl)).trans topA.symm)
     simp only [Nat.cast_zero, mul_zero, sub_zero] at eD
     rw [← sA] at eD
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH,
+    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
       OP_MULSUH, high64]
     omega
   · -- `MUL`: the low 64 bits of the product, the same signed or unsigned
@@ -496,7 +496,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     have h1 : mm = 1 := hmmop.2 (.inr (.inl rfl))
     subst h0 h1
     rw [hsx rfl]
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH,
+    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
       OP_MULSUH, OP_MUL]
     omega
   · -- `MULH`: the high 64 bits of the signed product
@@ -507,7 +507,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     have sA := toSigned64_of_sign hA hna ((hsa (.inr (.inr rfl))).trans topA.symm)
     have sB := toSigned64_of_sign hB hnb ((hsb (.inr rfl)).trans topB.symm)
     rw [← sA, ← sB] at eD
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH,
+    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
       OP_MULSUH, OP_MUL, OP_MULH, high64]
     omega
   · -- `MUL_W`: the low 32 bits of the product of 32-bit values, sign-extended
@@ -517,7 +517,7 @@ theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     obtain ⟨e2, e3, f2, f3⟩ := hhi h0
     have hs := hsc rfl
     subst h0 h1
-    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH,
+    simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH,
       OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W, sext32]
     split_ifs <;> omega
 
@@ -782,7 +782,7 @@ theorem res1_lt {s m x : ℕ} (hs : s ≤ 1) (hm : m ≤ 1) (hsx : m = 0 → s =
 theorem mulOp_facts {o : ℕ} (h : o = OP_MULU ∨ o = OP_MULUH ∨ o = OP_MULSUH ∨ o = OP_MUL ∨
     o = OP_MULH ∨ o = OP_MUL_W) : o ≠ OP_PUBOUT ∧ ∀ x y, opFlag o x y = 0 := by
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [opFlag, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH,
+    simp [opFlag, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH,
       OP_MUL_W]
 
 /-- The constraint on `eq[k]` is the cast of its integer form, on the values of the columns, once
@@ -1099,8 +1099,8 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     exact (opSpec_iff (by omega) (by simp [modelledOps])).2
-      ⟨by simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU],
-        by simp [opFlag, OP_MULU, OP_LTU, OP_LT, OP_EQ], opPublic_of_ne (by simp [OP_MULU, OP_PUBOUT])⟩
+      ⟨by simp [opResult, mulResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT, OP_MULU],
+        by simp [opFlag, OP_MULU, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN], opPublic_of_ne (by simp [OP_MULU, OP_PUBOUT])⟩
   · intros
     trivial
 

@@ -248,8 +248,8 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       simp [operation, publicOutputTerm, System.globalEnv]
       intro _ hb0 hb1
       refine ⟨hb0, hb1, (opSpec_iff (by omega) (by simp [modelledOps])).2 ⟨?_, ?_, ?_⟩⟩
-      · simp [opResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT]
-      · simp [opFlag, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT]
+      · simp [opResult, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT]
+      · simp [opFlag, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT]
       · intro _
         simp [limbs, publicOutput, val_natCast_of_lt (show i < p by omega), NUM_PUBLIC_OUTPUTS, hi']
   counted := by
@@ -539,27 +539,30 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
       simp [FormalSystem.system, ziskSystem, binaryFormal]] at hx
     have hgB : binaryAir.Guarantees (channels prog) [BINARY_TABLE_BUS_ID] inst :=
       guar ⟨8, hk⟩ inst hinst _
-    have hxor := hpub_ne OP_XOR (by simp [OP_XOR]) (by simp [OP_XOR, OP_PUBOUT])
+    have hcB : binaryAir.ConstraintsHold inst := by
+      have := accepts.1 ⟨8, hk⟩ inst hinst
+      simpa [FormalSystem.system, ziskSystem, binaryFormal] using this
+    have hadd := hpub_ne OP_ADD (by simp [OP_ADD]) (by simp [OP_ADD, OP_PUBOUT])
     obtain ⟨t, ht, ⟨hscope, r, hr, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
     · simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       all_goals try (simp [Binary.lookupTable, BINARY_TABLE_BUS_ID, OPERATION_BUS_ID] at hxbus; done)
-      · -- the operation push: its op code is the row's `b_op`
-        have g := binaryLookup_guarantees channels_binaryTable
-          (Air.guarantees_of_rowTerm hgB (t := Binary.lookupTable 0)
-            (by simp [Air.rowTerms, binaryAir, Binary.lookupTable])
-            (by simp [Binary.lookupTable]) hr)
-        have hop := g.1
-        simp [BusTerm.eval, Binary.proveOp] at hm0
+      · -- the operation push: its op code is `b_op + 0x10·mode32`, with `mode32 = 0` and `b_op`
+        -- one of the table's operations
+        obtain ⟨hm32, hop⟩ := binaryAir_row_op channels_binaryTable (by omega) hcB hgB hr
+        have r0 : rowAt binaryAir.N r 0 = r := rowAt_zero hr
+        simp [BusTerm.eval, Binary.proveOp, Binary.bOp, Binary.mode32, Air.env] at hm0
+        rw [r0, hm32, mul_zero, add_zero] at hm0
         rw [hm0, val_natCast_of_lt (by simp [OP_PUBOUT]; omega)] at hop
-        simp [tableOps, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT] at hop
+        simp [tableOps, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN,
+          OP_PUBOUT] at hop
       · simp [Binary.padding] at hscope
     · simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       all_goals try simp [Binary.lookupTable, Binary.proveOp] at hscope
-      · -- the padding is `0 xor 0`
+      · -- the padding is `0 + 0`
         simp [BusTerm.eval, Binary.padding] at hm0
-        exact (hxor hm0).elim
+        exact (hadd hm0).elim
   · -- Arith carries multiplications only: by its lookup, its op code is one of them
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨9, hk⟩ : Fin _)] = arithAir by
       simp [FormalSystem.system, ziskSystem, arithFormal]] at hx

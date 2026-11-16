@@ -30,8 +30,8 @@ def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 
 /-- The external operations modelled so far. -/
 def modelledOps : List ℕ :=
-  [OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL,
-    OP_MULH, OP_MUL_W]
+  [OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_PUBOUT,
+    OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W]
 
 /-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
 def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
@@ -74,13 +74,18 @@ def opResult (op a b : ℕ) : ℕ :=
   else if op = OP_AND then a &&& b
   else if op = OP_LTU then (if a < b then 1 else 0)
   else if op = OP_LT then (if toSigned64 a < toSigned64 b then 1 else 0)
+  else if op = OP_GT then (if toSigned64 b < toSigned64 a then 1 else 0)
   else if op = OP_EQ then (if a = b then 1 else 0)
+  else if op = OP_LT_ABS_NP then (if 2 ^ 64 - a < b then 1 else 0)
+  else if op = OP_LT_ABS_PN then (if a < 2 ^ 64 - b then 1 else 0)
   else if op = OP_PUBOUT then b
   else mulResult op a b
 
 /-- The flag operation `op` returns. -/
 def opFlag (op a b : ℕ) : ℕ :=
-  if op = OP_LTU ∨ op = OP_LT ∨ op = OP_EQ then opResult op a b else 0
+  if op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ op = OP_EQ ∨ op = OP_LT_ABS_NP ∨ op = OP_LT_ABS_PN then
+    opResult op a b
+  else 0
 
 /-- What the operation computes. -/
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=
@@ -89,8 +94,8 @@ def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p
 
 /-- Every modelled op code fits in a byte. -/
 theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
-  simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT, OP_MULU,
-    OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
+  simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LT_ABS_NP,
+    OP_LT_ABS_PN, OP_PUBOUT, OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
   omega
 
 /-- What a modelled operation computes, read off its op code. -/

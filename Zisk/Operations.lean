@@ -43,11 +43,22 @@ def OP_LTU : ℕ := 0x06
 /-- The operation ID for signed less-than. -/
 def OP_LT : ℕ := 0x07
 
+/-- The operation ID for signed greater-than: internal, assumed by Arith on divisions. -/
+def OP_GT : ℕ := 0x08
+
 /-- The operation ID for equality. -/
 def OP_EQ : ℕ := 0x09
 
+/-- The operation ID for `|a| < |b|` with `a` negative and `b` non-negative: internal, assumed by
+Arith on divisions. -/
+def OP_LT_ABS_NP : ℕ := 0x50
+
+/-- The operation ID for `|a| < |b|` with `a` non-negative and `b` negative: internal, assumed by
+Arith on divisions. -/
+def OP_LT_ABS_PN : ℕ := 0x51
+
 /-- The operation ID for writing a public output. -/
-def OP_PUBOUT : ℕ := 0x30
+def OP_PUBOUT : ℕ := 0xa0
 
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
