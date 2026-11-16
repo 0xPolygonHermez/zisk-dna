@@ -15,6 +15,11 @@ import PilLean.Security.Air
 import PilLean.Security.System
 import PilLean.Security.BusTerm
 
+-- Arguments: proof arguments that need no AIR: chains of segments by counting, and the offline
+-- memory check
+import PilLean.Arguments.Chain
+import PilLean.Arguments.Memory
+
 -- Std: the PIL std library (lookups, permutations, direct updates, range checks, range tables)
 import PilLean.Std.Lookup
 import PilLean.Std.Permutation

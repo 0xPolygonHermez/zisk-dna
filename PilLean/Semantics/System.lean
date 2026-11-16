@@ -59,6 +59,15 @@ theorem mem_interactions {w : sys.Witness F} {publics : ℕ → F} {x : Interact
       ∃ k, ∃ inst ∈ w.instances k, x ∈ sys.airs[k].interactions inst := by
   simp [interactions, airInteractions]
 
+omit [DecidableEq F] in
+/-- How many interactions of the witness have a property: those of the global terms, and those of
+every instance of every AIR. -/
+theorem countP_interactions (w : sys.Witness F) (publics : ℕ → F) (q : Interaction F → Bool) :
+    (w.interactions publics).countP q = (sys.globalInteractions publics).countP q +
+      ((List.finRange sys.airs.length).map fun k =>
+        ((w.instances k).map fun inst => (sys.airs[k].interactions inst).countP q).sum).sum := by
+  simp [interactions, airInteractions, List.countP_append, List.countP_flatMap, Function.comp_def]
+
 /-- Every instance satisfies its AIR's constraints. -/
 def ConstraintsHold (w : sys.Witness F) : Prop :=
   ∀ k, ∀ inst ∈ w.instances k, sys.airs[k].ConstraintsHold inst

@@ -1,0 +1,232 @@
+import Mathlib.Data.List.Find
+import Mathlib.Data.List.Nodup
+import Mathlib.Logic.Function.Iterate
+import Zisk.Correct
+
+/-!
+# Running a program
+
+Tools to prove what a concrete program outputs. The machine's program counter is a field element,
+so its run does not compute for a generic `p`. Over the naturals it does: `stepNat` is the same
+step on an `NState`, whose memory is the list of the words written to it, latest first; and while
+the program counters stay below `2³²` the run is the natural one, cast into the field (`run_eq`).
+So what a program does can be checked by `decide`, and `outputs_of_run` turns that into what every
+accepted proof of it shows: its public outputs.
+-/
+
+namespace Zisk
+
+open PilLean
+
+open PilLean.Utils
+
+variable {p : ℕ}
+
+/-- The instruction programs fall back to where there is none: `FLAG` with no jump, which stays
+put. -/
+instance : Inhabited Instr := ⟨⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false⟩⟩
+
+/-- A program from its instructions at their addresses. -/
+def Program.ofList (l : List (ℕ × Instr)) : Program where
+  size := l.length
+  addr r := (l.getD r (0, default)).1
+  instr r := (l.getD r (0, default)).2
+
+/-- The instruction at the address `pc`, a natural number. -/
+def Program.atNat (prog : Program) (pc : ℕ) : Instr :=
+  match (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) with
+  | some r => prog.instr r
+  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false⟩
+
+/-- With addresses below `p`, the instruction at `pc` is the one at the natural number `pc`. -/
+theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)
+    {pc : ℕ} (hpc : pc < p) : prog.at (pc : ZMod p) = prog.atNat pc := by
+  have h : (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) =
+      (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) := by
+    apply List.find?_congr
+    intro r hr
+    have := haddr r (List.mem_range.1 hr)
+    simp only [decide_eq_decide]
+    exact ⟨natCast_inj this hpc, congrArg _⟩
+  unfold Program.at Program.atNat
+  rw [h]
+  rfl
+
+/-! ## The run over the naturals -/
+
+/-- A state of the machine over the naturals: the program counter, the last result, and the
+memory, as the words written to it, latest first. -/
+structure NState where
+  pc : ℕ
+  c : ℕ
+  mem : List (ℕ × ℕ)
+deriving DecidableEq
+
+/-- The word at address `a`: the latest written there, or 0. -/
+def memGet : List (ℕ × ℕ) → ℕ → ℕ
+  | [], _ => 0
+  | (b, v) :: l, a => if b = a then v else memGet l a
+
+/-- The memory after the instruction stores its result `c`, if it does. -/
+def Instr.storeNat (ins : Instr) (l : List (ℕ × ℕ)) (c : ℕ) : List (ℕ × ℕ) :=
+  if ins.storeMem then (ins.storeOffset, c) :: l else l
+
+/-- Storing over the naturals is storing. -/
+theorem Instr.memGet_storeNat (ins : Instr) (l : List (ℕ × ℕ)) (c : ℕ) :
+    memGet (ins.storeNat l c) = ins.store (memGet l) c := by
+  funext a
+  unfold Instr.storeNat Instr.store
+  split_ifs
+  · by_cases h : ins.storeOffset = a
+    · subst h; simp [memGet]
+    · simp [memGet, h, Function.update_of_ne (Ne.symm h)]
+  · rfl
+
+/-- The next program counter, as an integer, from `pc`, the result `c` and the flag. -/
+def Instr.nextPcInt (ins : Instr) (pc c flag : ℕ) : ℤ :=
+  (ins.setPc.toNat : ℤ) * (((c % 2 ^ 32 : ℕ) : ℤ) + ins.jmp1) +
+    (1 - (ins.setPc.toNat : ℤ)) * ((pc : ℤ) + ins.jmp2) + (flag : ℤ) * (ins.jmp1 - ins.jmp2)
+
+/-- The program counter after `s`, as an integer. -/
+def stepPcInt (prog : Program) (s : NState) : ℤ :=
+  let ins := prog.atNat s.pc
+  let a := ins.srcA s.c (memGet s.mem)
+  let b := ins.srcB s.c (memGet s.mem)
+  ins.nextPcInt s.pc (ins.result a b) (ins.flag a b)
+
+/-- One step of the machine over the naturals. -/
+def stepNat (prog : Program) (s : NState) : NState :=
+  let ins := prog.atNat s.pc
+  let c := ins.result (ins.srcA s.c (memGet s.mem)) (ins.srcB s.c (memGet s.mem))
+  ⟨(stepPcInt prog s).toNat, c, ins.storeNat s.mem c⟩
+
+/-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
+def boot : NState := ⟨BOOT_ADDR, 0, []⟩
+
+/-- A state over the naturals as a state of the machine. -/
+def toState (s : NState) : State p := ⟨(s.pc : ZMod p), s.c, memGet s.mem⟩
+
+/-- A step from a program counter below `p` to a non-negative one is the natural step. -/
+theorem step_toState {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p) {s : NState}
+    (hpc : s.pc < p) (hnext : 0 ≤ stepPcInt prog s) :
+    State.step prog (toState (p := p) s) = toState (stepNat prog s) := by
+  simp only [toState, State.step, prog.at_natCast haddr hpc, stepNat]
+  ext
+  · simp only
+    have e : (((stepPcInt prog s).toNat : ℕ) : ZMod p) = ((stepPcInt prog s : ℤ) : ZMod p) := by
+      have := congrArg (Int.cast : ℤ → ZMod p) (Int.toNat_of_nonneg hnext)
+      simpa only [Int.cast_natCast] using this
+    rw [e]
+    simp only [stepPcInt, Instr.nextPcInt, nextPc, Int.cast_add, Int.cast_mul, Int.cast_sub,
+      Int.cast_natCast, Int.cast_one]
+  · rfl
+  · simp only [Instr.memGet_storeNat]
+
+/-- The run over the naturals stays in range for its first `n` steps: its program counters are
+below `2³²`, and the next one is never negative. -/
+def InRange (prog : Program) (n : ℕ) : Prop :=
+  ∀ k ≤ n, ((stepNat prog)^[k] boot).pc < 2 ^ 32 ∧ 0 ≤ stepPcInt prog ((stepNat prog)^[k] boot)
+
+/-- While it stays in range, the run is the natural run. -/
+theorem run_toState {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
+    {n : ℕ} (hrange : InRange prog n) :
+    ∀ k ≤ n, (State.step prog)^[k] (State.boot : State p) = toState ((stepNat prog)^[k] boot) := by
+  intro k
+  induction k with
+  | zero => intro _; rfl
+  | succ k ih =>
+    intro hk
+    obtain ⟨hpc, hnext⟩ := hrange k (by omega)
+    rw [Function.iterate_succ_apply', ih (by omega), Function.iterate_succ_apply',
+      step_toState (fun r hr => by have := haddr r hr; omega) (by omega) hnext]
+
+/-- A run that stays in range for `n` steps and then stops, at a state the next step does not
+move, is the natural run up to step `n`, and that state after it. -/
+theorem run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
+    {n : ℕ} (hrange : InRange prog n)
+    (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot) (k : ℕ) :
+    (State.step prog)^[k] (State.boot : State p) = toState ((stepNat prog)^[min k n] boot) := by
+  rcases le_total k n with hk | hk
+  · rw [min_eq_left hk, run_toState hp haddr hrange k hk]
+  · rw [min_eq_right hk, show k = (k - n) + n by omega, Function.iterate_add_apply,
+      run_toState hp haddr hrange n le_rfl]
+    obtain ⟨hpc, hnext⟩ := hrange n le_rfl
+    apply Function.iterate_fixed
+    rw [step_toState (fun r hr => by have := haddr r hr; omega) (by omega) hnext, hfix]
+
+/-! ## What a program outputs -/
+
+/-- The step from `s` writes `out i` to every index `i` it writes: if it runs a `PUBOUT`, its
+value is `out` of its index. -/
+def PuboutOk (prog : Program) (out : ℕ → ℕ) (s : NState) : Prop :=
+  (prog.atNat s.pc).external = true → (prog.atNat s.pc).op = OP_PUBOUT →
+    (prog.atNat s.pc).srcB s.c (memGet s.mem) = out ((prog.atNat s.pc).srcA s.c (memGet s.mem))
+
+variable [Fact p.Prime] [Fact (2 ^ 36 < p)]
+
+/-- What every accepted proof of a program shows: if its run over the naturals stays in range for
+`n` steps and then stops, and every `PUBOUT` on the way writes `out i` to index `i`, then the
+public output `i` is `out i`. -/
+theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
+    (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32) {n : ℕ} (out : ℕ → ℕ)
+    (hrange : InRange prog n)
+    (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot)
+    (hout : ∀ k ≤ n, PuboutOk prog out ((stepNat prog)^[k] boot))
+    (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = out i := by
+  intro i hi
+  -- some step of the run writes the public output `i` to index `i`
+  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hM prog hprog hp hN hN_max publics w accepts
+  obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
+  -- that step is a step of the natural run
+  rw [run_eq (by omega) haddr hrange hfix k] at hs
+  subst hs
+  have hm := hout (min k n) (min_le_right _ _)
+  have hpc := (hrange (min k n) (min_le_right _ _)).1
+  simp only [toState, prog.at_natCast (fun r hr => by have := haddr r hr; omega)
+    (show ((stepNat prog)^[min k n] boot).pc < p by omega)] at he hop hA hB
+  rw [← hB, hm he hop, hA]
+
+/-! ## Checking a program -/
+
+/-- Whether an instruction is valid, as a boolean. -/
+def Instr.validB (ins : Instr) : Bool :=
+  (!ins.external || decide (ins.op ∈ modelledOps)) &&
+    (ins.external || decide (ins.op = OP_FLAG ∨ ins.op = OP_COPYB)) &&
+    decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
+    decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
+    (!ins.bSrcImm || !ins.bSrcMem)
+
+/-- An instruction whose check passes is valid. -/
+theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
+  simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_⟩
+  · rcases h1 with h | h
+    · simp [he] at h
+    · exact h
+  · rcases h2 with h | h
+    · simp [he] at h
+    · exact h
+  · rcases h6 with h | h
+    · simp [ha] at h
+    · exact h
+  · rcases h7 with h | h
+    · simp [hb] at h
+    · exact h
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A program is valid if its addresses are distinct and below `p`, and its instructions are
+valid. -/
+theorem Program.valid_of_check {prog : Program} (hp : 2 ^ 32 < p)
+    (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
+    (hnodup : ((List.range prog.size).map prog.addr).Nodup)
+    (hins : ∀ r < prog.size, (prog.instr r).validB = true) : prog.Valid p where
+  addr r hr s hs h :=
+    List.inj_on_of_nodup_map hnodup (List.mem_range.2 hr) (List.mem_range.2 hs)
+      (natCast_inj (by have := haddr r hr; omega) (by have := haddr s hs; omega) h)
+  instr r hr := Instr.valid_of_validB (hins r hr)
+
+end Zisk

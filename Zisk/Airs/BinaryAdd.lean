@@ -177,20 +177,28 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
-    simp [BusTerm.eval, Channel.toRaw, operation, OpSpec, Interaction.msgVector, Expr.eval,
+    simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval,
       Air.env, a, b, c, cChunks, r']
     intro ha0 ha1 hb0 hb1
     have := add64 k0b k1b e0 e1 (range 0 (by omega)) (range 1 (by omega)) (range 2 (by omega))
       (range 3 (by omega)) ha0 ha1 hb0 hb1
     norm_num at this ⊢
-    exact this
+    have hp := (Fact.out : 2 ^ 36 < p)
+    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [modelledOps])).2
+      ⟨?_, ?_, opPublic_of_ne (by simp [OP_ADD, OP_PUBOUT])⟩⟩
+    · rw [this.2.2]; simp [opResult]
+    · simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_EQ]
   · intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
-    simp [BusTerm.eval, Channel.toRaw, operation, OpSpec, Interaction.msgVector, limbs]
+    simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
+    have hp := (Fact.out : 2 ^ 36 < p)
+    exact (opSpec_iff (by omega) (by simp [modelledOps])).2
+      ⟨by simp [opResult], by simp [opFlag, OP_ADD, OP_LTU, OP_LT, OP_EQ],
+        opPublic_of_ne (by simp [OP_ADD, OP_PUBOUT])⟩
   · intros
     trivial
 

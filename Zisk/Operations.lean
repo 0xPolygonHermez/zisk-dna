@@ -22,8 +22,32 @@ def ROM_BUS_ID : ℕ := 7890
 /-- The bus ID of the binary table. -/
 def BINARY_TABLE_BUS_ID : ℕ := 125
 
-/-- The bus ID of Main's state. -/
-def MAIN_STATE_BUS_ID : ℕ := 6000
+/-- The bus ID of Main's continuations. -/
+def MAIN_CONTINUATION_ID : ℕ := 1000
+
+/-- The operation ID for the flag operation. -/
+def OP_FLAG : ℕ := 0
+
+/-- The operation ID for the copy-b operation. -/
+def OP_COPYB : ℕ := 1
+
+/-- The bus ID of memory accesses. -/
+def MEMORY_ID : ℕ := 10
+
+/-- The bus ID of the memory's continuations. -/
+def MEMORY_CONTINUATION_ID : ℕ := 11
+
+/-- The operation ID for unsigned less-than. -/
+def OP_LTU : ℕ := 0x06
+
+/-- The operation ID for signed less-than. -/
+def OP_LT : ℕ := 0x07
+
+/-- The operation ID for equality. -/
+def OP_EQ : ℕ := 0x09
+
+/-- The operation ID for writing a public output. -/
+def OP_PUBOUT : ℕ := 0x30
 
 /-- The operation ID for addition. -/
 def OP_ADD : ℕ := 0x0a
@@ -42,10 +66,10 @@ def OP_XOR : ℕ := 0x10
 @[simp] def provesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) : BusTerm :=
   lookupProves OPERATION_BUS_ID (operationMsg op a b c flag)
 
-/-- `assumes_operation(op, a, b, c, flag)` -/
-@[simp] def assumesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) :
-    BusTerm :=
-  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag)
+/-- `assumes_operation(op, a, b, c, flag, sel)` -/
+@[simp] def assumesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0)
+    (sel : Expr := 1) : BusTerm :=
+  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag) sel
 
 /-- `assumes_padding_operation(op, padding_size)`: `padding_size` copies of `op(0, 0) = 0` with
 flag 0, once per instance. -/

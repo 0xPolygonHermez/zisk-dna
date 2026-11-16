@@ -31,6 +31,9 @@ Within `PilLean`: `IR` → `Semantics` → `Security` → `Std`.
   and of an ordered system (`System.lean`).
 - `Std/`: the PIL std library helpers, and the range table with its proof. `Utils/`: arithmetic
   lemmas.
+- `Arguments/`: proof arguments that need no AIR and no field, on lists only: chains of segments by
+  counting (`Chain.lean`), and the offline memory check (`Memory.lean`). They import only Mathlib,
+  so any layer may use them.
 
 `Zisk/` is the goal: ZisK's buses, AIRs and system (namespace `Zisk`). Its AIRs follow ZisK's PIL,
 quoted in each file's docstring, and may deviate from it where a variant is more efficient or
@@ -52,8 +55,13 @@ Use these words consistently, in code and docstrings.
 - A `Channel` has one `Predicate`. Its `toRaw` gives a pull the predicate as a *guarantee* and
   obliges a push to establish it as a *requirement* (`RawChannel.Guarantees`, `Requirements`).
 - In a `FormalAir`: `guaranteeBuses` is R_k, the buses whose guarantees the proof uses;
-  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees;
-  `stateBuses` are buses in both, justified by `rank_lt`.
+  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees. No AIR
+  has a bus in both: `FormalSystem.Ordered` forbids it.
+- A *counted* bus has multiplicities `0`, `1` and `-1` only, and its meaning comes from counting,
+  not from a predicate (`Channel.counted`). An AIR counts it by declaring its *ledger* there
+  (`countedBuses`, `pushes`, `pulls`, `ledger`); every other AIR that uses the bus must count it
+  too (`FormalSystem.counted`). System Soundness gives that on every counted bus the messages
+  pushed are the messages pulled, up to order (`FormalSystem.matched`).
 
 ## Adding an AIR
 
@@ -65,6 +73,7 @@ Use these words consistently, in code and docstrings.
    `Air.soundness_of_rows` when the argument is per row.
 4. Wrap it in a `FormalAir` with the smallest R_k and Q_k the proof allows. Leaving a bus out of
    Q_k means proving `requirementBuses_complete`: its requirements hold from the constraints alone.
+   On every counted bus it uses, give its ledger: what an instance pushes and pulls there.
 5. Add it to its system (`Zisk/System.lean`, `Examples/<Name>/System.lean`), then repair the
    `…_ordered` theorem and the `arity` field. Providers come before the AIRs that rely on them.
 

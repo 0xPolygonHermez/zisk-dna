@@ -9,7 +9,8 @@ What a bus term gives and asks for, on a bus whose channel is given by a predica
 * a pull with selector 0 or 1 adds no requirement (`BusTerm.assumes_requirements`);
 * a pull with selector 1 is guaranteed the predicate on its message (`BusTerm.assumes_guarantees`);
 * a push meets its requirement if the predicate holds where its multiplicity is not 0
-  (`BusTerm.proves_requirements`).
+  (`BusTerm.proves_requirements`);
+* on a channel that only counts, nothing is required (`BusTerm.counted_requirements`).
 -/
 
 namespace PilLean
@@ -57,6 +58,15 @@ theorem proves_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .pro
   rw [h]
   intro _ _ h0
   exact hp (by simpa [BusTerm.eval, hk, BusKind.sign] using h0)
+
+/-- On a channel that only counts, whose predicate is `True`, an interaction adds no
+requirement. -/
+theorem counted_requirements {name : String} {n : ℕ}
+    (h : channels t.busId = (Channel.counted name n).toRaw) :
+    (t.eval env i).Requirements (channels t.busId) publics := by
+  rw [h]
+  intro _ _ _
+  trivial
 
 end BusTerm
 

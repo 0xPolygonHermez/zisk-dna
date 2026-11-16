@@ -35,8 +35,10 @@ accepts, the public output is what the program computes.
    and its spec. The proof of an AIR never mentions other AIRs, only channels.
 5. **Soundness of a system** (`Security/System.lean`): local soundness and balance are not enough,
    since an AIR that pulls and pushes the same message is locally sound for any predicate. An
-   *ordered* system, where every guarantee is backed by requirements proved earlier, or on a
-   state bus by the same AIR at a lower rank, is sound: `FormalSystem.soundness`.
+   *ordered* system, where every guarantee is backed by requirements proved earlier, is sound:
+   `FormalSystem.soundness`. Some buses carry no predicate and are *counted* instead: each AIR
+   declares what its instances push and pull there (its *ledger*), and soundness adds that, on
+   every counted bus, the messages pushed are the messages pulled, up to order.
 
 ## Layout
 
@@ -51,14 +53,20 @@ PilLean/         the framework
   Security/      Channel.lean: channels, guarantees and requirements, normal channels
                  Air.lean: soundness of one AIR, and splitting it into rows
                  System.lean: soundness of an ordered system of AIRs
+  Arguments/     Chain.lean: segments that form one chain, by counting on a bus
+                 Memory.lean: the offline memory check, and what a machine reads
   Std/           the PIL std library: lookups, permutations, direct updates, range checks,
                  range tables
   Utils/         arithmetic in ZMod p and on bytes
   Axioms.lean    the trust base of the framework's theorems, checked at build time
 Zisk/            ZisK, the goal
   Operations.lean, OperationChannel.lean: the operation bus and its meaning
-  Airs/          Main, Binary, BinaryAdd, BinaryTable, Rom
-  System.lean    the system and its soundness, down to the public inputs
+  Airs/          Main, Mem, Binary, BinaryAdd, BinaryTable, Rom
+  System.lean    the system and its soundness
+  Segments.lean  the Main and Mem segments form chains
+  MemoryBus.lean Main's memory accesses are those Mem holds
+  Correct.lean   what an accepted proof shows: the run, down to the public inputs
+  Programs/      Some example programs
 Examples/        small examples
 docs/
   presentation/  slides on the state of the project (Typst), see its README

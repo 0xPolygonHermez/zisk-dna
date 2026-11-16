@@ -1,7 +1,7 @@
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
-import Zisk.Operations
+import Zisk.OperationChannel
 import PilLean.Utils.ZMod
 
 /-!
@@ -13,11 +13,17 @@ up by program counter.
 ```
 airtemplate Rom(const int N) {
     col fixed PC; // the address of the instruction
+    col fixed A_OFFSET_IMM0, A_IMM1; // the immediate `a`, in two 32-bit limbs; the low one is also
+                                     // the address `a` is read from
+    col fixed B_OFFSET_IMM0, B_IMM1; // the same for `b`
     col fixed OP; // the operation of the instruction
+    col fixed STORE_OFFSET; // the address the result is stored to
     col fixed JMP_OFFSET1, JMP_OFFSET2; // the jump offsets of the instruction
-    col fixed SET_PC; // whether the next `pc` is computed from the result `c`
+    col fixed FLAGS; // the packed flags of the instruction
+
     col witness multiplicity;
-    lookup_proves(ROM_BUS_ID, [PC, OP, JMP_OFFSET1, JMP_OFFSET2, SET_PC], multiplicity);
+    lookup_proves(ROM_BUS_ID, [PC, A_OFFSET_IMM0, A_IMM1, B_OFFSET_IMM0, B_IMM1, OP, STORE_OFFSET,
+        JMP_OFFSET1, JMP_OFFSET2, FLAGS], multiplicity);
 }
 ```
 
@@ -34,10 +40,48 @@ open PilLean.Std
 
 /-- An instruction of the program. -/
 structure Instr where
+  /-- The operation. -/
   op : ℕ
+  /-- Whether the operation is delegated to outside Main. -/
+  external : Bool
+  /-- Whether operand `a` is immediate. -/
+  aSrcImm : Bool
+  /-- Whether operand `a` is read from memory. -/
+  aSrcMem : Bool
+  /-- The immediate value of operand `a`, or the address it is read from if `aSrcMem` is true. -/
+  aImm : ℕ
+  /-- Whether operand `b` is immediate. -/
+  bSrcImm : Bool
+  /-- Whether operand `b` is read from memory. -/
+  bSrcMem : Bool
+  /-- The immediate value of operand `b`, or the address it is read from if `bSrcMem` is true. -/
+  bImm : ℕ
+  /-- Whether the result is stored to memory. -/
+  storeMem : Bool
+  /-- The address the result is stored to. -/
+  storeOffset : ℕ
+  /-- The first jump offset. -/
   jmp1 : ℤ
+  /-- The second jump offset. -/
   jmp2 : ℤ
+  /-- Whether the next `pc` is computed from the result `c`. -/
   setPc : Bool
+
+/-- `rom_flags`: the packed instruction's flags. -/
+def Instr.flags (ins : Instr) : ℕ :=
+  1 + 2 * ins.aSrcImm.toNat + 2 ^ 2 * ins.aSrcMem.toNat + 2 ^ 3 * ins.bSrcImm.toNat +
+    2 ^ 4 * ins.bSrcMem.toNat + 2 ^ 5 * ins.external.toNat + 2 ^ 6 * ins.storeMem.toNat +
+    2 ^ 7 * ins.setPc.toNat
+
+/-- A valid instruction Main can run. -/
+structure Instr.Valid (ins : Instr) : Prop where
+  external : ins.external → ins.op ∈ modelledOps
+  internal : ins.external = false → ins.op = OP_FLAG ∨ ins.op = OP_COPYB
+  aImm : ins.aImm < 2 ^ 64
+  bImm : ins.bImm < 2 ^ 64
+  storeOffset : ins.storeOffset < 2 ^ 32
+  aSrc : ins.aSrcImm = true → ins.aSrcMem = false
+  bSrc : ins.bSrcImm = true → ins.bSrcMem = false
 
 /-- A program: `size` instructions, row `r` at address `addr r`. -/
 structure Program where
@@ -45,16 +89,18 @@ structure Program where
   addr : ℕ → ℕ
   instr : ℕ → Instr
 
-variable {p : ℕ}
+/-- A valid program Main can run. -/
+structure Program.Valid (prog : Program) (p : ℕ) : Prop where
+  addr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s
+  instr : ∀ r < prog.size, (prog.instr r).Valid
 
-/-- `set_pc` as a field element. -/
-def Instr.setPcVal (ins : Instr) : ZMod p := if ins.setPc then 1 else 0
+variable {p : ℕ}
 
 /-- The instruction at `pc`: that of the first row at that address. -/
 def Program.at (prog : Program) (pc : ZMod p) : Instr :=
   match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, 0, 0, false⟩
+  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false⟩
 
 /-- When no two rows share an address, the instruction at the address of row `r` is that of row
 `r`. -/
@@ -74,41 +120,111 @@ theorem Program.at_eq (prog : Program)
     simp only
     rw [haddr s hmem r hr (hs.trans h.symm)]
 
-/-- Messages `[pc, op, jmp_offset1, jmp_offset2, set_pc]` of the ROM of `prog`: a row of the
-program. -/
+/-- Messages of the ROM of `prog`: a row of the program. -/
 def romChannel (prog : Program) : Channel (ZMod p) where
   name := "rom"
-  arity := 5
+  arity := 10
   Predicate _ v := ∃ r < prog.size, v[0] = (prog.addr r : ZMod p) ∧
-    v[1] = ((prog.instr r).op : ZMod p) ∧ v[2] = ((prog.instr r).jmp1 : ZMod p) ∧
-    v[3] = ((prog.instr r).jmp2 : ZMod p) ∧ v[4] = (prog.instr r).setPcVal
+    v[1] = (((prog.instr r).aImm % 2 ^ 32 : ℕ) : ZMod p) ∧
+    v[2] = (((prog.instr r).aImm / 2 ^ 32 : ℕ) : ZMod p) ∧
+    v[3] = (((prog.instr r).bImm % 2 ^ 32 : ℕ) : ZMod p) ∧
+    v[4] = (((prog.instr r).bImm / 2 ^ 32 : ℕ) : ZMod p) ∧
+    v[5] = ((prog.instr r).op : ZMod p) ∧ v[6] = ((prog.instr r).storeOffset : ZMod p) ∧
+    v[7] = ((prog.instr r).jmp1 : ZMod p) ∧ v[8] = ((prog.instr r).jmp2 : ZMod p) ∧
+    v[9] = ((prog.instr r).flags : ZMod p)
+
+/-! ## Reading an instruction -/
+
+/-- A 64-bit immediate, split in two 32-bit limbs, is what they stand for. -/
+theorem limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
+    limbs ((n % 2 ^ 32 : ℕ) : ZMod p) ((n / 2 ^ 32 : ℕ) : ZMod p) = n ∧
+      ((n % 2 ^ 32 : ℕ) : ZMod p).val < 2 ^ 32 ∧ ((n / 2 ^ 32 : ℕ) : ZMod p).val < 2 ^ 32 := by
+  have hlo : n % 2 ^ 32 < 2 ^ 32 := Nat.mod_lt _ (by norm_num)
+  have hhi : n / 2 ^ 32 < 2 ^ 32 := by omega
+  rw [limbs, val_natCast_of_lt (by omega), val_natCast_of_lt (by omega)]
+  exact ⟨Nat.mod_add_div n (2 ^ 32), hlo, hhi⟩
+
+/-- Unpacking `rom_flags`: boolean flags packed one per bit are the instruction's flags. -/
+theorem Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 8 < p) (ins : Instr)
+    {x1 x2 x3 x4 x5 x6 x7 : ZMod p}
+    (h1 : x1 * (1 - x1) = 0) (h2 : x2 * (1 - x2) = 0) (h3 : x3 * (1 - x3) = 0)
+    (h4 : x4 * (1 - x4) = 0) (h5 : x5 * (1 - x5) = 0) (h6 : x6 * (1 - x6) = 0)
+    (h7 : x7 * (1 - x7) = 0)
+    (h : 1 + 2 * x1 + 4 * x2 + 8 * x3 + 16 * x4 + 32 * x5 + 64 * x6 + 128 * x7 =
+      (ins.flags : ZMod p)) :
+    x1 = (ins.aSrcImm.toNat : ZMod p) ∧ x2 = (ins.aSrcMem.toNat : ZMod p) ∧
+      x3 = (ins.bSrcImm.toNat : ZMod p) ∧ x4 = (ins.bSrcMem.toNat : ZMod p) ∧
+      x5 = (ins.external.toNat : ZMod p) ∧ x6 = (ins.storeMem.toNat : ZMod p) ∧
+      x7 = (ins.setPc.toNat : ZMod p) := by
+  have b1 := val_le_one_of_bool h1
+  have b2 := val_le_one_of_bool h2
+  have b3 := val_le_one_of_bool h3
+  have b4 := val_le_one_of_bool h4
+  have b5 := val_le_one_of_bool h5
+  have b6 := val_le_one_of_bool h6
+  have b7 := val_le_one_of_bool h7
+  have t1 := Bool.toNat_le ins.aSrcImm
+  have t2 := Bool.toNat_le ins.aSrcMem
+  have t3 := Bool.toNat_le ins.bSrcImm
+  have t4 := Bool.toNat_le ins.bSrcMem
+  have t5 := Bool.toNat_le ins.external
+  have t6 := Bool.toNat_le ins.storeMem
+  have t7 := Bool.toNat_le ins.setPc
+  -- as numbers, both sides are below `2⁸`
+  have hm : 1 + 2 * x1.val + 4 * x2.val + 8 * x3.val + 16 * x4.val + 32 * x5.val + 64 * x6.val +
+      128 * x7.val < p := by omega
+  have hn : ins.flags < p := by unfold Instr.flags; omega
+  have e : 1 + 2 * x1.val + 4 * x2.val + 8 * x3.val + 16 * x4.val + 32 * x5.val + 64 * x6.val +
+      128 * x7.val = ins.flags := by
+    refine natCast_inj hm hn ?_
+    push_cast
+    simp only [ZMod.natCast_zmod_val]
+    exact h
+  -- and a number has only one binary representation
+  unfold Instr.flags at e
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [← ZMod.natCast_zmod_val x1, show x1.val = ins.aSrcImm.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x2, show x2.val = ins.aSrcMem.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x3, show x3.val = ins.bSrcImm.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x4, show x4.val = ins.bSrcMem.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x5, show x5.val = ins.external.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x6, show x6.val = ins.storeMem.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x7, show x7.val = ins.setPc.toNat by omega]
 
 /-! ## Looking up the ROM -/
 
-/-- `lookup_assumes(ROM_BUS_ID, [pc, op, jmp_offset1, jmp_offset2, set_pc])` -/
-@[simp] def romLookup (pc op jmp1 jmp2 setPc : Expr) : BusTerm :=
-  lookupAssumes ROM_BUS_ID [pc, op, jmp1, jmp2, setPc]
+/-- `lookup_assumes(ROM_BUS_ID, [pc, a_offset_imm0, a_imm1, b_offset_imm0, b_imm1, op,
+store_offset, jmp_offset1, jmp_offset2, rom_flags])` -/
+@[simp] def romLookup (pc aImm0 aImm1 bImm0 bImm1 op store jmp1 jmp2 flags : Expr) : BusTerm :=
+  lookupAssumes ROM_BUS_ID [pc, aImm0, aImm1, bImm0, bImm1, op, store, jmp1, jmp2, flags]
 
 /-- What a ROM lookup lets its AIR assume: its fields are a row of the program. -/
 theorem romLookup_guarantees {prog : Program} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
-    {pc op jmp1 jmp2 setPc : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
-    (g : ((romLookup pc op jmp1 jmp2 setPc).eval env i).Guarantees
-      (channels (romLookup pc op jmp1 jmp2 setPc).busId) publics) :
+    {pc aImm0 aImm1 bImm0 bImm1 op store jmp1 jmp2 flags : Expr} {env : Env (ZMod p)} {i : ℕ}
+    {publics : ℕ → ZMod p}
+    (g : ((romLookup pc aImm0 aImm1 bImm0 bImm1 op store jmp1 jmp2 flags).eval env i).Guarantees
+      (channels ROM_BUS_ID) publics) :
     ∃ r < prog.size, pc.eval env i = (prog.addr r : ZMod p) ∧
+      aImm0.eval env i = (((prog.instr r).aImm % 2 ^ 32 : ℕ) : ZMod p) ∧
+      aImm1.eval env i = (((prog.instr r).aImm / 2 ^ 32 : ℕ) : ZMod p) ∧
+      bImm0.eval env i = (((prog.instr r).bImm % 2 ^ 32 : ℕ) : ZMod p) ∧
+      bImm1.eval env i = (((prog.instr r).bImm / 2 ^ 32 : ℕ) : ZMod p) ∧
       op.eval env i = ((prog.instr r).op : ZMod p) ∧
+      store.eval env i = ((prog.instr r).storeOffset : ZMod p) ∧
       jmp1.eval env i = ((prog.instr r).jmp1 : ZMod p) ∧
       jmp2.eval env i = ((prog.instr r).jmp2 : ZMod p) ∧
-      setPc.eval env i = (prog.instr r).setPcVal := by
-  simpa [romChannel] using BusTerm.assumes_guarantees h_rom rfl (by simp) rfl g
+      flags.eval env i = ((prog.instr r).flags : ZMod p) := by
+  simpa [romChannel] using BusTerm.assumes_guarantees (t := romLookup ..) h_rom rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
 theorem romLookup_requirements {prog : Program} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
-    (pc op jmp1 jmp2 setPc : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
-    ((romLookup pc op jmp1 jmp2 setPc).eval env i).Requirements
-      (channels (romLookup pc op jmp1 jmp2 setPc).busId) publics :=
-  BusTerm.assumes_requirements h_rom rfl (by simp)
+    (pc aImm0 aImm1 bImm0 bImm1 op store jmp1 jmp2 flags : Expr) (env : Env (ZMod p)) (i : ℕ)
+    {publics : ℕ → ZMod p} :
+    ((romLookup pc aImm0 aImm1 bImm0 bImm1 op store jmp1 jmp2 flags).eval env i).Requirements
+      (channels ROM_BUS_ID) publics :=
+  BusTerm.assumes_requirements (t := romLookup ..) h_rom rfl (by simp)
 
 /-! ## The table -/
 
@@ -118,12 +234,17 @@ def romAir (prog : Program) : Air where
   N := prog.size
   witness := ["multiplicity"]
   fixed := [{ name := "PC", value := fun r => (prog.addr r : ℤ) },
+    { name := "A_OFFSET_IMM0", value := fun r => ((prog.instr r).aImm % 2 ^ 32 : ℕ) },
+    { name := "A_IMM1", value := fun r => ((prog.instr r).aImm / 2 ^ 32 : ℕ) },
+    { name := "B_OFFSET_IMM0", value := fun r => ((prog.instr r).bImm % 2 ^ 32 : ℕ) },
+    { name := "B_IMM1", value := fun r => ((prog.instr r).bImm / 2 ^ 32 : ℕ) },
     { name := "OP", value := fun r => ((prog.instr r).op : ℤ) },
+    { name := "STORE_OFFSET", value := fun r => ((prog.instr r).storeOffset : ℤ) },
     { name := "JMP_OFFSET1", value := fun r => (prog.instr r).jmp1 },
     { name := "JMP_OFFSET2", value := fun r => (prog.instr r).jmp2 },
-    { name := "SET_PC", value := fun r => if (prog.instr r).setPc then 1 else 0 }]
-  busTerms := [lookupProves ROM_BUS_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0, .fixed 4 0]
-    (.witness 0 0)]
+    { name := "FLAGS", value := fun r => ((prog.instr r).flags : ℤ) }]
+  busTerms := [lookupProves ROM_BUS_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0, .fixed 4 0,
+    .fixed 5 0, .fixed 6 0, .fixed 7 0, .fixed 8 0, .fixed 9 0] (.witness 0 0)]
 
 /-- The ROM is sound in every system that gives its bus the meaning `romChannel prog`: row `r`
 pushes the program's row `r`, whatever its multiplicity. -/
@@ -137,7 +258,8 @@ theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p))
     apply BusTerm.proves_requirements h_rom rfl rfl
     intro _
     refine ⟨i, hi, ?_⟩
-    simp [romChannel, Air.env, rowAt_zero (show i < prog.size from hi), Instr.setPcVal]
+    simp [romChannel, Air.env, rowAt_zero (show i < prog.size from hi)]
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> norm_cast
   · intro inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, romAir] at hx
   · intros

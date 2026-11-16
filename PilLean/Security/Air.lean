@@ -57,6 +57,13 @@ theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List 
     (t.eval (air.env inst) i).Guarantees (channels t.busId) inst.publics :=
   h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
 
+/-- The guarantee of an instance term, on a bus the AIR relies on. -/
+theorem guarantees_of_instanceTerm {channels : Channels F} {air : Air} {buses : List ℕ}
+    {inst : Instance F} (h : air.Guarantees channels buses inst) {t : BusTerm}
+    (ht : t ∈ air.instanceTerms) (hbus : t.busId ∈ buses) :
+    (t.eval (air.env inst) 0).Guarantees (channels t.busId) inst.publics :=
+  h _ (air.mem_interactions_of_instance inst (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus
+
 /-- Every interaction comes from one of the AIR's bus terms. -/
 theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) :
@@ -69,6 +76,14 @@ theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) : x.busId ∈ air.buses := by
   obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
+
+/-- An AIR adds nothing to a bus it does not use. -/
+theorem countP_interactions_eq_zero {air : Air} {inst : Instance F} {bus : ℕ}
+    (hbus : bus ∉ air.buses) {q : Interaction F → Bool} (hq : ∀ x, q x = true → x.busId = bus) :
+    (air.interactions inst).countP q = 0 := by
+  rw [List.countP_eq_zero]
+  intro x hx hqx
+  exact hbus (hq x hqx ▸ bus_mem_buses hx)
 
 /-- Every interaction is one of the AIR's bus terms, evaluated on a row: a row-scope term on some
 row of the trace, or an instance-scope term, evaluated once. -/
@@ -134,8 +149,8 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : 
 
 end Air
 
-/-- An AIR with its soundness proof. -/
-structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
+/-- An AIR with its soundness proof, and what its instances push and pull on its counted buses. -/
+structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) where
   /-- The AIR being formalized. -/
   air : Air
   /-- What the AIR establishes about its instances beyond its bus requirements -/
@@ -153,22 +168,45 @@ structure FormalAir (F : Type) [CommRing F] (channels : Channels F) where
         x.Requirements (channels x.busId) inst.publics := by
     intro _ _ x hx h
     exact absurd (Air.bus_mem_buses hx) h
-  /-- State buses: buses the AIR both relies on and may add requirements to, such as a bus
-  where each instance pulls the state it starts from and pushes the state it ends in. -/
-  stateBuses : List ℕ := []
-  /-- The AIR relies on its state buses. -/
-  stateBuses_relied : ∀ bus ∈ stateBuses, bus ∈ guaranteeBuses := by
+  /-- The counted buses the AIR uses: buses whose meaning comes from counting their messages, not
+  from a predicate. On each, the AIR declares what its instances push and pull. -/
+  countedBuses : List ℕ := []
+  /-- The messages an instance pushes on each of the AIR's counted buses. -/
+  pushes : ℕ → Instance F → List (Array F) := fun _ _ => []
+  /-- The messages an instance pulls from each of the AIR's counted buses. -/
+  pulls : ℕ → Instance F → List (Array F) := fun _ _ => []
+  /-- On each of its counted buses, an instance whose constraints hold has multiplicities `0`, `1`
+  and `-1` only, and pushes and pulls there what the AIR declares, up to order. -/
+  ledger : ∀ bus ∈ countedBuses, ∀ inst : Instance F, air.ConstraintsHold inst →
+      UnitMultsOn bus (air.interactions inst) ∧
+      (pushesOn bus (air.interactions inst)).Perm (pushes bus inst) ∧
+      (pullsOn bus (air.interactions inst)).Perm (pulls bus inst) := by
     intros; simp_all
-  /-- The rank of a message on a state bus. -/
-  rank : ℕ → Array F → ℕ := fun _ _ => 0
-  /-- Within an instance, every pull on a state bus has a lower rank than every push on one,
-  given the guarantees on the AIR's other buses. This is what rules out circular reasoning on
-  state buses: following pushes back to the pulls they depend on, the rank decreases. -/
-  rank_lt : ∀ inst : Instance F, air.ConstraintsHold inst →
-      air.Guarantees channels (guaranteeBuses.filter (· ∉ stateBuses)) inst →
-      ∀ x ∈ air.interactions inst, ∀ y ∈ air.interactions inst,
-      x.busId ∈ stateBuses → y.busId ∈ stateBuses → x.mult = -1 → y.mult ≠ 0 → y.mult ≠ -1 →
-      rank x.busId x.msg < rank y.busId y.msg := by
-    intros; simp_all
+
+namespace FormalAir
+
+variable [DecidableEq F] {channels : Channels F}
+
+/-- What an instance pushes on a bus, by the AIR's ledger: what the AIR declares there if the bus
+is one of its counted buses, and nothing otherwise. -/
+def ledgerPushes (a : FormalAir F channels) (bus : ℕ) (inst : Instance F) : List (Array F) :=
+  if bus ∈ a.countedBuses then a.pushes bus inst else []
+
+/-- What an instance pulls from a bus, by the AIR's ledger: what the AIR declares there if the
+bus is one of its counted buses, and nothing otherwise. -/
+def ledgerPulls (a : FormalAir F channels) (bus : ℕ) (inst : Instance F) : List (Array F) :=
+  if bus ∈ a.countedBuses then a.pulls bus inst else []
+
+/-- An AIR pushes nothing, by its ledger, on a bus it does not count. -/
+theorem ledgerPushes_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
+    (inst : Instance F) : a.ledgerPushes bus inst = [] := by
+  simp [ledgerPushes, h]
+
+/-- An AIR pulls nothing, by its ledger, from a bus it does not count. -/
+theorem ledgerPulls_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
+    (inst : Instance F) : a.ledgerPulls bus inst = [] := by
+  simp [ledgerPulls, h]
+
+end FormalAir
 
 end PilLean

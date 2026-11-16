@@ -24,6 +24,17 @@
   inset: 5pt,
 )
 
+// A bus with no predicate: what it means comes from counting its messages, over the whole system
+#let counted-node(pos, label, name: none) = node(
+  pos,
+  text(size: 0.8em, fill: palette.muted-ink, weight: "semibold", label),
+  name: name,
+  fill: palette.corollary-bg,
+  stroke: (paint: palette.muted-ink, thickness: 0.7pt, dash: "dashed"),
+  corner-radius: 9pt,
+  inset: 5pt,
+)
+
 // A global term (part of the proof as a whole, not of an AIR)
 #let global-node(pos, label, name: none) = node(
   pos,
@@ -81,29 +92,36 @@
   ),
 )
 
-// The ZisK example system, left to right: providers, their buses, operators,
-// the operation bus, Main, its state bus and the global terms.
+// The ZisK example system, left to right: providers, their buses, operators, the operation bus,
+// Main and its continuation bus; below Main, the memory bus, Mem and Mem's continuation bus.
 #let zisk-system = {
-  set text(size: 0.78em)
+  set text(size: 0.7em)
+  let pull = (paint: palette.gold, thickness: 0.9pt)
   diagram(
-    spacing: (11mm, 7mm),
+    spacing: (7mm, 4.5mm),
     // providers
-    air-node((0, 0), [RangeTable \ #text(size: 0.85em)[$[0, 2^16 - 1]$]], name: <rt>),
-    air-node((0, 1), [BinaryTable \ #text(size: 0.85em)[xor, and on bytes]], name: <bt>),
-    air-node((0, 2), [Rom \ #text(size: 0.85em)[$[p c, "op"]$]], name: <rom>),
+    air-node((0, 0), [RangeTables \ #text(size: 0.85em)[16-bit, 22-bit, segments]], name: <rt>),
+    air-node((0, 1), [BinaryTable \ #text(size: 0.85em)[bytes: xor, and, ltu, lt, eq]], name: <bt>),
+    air-node((0, 2), [Rom \ #text(size: 0.85em)[the program]], name: <rom>),
     // their buses
-    bus-node((1, 0), [range16], name: <brange>),
+    bus-node((1, 0), [range], name: <brange>),
     bus-node((1, 1), [binary table], name: <bbt>),
     bus-node((1, 2), [rom], name: <brom>),
     // operators
     air-node((2, 0), [BinaryAdd \ #text(size: 0.85em)[add]], name: <badd>),
-    air-node((2, 1), [Binary \ #text(size: 0.85em)[xor, and]], name: <bin>),
+    air-node((2, 1), [Binary \ #text(size: 0.85em)[xor, and, ltu, lt, eq]], name: <bin>),
     bus-node((3, 0.5), [operation], name: <bop>),
-    // main and its state
-    air-node((4, 1), [*Main* \ #text(size: 0.85em)[one step per row]], name: <main>, tint: palette.gold),
-    bus-node((5, 1), [main state], name: <bstate>),
-    global-node((6, 0), [global push \ $[0, a_"in", b_"in"]$], name: <gin>),
-    global-node((6, 2), [global pull \ $["size", dots, c_"out"]$], name: <gout>),
+    global-node((3, -0.75), [global pushes \ $["PUBOUT", i, 0, "out"_i]$], name: <gpub>),
+    // main and its continuations
+    air-node((4, 1), [*Main* \ #text(size: 0.85em)[one instruction per row]], name: <main>, tint: palette.gold),
+    counted-node((5, 1), [main \ continuation], name: <bcont>),
+    global-node((6, 0.2), [global push \ $[0, 0, "BOOT", 0, 0]$], name: <gin>),
+    global-node((6, 1.8), [global pull \ $[0, 1, "END", 0, 0]$], name: <gout>),
+    // memory
+    counted-node((4, 2.3), [memory], name: <bmem>),
+    air-node((4, 3.5), [*Mem* \ #text(size: 0.85em)[sorted log of accesses]], name: <mem>),
+    counted-node((5, 3.5), [memory \ continuation], name: <bmc>),
+    global-node((6, 3.5), [global push \ $[0, 1, 0, 0, 0, 0]$], name: <gms>),
     // edges
     push-edge(<rt>, <brange>),
     push-edge(<bt>, <bbt>),
@@ -112,11 +130,17 @@
     pull-edge(<bin>, <bbt>),
     push-edge(<badd>, <bop>),
     push-edge(<bin>, <bop>),
+    push-edge(<gpub>, <bop>),
     pull-edge(<main>, <bop>),
-    edge(<brange>, (1, -0.75), (4, -0.75), <main>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
-    edge(<brom>, (4, 2), <main>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
-    edge(<main>, <bstate>, "<|-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
-    edge(<gin>, (5, 0), <bstate>, "-|>", stroke: 0.9pt + palette.accent),
-    edge(<bstate>, (5, 2), <gout>, "-|>", stroke: (paint: palette.gold, thickness: 0.9pt)),
+    edge(<brange>, (1, -1.35), (4, -1.35), <main>, "-|>", stroke: pull),
+    edge(<brange>, (1.5, 0), (1.5, 3.5), <mem>, "-|>", stroke: pull),
+    edge(<brom>, (3.5, 2), (3.5, 1.2), <main>, "-|>", stroke: pull),
+    edge(<main>, <bcont>, "<|-|>", stroke: pull),
+    edge(<gin>, (5, 0.2), <bcont>, "-|>", stroke: 0.9pt + palette.accent),
+    edge(<bcont>, (5, 1.8), <gout>, "-|>", stroke: pull),
+    push-edge(<mem>, <bmem>),
+    edge(<bmem>, <main>, "-|>", stroke: pull),
+    edge(<mem>, <bmc>, "<|-|>", stroke: pull),
+    push-edge(<gms>, <bmc>),
   )
 }
