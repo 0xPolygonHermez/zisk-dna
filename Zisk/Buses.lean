@@ -32,4 +32,7 @@ def ARITH_RANGE_TABLE_BUS_ID : ℕ := 330
 /-- The bus ID of the binary table. -/
 def BINARY_TABLE_BUS_ID : ℕ := 125
 
+/-- The bus ID of the binary extension table. -/
+def BINARY_EXTENSION_TABLE_BUS_ID : ℕ := 124
+
 end Zisk

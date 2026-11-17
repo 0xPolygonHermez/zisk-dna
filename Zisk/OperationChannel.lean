@@ -25,15 +25,21 @@ open PilLean.Utils
 
 variable {p : ℕ}
 
+/-! ## Values on the bus
+
+Operands and results travel as two 32-bit limbs. A 32-bit result is sign-extended to 64 bits, by
+every AIR that returns one. -/
+
 /-- The number a pair of 32-bit limbs stands for. -/
 def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 
 /-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
 def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
 
-/-- The high 64 bits of a 128-bit integer, as an unsigned value: `(x >> 64) as u64`, with an
-arithmetic shift. -/
-def high64 (x : ℤ) : ℕ := (x / 2 ^ 64 % 2 ^ 64).toNat
+/-! ## Public outputs
+
+`PUBOUT` is the only operation that says something about the public outputs: Main runs it, and the
+system's global terms prove it. -/
 
 /-- The number of public outputs. -/
 def NUM_PUBLIC_OUTPUTS : ℕ := 32
@@ -50,6 +56,12 @@ def OpPublic (publics : ℕ → ZMod p) (op a b : ℕ) : Prop :=
 theorem opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_PUBOUT) :
     OpPublic publics op a b :=
   fun h' => absurd h' h
+
+/-! ## Binary
+
+The operations Binary proves byte by byte: the 64-bit ones, and the 32-bit variants of some, whose
+op codes are `0x10` above. A variant reads the low 32 bits of its operands and sign-extends its
+result, unless it is a comparison, whose result is 0 or 1. -/
 
 /-- Reverses the bits of a byte: `x.reverse_bits()`. -/
 def revByte (x : ℕ) : ℕ := ∑ j ∈ Finset.range 8, x / 2 ^ j % 2 * 2 ^ (7 - j)
@@ -107,6 +119,91 @@ def wResult (op a b : ℕ) : ℕ :=
   if op ∈ cmpOps then aluResult 32 op (a % 2 ^ 32) (b % 2 ^ 32)
   else sext32 (aluResult 32 op (a % 2 ^ 32) (b % 2 ^ 32))
 
+/-! ## Binary Extension
+
+What ZisK's emulator computes for the operations of Binary Extension (`ops_core.rs`), on 64-bit
+values. The shifts and the single-bit operations read the low 6 bits of `b` (5 for the 32-bit
+shifts); the single-input operations read `b`. -/
+
+/-- The low `n` bits of `x`, sign-extended to 64 bits: `x as iN as u64`. -/
+def sextBits (n x : ℕ) : ℕ :=
+  if x % 2 ^ n < 2 ^ (n - 1) then x % 2 ^ n else x % 2 ^ n + (2 ^ 64 - 2 ^ n)
+
+/-- The arithmetic shift right of a `w`-bit value `x` by `s`: the logical one, with the top `s`
+bits set if `x` is negative. -/
+def sraBits (w x s : ℕ) : ℕ := x / 2 ^ s + if 2 ^ (w - 1) ≤ x then 2 ^ w - 2 ^ (w - s) else 0
+
+/-- The rotation left of a `w`-bit value `x` by `s < w`. -/
+def rolBits (w x s : ℕ) : ℕ := x * 2 ^ s % 2 ^ w + x / 2 ^ (w - s)
+
+/-- The rotation right of a `w`-bit value `x` by `s < w`. -/
+def rorBits (w x s : ℕ) : ℕ := x / 2 ^ s + x * 2 ^ (w - s) % 2 ^ w
+
+/-- The number of zero bits of `x` below its lowest set bit, among its low `w` bits. -/
+def trailingZeros (w x : ℕ) : ℕ := ((List.range w).takeWhile fun k => !x.testBit k).length
+
+/-- The number of zero bits of `x` above its highest set bit, among its low `w` bits. -/
+def leadingZeros (w x : ℕ) : ℕ := ((List.range w).reverse.takeWhile fun k => !x.testBit k).length
+
+/-- The number of set bits among the low `w` bits of `x`. -/
+def popCount (w x : ℕ) : ℕ := ((List.range w).filter fun k => x.testBit k).length
+
+/-- The bytes of `x` in the opposite order, on 8 bytes. -/
+def rev8 (x : ℕ) : ℕ := ∑ j ∈ Finset.range 8, x / 256 ^ j % 256 * 256 ^ (7 - j)
+
+/-- Each byte of `x` made `0xFF` if it is not zero, on 8 bytes. -/
+def orcBytes (x : ℕ) : ℕ := ∑ j ∈ Finset.range 8, (if x / 256 ^ j % 256 = 0 then 0 else 255) * 256 ^ j
+
+/-- What a Binary Extension operation computes on 64-bit values. -/
+def extResult (op a b : ℕ) : ℕ :=
+  if op = OP_SLL then a * 2 ^ (b % 64) % 2 ^ 64
+  else if op = OP_SRL then a / 2 ^ (b % 64)
+  else if op = OP_SRA then sraBits 64 a (b % 64)
+  else if op = OP_SLL_W then sext32 (a % 2 ^ 32 * 2 ^ (b % 32) % 2 ^ 32)
+  else if op = OP_SRL_W then sext32 (a % 2 ^ 32 / 2 ^ (b % 32))
+  else if op = OP_SRA_W then sext32 (sraBits 32 (a % 2 ^ 32) (b % 32))
+  else if op = OP_SIGNEXTEND_B then sextBits 8 b
+  else if op = OP_SIGNEXTEND_H then sextBits 16 b
+  else if op = OP_SIGNEXTEND_W then sextBits 32 b
+  else if op = OP_REV8 then rev8 b
+  else if op = OP_PACK then a % 2 ^ 32 + b % 2 ^ 32 * 2 ^ 32
+  else if op = OP_PACK_H then a % 2 ^ 8 + b % 2 ^ 8 * 2 ^ 8
+  else if op = OP_PACK_W then sextBits 32 (a % 2 ^ 16 + b % 2 ^ 16 * 2 ^ 16)
+  else if op = OP_ROL then rolBits 64 a (b % 64)
+  else if op = OP_ROL_W then sext32 (rolBits 32 (a % 2 ^ 32) (b % 32))
+  else if op = OP_ROR then rorBits 64 a (b % 64)
+  else if op = OP_ROR_W then sext32 (rorBits 32 (a % 2 ^ 32) (b % 32))
+  else if op = OP_CLZ then leadingZeros 64 b
+  else if op = OP_CLZ_W then leadingZeros 32 b
+  else if op = OP_CTZ then trailingZeros 64 b
+  else if op = OP_CTZ_W then trailingZeros 32 b
+  else if op = OP_CPOP then popCount 64 b
+  else if op = OP_CPOP_W then popCount 32 b
+  else if op = OP_ORC_B then orcBytes b
+  else if op = OP_BCLR then (if a.testBit (b % 64) then a - 2 ^ (b % 64) else a)
+  else if op = OP_BEXT then a / 2 ^ (b % 64) % 2
+  else if op = OP_BINV then (if a.testBit (b % 64) then a - 2 ^ (b % 64) else a + 2 ^ (b % 64))
+  else if op = OP_BSET then (if a.testBit (b % 64) then a else a + 2 ^ (b % 64))
+  else (a % 2 ^ 32) * 2 ^ (b % 64) % 2 ^ 64
+
+/-- The operations of Binary Extension. -/
+def extOps : List ℕ :=
+  [OP_SLL, OP_SRL, OP_SRA, OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_B, OP_SIGNEXTEND_H,
+    OP_SIGNEXTEND_W, OP_REV8, OP_PACK, OP_PACK_H, OP_PACK_W, OP_ROL, OP_ROL_W, OP_ROR, OP_ROR_W,
+    OP_CLZ, OP_CLZ_W, OP_CTZ, OP_CTZ_W, OP_CPOP, OP_CPOP_W, OP_ORC_B, OP_BCLR, OP_BEXT, OP_BINV,
+    OP_BSET, OP_SLL_U_W]
+
+/-! ## Arith
+
+The multiplications and divisions Arith proves chunk by chunk. `MUL_W` and the 32-bit divisions read
+the low 32 bits of their operands and sign-extend their result. -/
+
+/-! ### Multiplications -/
+
+/-- The high 64 bits of a 128-bit integer, as an unsigned value: `(x >> 64) as u64`, with an
+arithmetic shift. -/
+def high64 (x : ℤ) : ℕ := (x / 2 ^ 64 % 2 ^ 64).toNat
+
 /-- What multiplication `op` computes on 64-bit values. The low 64 bits of a product are the same,
 signed or unsigned. -/
 def mulResult (op a b : ℕ) : ℕ :=
@@ -120,6 +217,8 @@ def mulResult (op a b : ℕ) : ℕ :=
 
 /-- The multiplications. -/
 def mulOps : List ℕ := [OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W]
+
+/-! ### Divisions -/
 
 /-- An integer as a `w`-bit unsigned number, in two's complement: `x as uW`. -/
 def toUnsignedW (w : ℕ) (x : ℤ) : ℕ := (x % 2 ^ w).toNat
@@ -156,6 +255,11 @@ variants. -/
 def divFlag (op b : ℕ) : ℕ :=
   if op = OP_DIVU ∨ op = OP_REMU ∨ op = OP_DIV ∨ op = OP_REM then (if b = 0 then 1 else 0)
   else if b % 2 ^ 32 = 0 then 1 else 0
+
+/-! ## Every modelled operation
+
+What an operation computes and the flag it returns, dispatched on its op code to the AIR that proves
+it. The lemmas `opResult_of_…` pick out each AIR's part. -/
 
 /-- The external operations modelled so far. -/
 def modelledOps : List ℕ := aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps
@@ -246,6 +350,8 @@ theorem opResult_of_w {op a b : ℕ} (h : op ∈ wOps) :
   by_cases hc : op ∈ cmpOps <;>
     simp only [opFlag, h4, hd, hc, false_or, Nat.add_sub_cancel, e, show 0x10 ≤ op + 0x10 by omega,
       h, true_and, ite_true, ite_false]
+
+/-! ## The channel -/
 
 /-- What the operation computes. -/
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=

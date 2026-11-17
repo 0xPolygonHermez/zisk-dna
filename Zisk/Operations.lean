@@ -120,6 +120,98 @@ def OP_LEU_W : ℕ := 0x1c
 /-- The operation ID for 32-bit signed less-or-equal. -/
 def OP_LE_W : ℕ := 0x1d
 
+/-! ## Binary Extension
+
+Shifts, sign extensions and bit manipulation, byte by byte against a table. The 32-bit variants
+(`_W`) read the low 32 bits of their operand and sign-extend their result. -/
+
+/-- The operation ID for shift left logical, by the low 6 bits of `b`. -/
+def OP_SLL : ℕ := 0x21
+
+/-- The operation ID for shift right logical, by the low 6 bits of `b`. -/
+def OP_SRL : ℕ := 0x22
+
+/-- The operation ID for shift right arithmetic, by the low 6 bits of `b`. -/
+def OP_SRA : ℕ := 0x23
+
+/-- The operation ID for 32-bit shift left logical, sign-extended. -/
+def OP_SLL_W : ℕ := 0x24
+
+/-- The operation ID for 32-bit shift right logical, sign-extended. -/
+def OP_SRL_W : ℕ := 0x25
+
+/-- The operation ID for 32-bit shift right arithmetic, sign-extended. -/
+def OP_SRA_W : ℕ := 0x26
+
+/-- The operation ID for sign extension of the low byte of `b`. -/
+def OP_SIGNEXTEND_B : ℕ := 0x27
+
+/-- The operation ID for sign extension of the low 16 bits of `b`. -/
+def OP_SIGNEXTEND_H : ℕ := 0x28
+
+/-- The operation ID for sign extension of the low 32 bits of `b`. -/
+def OP_SIGNEXTEND_W : ℕ := 0x29
+
+/-- The operation ID for byte reversal of `b`. -/
+def OP_REV8 : ℕ := 0x30
+
+/-- The operation ID for the low 32 bits of `a` and of `b`, packed. -/
+def OP_PACK : ℕ := 0x31
+
+/-- The operation ID for the low bytes of `a` and of `b`, packed. -/
+def OP_PACK_H : ℕ := 0x32
+
+/-- The operation ID for the low 16 bits of `a` and of `b`, packed and sign-extended. -/
+def OP_PACK_W : ℕ := 0x33
+
+/-- The operation ID for rotate left, by the low 6 bits of `b`. -/
+def OP_ROL : ℕ := 0x34
+
+/-- The operation ID for 32-bit rotate left, sign-extended. -/
+def OP_ROL_W : ℕ := 0x35
+
+/-- The operation ID for rotate right, by the low 6 bits of `b`. -/
+def OP_ROR : ℕ := 0x36
+
+/-- The operation ID for 32-bit rotate right, sign-extended. -/
+def OP_ROR_W : ℕ := 0x37
+
+/-- The operation ID for count of the leading zeros of `b`. -/
+def OP_CLZ : ℕ := 0x38
+
+/-- The operation ID for count of the leading zeros of the low 32 bits of `b`. -/
+def OP_CLZ_W : ℕ := 0x39
+
+/-- The operation ID for count of the trailing zeros of `b`. -/
+def OP_CTZ : ℕ := 0x3a
+
+/-- The operation ID for count of the trailing zeros of the low 32 bits of `b`. -/
+def OP_CTZ_W : ℕ := 0x3b
+
+/-- The operation ID for count of the set bits of `b`. -/
+def OP_CPOP : ℕ := 0x3c
+
+/-- The operation ID for count of the set bits of the low 32 bits of `b`. -/
+def OP_CPOP_W : ℕ := 0x3d
+
+/-- The operation ID for each byte of `b` made all ones if it is not zero. -/
+def OP_ORC_B : ℕ := 0x3e
+
+/-- The operation ID for `a` with one bit cleared. -/
+def OP_BCLR : ℕ := 0x3f
+
+/-- The operation ID for one bit of `a`. -/
+def OP_BEXT : ℕ := 0x40
+
+/-- The operation ID for `a` with one bit inverted. -/
+def OP_BINV : ℕ := 0x41
+
+/-- The operation ID for `a` with one bit set. -/
+def OP_BSET : ℕ := 0x42
+
+/-- The operation ID for shift left logical of the low 32 bits of `a`, zero-extended. -/
+def OP_SLL_U_W : ℕ := 0x43
+
 /-! ## Absolute value comparisons
 
 Assumed by Arith on divisions and proven by Binary. They are not ZisK op codes, but they live in
@@ -225,6 +317,9 @@ attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_ANDN OP_ORN OP_XNOR OP_SH1ADD OP_SH2ADD OP_SH3ADD OP_UNAL8 OP_PUBOUT
   OP_MULU OP_MULUH OP_MULSUH OP_MUL OP_MULH OP_MUL_W OP_DIVU OP_REMU
   OP_DIV OP_REM OP_DIVU_W OP_REMU_W OP_DIV_W OP_REM_W
+  OP_SLL OP_SRL OP_SRA OP_SLL_W OP_SRL_W OP_SRA_W OP_SIGNEXTEND_B OP_SIGNEXTEND_H OP_SIGNEXTEND_W
+  OP_REV8 OP_PACK OP_PACK_H OP_PACK_W OP_ROL OP_ROL_W OP_ROR OP_ROR_W OP_CLZ OP_CLZ_W OP_CTZ
+  OP_CTZ_W OP_CPOP OP_CPOP_W OP_ORC_B OP_BCLR OP_BEXT OP_BINV OP_BSET OP_SLL_U_W
 
 /-! ## On the operation bus -/
 

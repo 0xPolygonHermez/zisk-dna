@@ -1,0 +1,201 @@
+require "std_lookup.pil"
+require "std_range_check.pil"
+require "operations.pil"
+require "opids.pil"
+require "binary_extension_table.pil"
+
+// Coprocessor in charge of performing standard RISCV binary operations
+
+/*
+List. `family` selects how the byte lookup is folded (flags=0 for the "plain"
+single-input ops; see the flags block below). `bits` is the operand width: 64 for
+full-doubleword ops, 32 for word/sub-word ops (the *_W variants and the sign-extends).
+    ┌────────┬───────────┬──────┬──────┐
+    │  name  │   family  │ bits │  op  │
+    ├────────┼───────────┼──────┼──────┤
+    │  SLL   │   shift   │  64  │ 0x21 │
+    │  SRL   │   shift   │  64  │ 0x22 │
+    │  SRA   │   shift   │  64  │ 0x23 │
+    │ SLL_W  │   shift   │  32  │ 0x24 │
+    │ SRL_W  │   shift   │  32  │ 0x25 │
+    │ SRA_W  │   shift   │  32  │ 0x26 │
+    │ SEXT_B │   plain   │  32  │ 0x27 │
+    │ SEXT_H │   plain   │  32  │ 0x28 │
+    │ SEXT_W │   plain   │  32  │ 0x29 │
+    │  REV8  │   plain   │  64  │ 0x30 │
+    │  PACK  │  combine  │  64  │ 0x31 │
+    │ PACK_H │  combine  │  32  │ 0x32 │
+    │ PACK_W │  combine  │  32  │ 0x33 │
+    │  ROL   │   shift   │  64  │ 0x34 │
+    │ ROL_W  │   shift   │  32  │ 0x35 │
+    │  ROR   │   shift   │  64  │ 0x36 │
+    │ ROR_W  │   shift   │  32  │ 0x37 │
+    │  CLZ   │ chain_rev │  64  │ 0x38 │
+    │ CLZ_W  │ chain_rev │  32  │ 0x39 │
+    │  CTZ   │   chain   │  64  │ 0x3a │
+    │ CTZ_W  │   chain   │  32  │ 0x3b │
+    │  CPOP  │   plain   │  64  │ 0x3c │
+    │ CPOP_W │   plain   │  32  │ 0x3d │
+    │  ORCB  │   plain   │  64  │ 0x3e │
+    │  BCLR  │   shift   │  64  │ 0x3f │
+    │  BEXT  │   shift   │  64  │ 0x40 │
+    │  BINV  │   shift   │  64  │ 0x41 │
+    │  BSET  │   shift   │  64  │ 0x42 │
+    │ SLL_UW │   shift   │  32  │ 0x43 │
+    └────────┴───────────┴──────┴──────┘
+
+SLL_UW (slli.uw) is the only op whose operand is 32 bits but whose result is a full 64-bit value:
+it shifts left the zero extension of a[31:0] by up to 63 positions. Its instruction sets the m32
+flag, so the bus never carries the high half of a (nor of b, the shift amount, which is a 6-bit
+immediate), which is exactly the zero extension the operation needs.
+
+Examples:
+=======================================
+
+SLL 28
+x    in1[x]    out[x][0]     out[x][1]
+---------------------------------------
+0    0x11      0x10000000    0x00000001
+1    0x22      0x00000000    0x00000220
+2    0x33      0x00000000    0x00033000
+3    0x44      0x00000000    0x04400000
+4    0x55      0x00000000    0x50000000
+5    0x66      0x00000000    0x00000000
+6    0x77      0x00000000    0x00000000
+7    0x88      0x00000000    0x00000000
+---------------------------------------
+Result:        0x10000000    0x54433221
+
+SLL_W 8
+x    in1[x]    out[x][0]     out[x][1]
+---------------------------------------
+0    0x11      0x00001100    0x00000000
+1    0x22      0x00220000    0x00000000
+2    0x33      0x33000000    0x00000000
+3    0x44      0x00000000    0x00000044
+4    0x55      0x00000000    0x00000000 (since 0x44 & 0x80 = 0, we stop here and set the remaining bytes to 0x00)
+5    0x66      0x00000000    0x00000000 (bytes of in1 are ignored from here)
+6    0x77      0x00000000    0x00000000
+7    0x88      0x00000000    0x00000000
+---------------------------------------
+Result:        0x33221100    0x00000000
+
+SEXT_H
+x    in2[x]    out[x][0]     out[x][1]
+---------------------------------------
+0    0xbc      0x000000bc    0x00000000
+1    0x8a      0xFFFF8a00    0xFFFFFFFF (since 0x8a & 0x80 = 0x80, we stop here and set the remaining bytes to 0xFF)
+2    0x33      0x00000000    0x00000000 (bytes of in2 are ignored from here)
+3    0x44      0x00000000    0x00000000
+4    0x55      0x00000000    0x00000000
+5    0x66      0x00000000    0x00000000
+6    0x77      0x00000000    0x00000000
+7    0x88      0x00000000    0x00000000
+---------------------------------------
+Result:        0xFFFF8abc    0xFFFFFFFF
+
+One lane per row: ZisK instantiates this template as BinaryExtension(N: 2**22), with lanes_x_row = 1
+and full = 1. Its BinaryExtensionLarge packs two such lanes per row.
+*/
+
+airtemplate BinaryExtension(const int N = 2**22) {
+    const int BYTES = 8;
+    const int HALF_BYTES = BYTES / 2;
+    const int BYTE_BASE = (1 << BYTES);
+
+    col witness bits(7)  op;                     // operation code (up to 0x43 = OP_SLL_UW)
+    col witness bits(8)  free_in_a[BYTES];       // input A per byte
+    col witness bits(6)  free_in_b;              // input B (only bits: 0..5 , values: 0..63)
+    col witness bits(32) free_in_c[BYTES][2];    // output C byte, split in 2 parts
+
+    // The families are mutually exclusive: shift, forward byte-chain (ctz/ctz_w), reverse
+    // byte-chain (clz/clz_w) or combine/pack (pack/pack_h/pack_w). An op in no family (e.g.
+    // sext/rev8/orcb) has flags = 0.
+    col witness bits(1)  op_is_shift;
+    col witness bits(1)  op_is_combine;
+    col witness bits(1)  free_in_b_bit6;         // input B (only bit: 6)
+    col witness bits(1)  free_in_b_bit7;         // input B (only bit: 7)
+    col witness bits(1)  op_is_chain;            // 1 for forward byte-chain (ctz/ctz_w, LSB -> MSB)
+    col witness bits(1)  op_is_chain_rev;        // 1 for reverse byte-chain (clz/clz_w, MSB -> LSB)
+
+    // b[2] carries the 32-bit halves of the operands that don't fit in free_in_a/free_in_b: the
+    // shift-amount high bits, and the high halves that pack/rev8/sext/... leave unused (which may
+    // hold garbage). b[0] holds bits 8..31 of the shift amount, range-checked to 2^24.
+    col witness bits(32) b[2];
+
+    op_is_shift * (1 - op_is_shift) === 0;
+    op_is_combine * (1 - op_is_combine) === 0;
+    free_in_b_bit6 * (1 - free_in_b_bit6) === 0;
+    free_in_b_bit7 * (1 - free_in_b_bit7) === 0;
+    op_is_chain * (1 - op_is_chain) === 0;
+    op_is_chain_rev * (1 - op_is_chain_rev) === 0;
+
+    // The family selectors are folded into flags, which, together with the constant byte index j,
+    // becomes a single lookup element j + BYTES * flags. Legal flags are 0, 1, 2, 4, 8 (a single
+    // family bit); any two bits set has no table row, so the lookup itself enforces mutual
+    // exclusion.
+    const expr flags = op_is_shift + 2 * op_is_chain + 4 * op_is_chain_rev + 8 * op_is_combine;
+
+    for (int j = 0; j < BYTES; j++) {
+       lookup_assumes(BINARY_EXTENSION_TABLE_ID, [op, j + BYTES * flags, free_in_a[j], free_in_b, free_in_c[j][0], free_in_c[j][1]]);
+    }
+
+    // Byte-chain operations: free_in_c[j][0] holds the per-byte increment (summed to give the
+    // result) and free_in_c[j][1] holds the accumulated count entering byte j (acc_in). The chain
+    // forces acc_in to be the running sum of the increments already seen, so the table can tell
+    // whether byte j is still inside the run of zeros.
+    // Forward (ctz): scan LSB -> MSB, acc_in[0] = 0, acc_in[j] = acc_in[j-1] + increment[j-1].
+    op_is_chain * free_in_c[0][1] === 0;
+    for (int j = 1; j < BYTES; j++) {
+       op_is_chain * (free_in_c[j][1] - free_in_c[j-1][1] - free_in_c[j-1][0]) === 0;
+    }
+    // Reverse (clz): scan MSB -> LSB, acc_in[BYTES-1] = 0, acc_in[j] = acc_in[j+1] + increment[j+1].
+    op_is_chain_rev * free_in_c[BYTES-1][1] === 0;
+    for (int j = 0; j < BYTES - 1; j++) {
+       op_is_chain_rev * (free_in_c[j][1] - free_in_c[j+1][1] - free_in_c[j+1][0]) === 0;
+    }
+
+    range_check(expression: b[0], min: 0, max: 2**24 - 1, sel: op_is_shift);
+
+    expr a[2];
+    a[0] = 0;
+    a[1] = 0;
+    for (int j = 0; j < HALF_BYTES; j++) {
+        const int byte_weight = BYTE_BASE ** j;
+        a[0] += (byte_weight * free_in_a[j]);
+        a[1] += (byte_weight * free_in_a[HALF_BYTES + j]);
+    }
+
+    expr c[2];
+    c[0] = 0;
+    c[1] = 0;
+    for (int j = 0; j < BYTES; j++) {
+        c[0] += free_in_c[j][0];
+        c[1] += free_in_c[j][1];
+    }
+
+    // For byte-chain ops, c[1] carries the acc_in chain, not the high part of the result, so it is
+    // forced to 0 on the operation bus. c[0] already equals the result.
+    const expr c_res[2];
+    c_res[0] = c[0];
+    c_res[1] = (1 - op_is_chain - op_is_chain_rev) * c[1];
+
+    // The bus operands, selected by the flags (all mutually exclusive):
+    //   shift   => a = [a0, a1],           b = [shift_mode_b, b1]         (value, shift amount)
+    //   plain   => a = [b0, b1],           b = [a0, a1]                   (single input in free_in_a)
+    //   combine => a = [a0, b0],           b = [a1, b1]                   (pack: a0/a1 = rs1_low/rs2_low,
+    //                                                                      b0/b1 = rs1_high/rs2_high)
+    const expr shift_mode_b = free_in_b + free_in_b_bit6 * 64 + free_in_b_bit7 * 128 + BYTE_BASE * b[0];
+
+    const expr op_a[2];
+    const expr op_b[2];
+    op_a[0] = (op_is_shift + op_is_combine) * (a[0] - b[0]) + b[0];
+    op_a[1] = op_is_shift * (a[1] - b[1]) + op_is_combine * (b[0] - b[1]) + b[1];
+    op_b[0] = op_is_shift * (shift_mode_b - a[0]) + op_is_combine * (a[1] - a[0]) + a[0];
+    op_b[1] = (op_is_shift + op_is_combine) * (b[1] - a[1]) + a[1];
+
+    proves_operation(op: op, a: op_a, b: op_b, c: c_res);
+
+    airval padding_size;
+    assumes_padding_operation(op: OP_SIGNEXTEND_B, padding_size:);
+}

@@ -37,8 +37,8 @@ theorem rangeBusId_ne_of_lt {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (min m
   have := le_rangeBusId min max
   omega
 
-/-- `range_check(expression, min, max)` -/
-@[simp] def rangeCheck (expression : Expr) (min max : ℕ) : BusTerm :=
-  lookupAssumes (rangeBusId min max) [expression]
+/-- `range_check(expression, min, max, sel)` -/
+@[simp] def rangeCheck (expression : Expr) (min max : ℕ) (sel : Expr := 1) : BusTerm :=
+  lookupAssumes (rangeBusId min max) [expression] sel
 
 end PilLean.Std
