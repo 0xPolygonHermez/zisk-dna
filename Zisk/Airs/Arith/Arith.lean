@@ -728,9 +728,8 @@ theorem ltOp_eval {nr nb : ZMod p} (hnr : nr = 0 ∨ nr = 1) (hnb : nb = 0 ∨ n
 theorem cmpOp_ltMsgs {nr nb : ℕ} : cmpOp nr nb ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT] := by
   unfold cmpOp; split_ifs <;> simp
 
-/-- An operation of Arith is neither `PUBOUT` nor a comparison. -/
-theorem arithOp_facts {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBOUT ∧ o ∉ cmpOps ∧
-    o ∈ modelledOps := by
+/-- An operation of Arith is not `PUBOUT`. -/
+theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBOUT := by
   simp only [mulOps, divOps, List.cons_append, List.nil_append, List.mem_cons,
     List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -829,14 +828,15 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   simp only [limbs, ZMod.val_one, ZMod.val_zero, mul_zero, add_zero] at g
   rw [val_limb16 hd0 hd1, val_limbExt hd2 hd3 bM32 bNr, val_limb16 hb0 hb1,
     val_limbExt hb2 hb3 bM32 bNb] at g
-  -- its operands are 32-bit limbs, so its result is 1
-  obtain ⟨-, gs⟩ := g (limb_lt hd0 hd1) hdhi (limb_lt hb0 hb1) hbhi
+  -- a modelled operation on 32-bit limbs, so its result is 1
   have hmod : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val ∈ modelledOps :=
     List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ cmpOp_mem.1)))
+      (List.mem_append_left _ cmpOp_mem)))
+  obtain ⟨-, gs⟩ := g (by simpa [Nat.mod_eq_of_lt hlt] using hmod) (limb_lt hd0 hd1) hdhi
+    (limb_lt hb0 hb1) hbhi
   rw [opSpec_iff (by omega) hmod] at gs
   obtain ⟨gc, -, -⟩ := gs
-  rw [(opResult_of_alu cmpOp_mem.1).1] at gc
+  rw [(opResult_of_alu cmpOp_mem).1] at gc
   exact gc.symm
 
 open Arith in
@@ -859,14 +859,14 @@ theorem proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (proveOp.eval (arithAir.env inst) i).Requirements (channels OPERATION_BUS_ID) inst.publics := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
-  obtain ⟨hpub, -, -⟩ := arithOp_facts hop
+  have hpub := arithOp_ne_pubout hop
   refine BusTerm.proves_requirements (t := proveOp) h_op rfl rfl fun _ => ?_
   simp only [operation]
   simp only [proveOp, provesOperation, lookupProves, operationMsg, BusTerm.msgOn_getElem, limbs,
     List.cons_append,
     List.nil_append, List.getElem_cons_zero, List.getElem_cons_succ, Arith.op, divByZero,
     Expr.eval_witness, Air.env_witness, Air.env_N, r]
-  exact fun _ _ _ _ => ⟨hres0, hres1, fun _ => ⟨hkey, hflag, opPublic_of_ne hpub⟩⟩
+  exact fun _ _ _ _ _ => ⟨hres0, hres1, hkey, hflag, opPublic_of_ne hpub⟩
 
 namespace Arith
 
@@ -1579,6 +1579,7 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
+    intro _
     exact (opSpec_iff (by omega) (by simp [modelledOps, mulOps])).2
       ⟨by rw [(opResult_of_mul (by simp [mulOps])).1]; simp [mulResult, opcodes],
         by rw [(opResult_of_mul (by simp [mulOps])).2]; simp, opPublic_of_ne (by simp [opcodes])⟩

@@ -178,7 +178,7 @@ def cmpOp (nr nb : ℕ) : ℕ :=
   else (if nb = 0 then OP_LT_ABS_NP else OP_GT)
 
 /-- The comparison is one of Binary's 64-bit operations. -/
-theorem cmpOp_mem {nr nb : ℕ} : cmpOp nr nb ∈ aluOps ∧ cmpOp nr nb ∈ cmpOps := by
+theorem cmpOp_mem {nr nb : ℕ} : cmpOp nr nb ∈ aluOps := by
   unfold cmpOp; split_ifs <;> decide
 
 /-- **The 64-bit remainder check.** The comparison of a remainder `d` with a divisor `b`, chosen by

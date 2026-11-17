@@ -21,6 +21,10 @@ the low four run it on 32-bit values, byte 3 being the last, and the high four l
 extension that `c_is_signed` picks, which passes the carry on and fills them with `0x00` or `0xFF`
 (`binary32`). What the runs compute is in `Zisk.Airs.Binary.BinaryRun`.
 
+Byte 3 of a 32-bit operation looks up position 3, which the table has only for the operations with
+a 32-bit variant (`wOps_of_pos3`): so the op code `b_op + 0x10·mode32` the row proves is always a
+real one, never the 32-bit "shadow" of an operation that has no 32-bit variant.
+
 ## Differences from ZisK
 
 * One operation per row: `lanes_x_row = 1`, and the columns are not indexed by lane.
@@ -150,11 +154,11 @@ theorem decode_row (hp : 2 ^ 8 < p) {pos op a b cin c x r u m : ZMod p} (hx : x.
     (h : TableRow pos.val op.val a.val b.val cin.val c.val (x + 16 * r + 32 * u + 64 * m).val) :
     op.val ∈ tableOps ∧ a.val < 256 ∧ b.val < 256 ∧ cin.val ≤ maxCin op.val ∧ c.val < 256 ∧
       u.val = usesFirstByte op.val ∧
-      ∃ r' ≤ maxR op.val pos.val cin.val,
-        c.val = (rowOut op.val pos.val a.val b.val cin.val r').c ∧
-        x.val = (rowOut op.val pos.val a.val b.val cin.val r').cout ∧
-        r.val = (rowOut op.val pos.val a.val b.val cin.val r').resultIsA ∧
-        m.val = (rowOut op.val pos.val a.val b.val cin.val r').cIsSigned := by
+      ∃ r' ≤ maxR op.val (lastPos pos.val) cin.val,
+        c.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').c ∧
+        x.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').cout ∧
+        r.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').resultIsA ∧
+        m.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').cIsSigned := by
   obtain ⟨hop, -, hcin, ha, hb, r', hr', hc, hflags⟩ := h
   obtain ⟨b1, b2, b3, b4⟩ := rowOut_bound hop ha hb hcin hr'
   have hu' := (tableOps_facts hop).2
@@ -172,11 +176,11 @@ theorem decode_row3 (hp : 2 ^ 8 < p) {pos op a b cin c x r u : ZMod p} (hx : x.v
     (h : TableRow pos.val op.val a.val b.val cin.val c.val (x + 16 * r + 32 * u).val) :
     op.val ∈ tableOps ∧ a.val < 256 ∧ b.val < 256 ∧ cin.val ≤ maxCin op.val ∧ c.val < 256 ∧
       u.val = usesFirstByte op.val ∧
-      ∃ r' ≤ maxR op.val pos.val cin.val,
-        c.val = (rowOut op.val pos.val a.val b.val cin.val r').c ∧
-        x.val = (rowOut op.val pos.val a.val b.val cin.val r').cout ∧
-        r.val = (rowOut op.val pos.val a.val b.val cin.val r').resultIsA ∧
-        0 = (rowOut op.val pos.val a.val b.val cin.val r').cIsSigned := by
+      ∃ r' ≤ maxR op.val (lastPos pos.val) cin.val,
+        c.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').c ∧
+        x.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').cout ∧
+        r.val = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').resultIsA ∧
+        0 = (rowOut op.val (lastPos pos.val) a.val b.val cin.val r').cIsSigned := by
   rw [show x + 16 * r + 32 * u = x + 16 * r + 32 * u + 64 * 0 by ring] at h
   simpa using decode_row hp hx hr hu (by simp) h
 
@@ -200,21 +204,16 @@ theorem sext_row {s pos a b cin r' : ℕ} (hs : s ≤ 1) :
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hs with rfl | rfl <;>
     simp [rowOut, isMinMax, opcodes]
 
-/-- The table's operations without a 32-bit variant do not have one, `0x10` above them, that is
-modelled either: Binary's free `mode32` proves nothing there. -/
-theorem not_modelled_shadow {op : ℕ} (h : op ∈ tableOps) (hw : op ∉ wOps) :
-    op + 0x10 ∉ modelledOps := by
-  simp only [tableOps, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    first | exact absurd (by decide) hw | decide
+/-- A row at position 3, the last byte of a 32-bit operation, is one of an operation with a 32-bit
+variant: the table has those rows for no other. -/
+theorem wOps_of_pos3 {op : ℕ} (h : PosOk op 3) : op ∈ wOps := by
+  rcases h with h | h
+  · unfold maxPos usesFirstByte at h; split_ifs at h <;> omega
+  · exact h.2
 
-/-- The sign extensions are not modelled operations. -/
-theorem not_modelled_sext {op : ℕ} (h : op ∈ tableOps) (ha : op ∉ aluOps) : op ∉ modelledOps := by
-  simp only [tableOps, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    first | exact absurd (by decide) ha | decide
+/-- The first byte's position, `2·use_first_byte`, is read as itself. -/
+theorem lastPos_two_mul (u : ℕ) : lastPos (2 * u) = 2 * u := by
+  unfold lastPos; split_ifs <;> omega
 
 namespace Binary
 
@@ -252,11 +251,11 @@ def bOpOrSextDef : Expr :=
 /-- `mode32_and_c_is_signed <== mode32 * c_is_signed` -/
 def mode32AndCIsSignedDef : Expr := .sub mode32AndCIsSigned (.mul mode32 cIsSigned)
 
-/-- The position indicator of byte `k`: `2*use_first_byte` on the lowest byte, `mode32` on byte 3,
-`mode64` on the highest, 0 on the others. -/
+/-- The position indicator of byte `k`: `2*use_first_byte` on the lowest byte, `3*mode32` on
+byte 3, the last byte of a 32-bit operation, `mode64` on the highest, 0 on the others. -/
 def pos (k : ℕ) : Expr :=
   if k = 0 then .mul (.const 2) useFirstByte
-  else if k = 3 then mode32
+  else if k = 3 then .mul (.const 3) mode32
   else if k = 7 then mode64
   else .const 0
 
@@ -364,7 +363,7 @@ theorem binaryAir_row_lookups {channels : Channels (ZMod p)}
         (w 26 + 16 * w 34 + 32 * w 35).val ∧
       TableRow (0 : ZMod p).val (w 0).val (w 3).val (w 11).val (w 26).val (w 19).val
         (w 27 + 16 * w 34 + 32 * w 35).val ∧
-      TableRow (w 33).val (w 0).val (w 4).val (w 12).val (w 27).val (w 20).val
+      TableRow (3 * w 33).val (w 0).val (w 4).val (w 12).val (w 27).val (w 20).val
         (w 28 + 16 * w 34 + 32 * w 35 + 64 * w 38).val ∧
       TableRow (0 : ZMod p).val (w 37).val (w 5).val (w 13).val (w 28).val (w 21).val
         (w 29 + 16 * w 34 + 32 * w 35 + 64 * w 38).val ∧
@@ -418,11 +417,13 @@ theorem binaryAir_row_op {channels : Channels (ZMod p)}
 /-- An operation at a position of 1 or more is not a sign extension: those sit at position 0 only. -/
 theorem mem_aluOps_of_row {pos op a b cin c flags : ℕ} (h : TableRow pos op a b cin c flags)
     (hpos : 1 ≤ pos) : op ∈ aluOps := by
-  obtain ⟨hop, hpos', -⟩ := h
-  simp only [tableOps, List.mem_cons, List.not_mem_nil, or_false] at hop
-  rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    first | decide | (exfalso; simp [maxPos, isSext, opcodes] at hpos'; omega)
+  obtain ⟨hop, hpos' | ⟨-, hw⟩, -⟩ := h
+  · simp only [tableOps, List.mem_cons, List.not_mem_nil, or_false] at hop
+    rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      first | decide | (exfalso; simp [maxPos, isSext, opcodes] at hpos'; omega)
+  · simp only [wOps, List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 /-- The result of a run is a comparison bit with no result bytes, or result bytes with no carry:
 so the low limb plus the last carry stays below `2³²`. -/
@@ -514,7 +515,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       · simp
       · rw [mul_one, show (2 : ZMod p) = ((2 : ℕ) : ZMod p) by norm_num,
           val_natCast_of_lt (by omega), ZMod.val_one]
-    rw [hpos0] at d0
+    rw [hpos0, lastPos_two_mul] at d0
     simp only [ZMod.val_zero] at d0 d1 d2
     -- the interaction is one of the row's terms
     simp [Air.rowInteractions, Air.rowTerms, binaryAir, lookupTable, proveOp, padding] at hx
@@ -528,7 +529,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval, Air.env,
       bOp, mode32, chunk, freeA, freeB, freeC, carry, cout, r]
     -- the operands' limbs being 32-bit is not needed: the bytes give it anyway
-    intro _ _ _ _
+    intro _ _ _ _ _
     -- each limb is the sum of its four bytes, with no wrap-around in the field
     simp only [limbs, OpSpec]
     rw [val_limb_add (by omega), val_limb (x0 := inst.witness 21 i) (by omega),
@@ -582,19 +583,19 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         intro k hk
         interval_cases k
         · exact runByte_of (by simp [posAt]) rfl (hav8 0 (by norm_num)) (hbv8 0 (by norm_num)) d0
-        · exact runByte_of (by simp [posAt]) rfl (hav8 1 (by norm_num)) (hbv8 1 (by norm_num)) d1
-        · exact runByte_of (by simp [posAt]) rfl (hav8 2 (by norm_num)) (hbv8 2 (by norm_num)) d2
-        · exact runByte_of (by simp [posAt]) rfl (hav8 3 (by norm_num)) (hbv8 3 (by norm_num)) d3
-        · exact runByte_of (by simp [posAt]) rfl (hav8 4 (by norm_num)) (hbv8 4 (by norm_num)) d4
-        · exact runByte_of (by simp [posAt]) rfl (hav8 5 (by norm_num)) (hbv8 5 (by norm_num)) d5
-        · exact runByte_of (by simp [posAt]) rfl (hav8 6 (by norm_num)) (hbv8 6 (by norm_num)) d6
-        · exact runByte_of (by simp [posAt]) rfl (hav8 7 (by norm_num)) (hbv8 7 (by norm_num)) d7
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 1 (by norm_num)) (hbv8 1 (by norm_num)) d1
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 2 (by norm_num)) (hbv8 2 (by norm_num)) d2
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 3 (by norm_num)) (hbv8 3 (by norm_num)) d3
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 4 (by norm_num)) (hbv8 4 (by norm_num)) d4
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 5 (by norm_num)) (hbv8 5 (by norm_num)) d5
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 6 (by norm_num)) (hbv8 6 (by norm_num)) d6
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 7 (by norm_num)) (hbv8 7 (by norm_num)) d7
       have hres := binary_run hA (by norm_num) run hcv8 hx7
       have hlow := low_limb_lt hres hx7 (fun k hk => hcv8 k (by omega)) (by norm_num)
       obtain ⟨e1, e2⟩ := binary64 hA run hcv8 hx7
       rw [eC0] at hlow
       rw [eC0, eC1] at e1
-      refine ⟨by simpa [hkv] using hlow, by omega, fun _ => ⟨?_, ?_, ?_⟩⟩
+      refine ⟨by simpa [hkv] using hlow, by omega, ?_, ?_, ?_⟩
       · rw [← e1]
       · rw [show (inst.witness 32 i) = ((inst.witness 32 i).val : ZMod p) by simp, ← e2]
       · exact opPublic_of_ne (fun e => absurd (e ▸ hA) (by decide))
@@ -605,7 +606,11 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       rw [hbos', hm32cs] at g4 g5 g6
       rw [hm32cs] at g3
       rw [hbos', sub_self] at g7
-      have hA := mem_aluOps_of_row g3 (by rw [ZMod.val_one])
+      -- byte 3 is at position 3, the last byte of a 32-bit operation
+      have h3 : ((3 : ZMod p) * 1).val = 3 := by
+        rw [mul_one, show (3 : ZMod p) = ((3 : ℕ) : ZMod p) by norm_num, val_natCast_of_lt (by omega)]
+      have hW := wOps_of_pos3 (h3 ▸ g3.2.1)
+      have hA := mem_aluOps_of_row g3 (by rw [h3]; norm_num)
       -- the high bytes look up the sign extension `c_is_signed` picks
       have hsx : (inst.witness 36 i + 512).val = OP_SEXT_00 + (inst.witness 36 i).val := by
         rw [show inst.witness 36 i + 512 = (((inst.witness 36 i).val + 512 : ℕ) : ZMod p) by
@@ -616,7 +621,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       obtain ⟨-, -, -, -, -, -, d5⟩ := decode_row hp8 (by omega) hr hu hcs g5
       obtain ⟨-, -, -, -, -, -, d6⟩ := decode_row hp8 (by omega) hr hu hcs g6
       obtain ⟨-, -, -, -, -, -, d7⟩ := decode_row hp8 (by omega) hr hu hcs g7
-      simp only [ZMod.val_one] at d3
+      rw [h3] at d3
       rw [hsx] at d4 d5 d6 d7
       obtain ⟨r4, -, ec4, ek4, -, -⟩ := d4
       obtain ⟨r5, -, ec5, ek5, -, -⟩ := d5
@@ -630,31 +635,27 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         intro k hk
         interval_cases k
         · exact runByte_of (by simp [posAt]) rfl (hav8 0 (by norm_num)) (hbv8 0 (by norm_num)) d0
-        · exact runByte_of (by simp [posAt]) rfl (hav8 1 (by norm_num)) (hbv8 1 (by norm_num)) d1
-        · exact runByte_of (by simp [posAt]) rfl (hav8 2 (by norm_num)) (hbv8 2 (by norm_num)) d2
-        · exact runByte_of (by simp [posAt]) rfl (hav8 3 (by norm_num)) (hbv8 3 (by norm_num)) d3
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 1 (by norm_num)) (hbv8 1 (by norm_num)) d1
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 2 (by norm_num)) (hbv8 2 (by norm_num)) d2
+        · exact runByte_of (by simp [posAt, lastPos]) rfl (hav8 3 (by norm_num)) (hbv8 3 (by norm_num)) d3
       have hc4 : ∀ k ≤ 3, cv k < 256 := fun k hk => hcv8 k (by omega)
       have hk3 : (inst.witness 32 i).val = (inst.witness 28 i).val := by omega
       have hcout3 : kv 3 ≤ 1 := show (inst.witness 28 i).val ≤ 1 by omega
       have hres := binary_run hA (by norm_num) run hc4 hcout3
       have hlow := low_limb_lt hres hcout3 (fun k hk => hcv8 k (by omega)) le_rfl
       rw [eC0] at hlow
-      refine ⟨by rw [hk3]; simpa [hkv] using hlow, by omega, fun hmod => ?_⟩
-      rw [val_add16 (by omega) hop'] at hmod ⊢
-      by_cases hW : (inst.witness 0 i).val ∈ wOps
-      · -- a 32-bit variant
-        obtain ⟨e1, e2⟩ := binary32 hW run hc4 hcout3 rfl
-          ⟨by simpa [hcv] using ec4, by simpa [hcv] using ec5, by simpa [hcv] using ec6,
-            by simpa [hcv] using ec7⟩ hav8 hbv8
-        rw [eC0, eC1] at e1
-        refine ⟨?_, ?_, opPublic_of_ne ?_⟩
-        · rw [hk3, ← e1]
-        · rw [show (inst.witness 32 i) = ((inst.witness 28 i).val : ZMod p) by
-            rw [← hk3]; simp, ← e2]
-        · simp only [wOps, List.mem_cons, List.not_mem_nil, or_false, opcodes] at hW
-          simp only [opcodes]; omega
-      · -- no 32-bit variant there: nothing is modelled
-        exact absurd hmod (not_modelled_shadow hop hW)
+      refine ⟨by rw [hk3]; simpa [hkv] using hlow, by omega, ?_⟩
+      rw [val_add16 (by omega) hop']
+      obtain ⟨e1, e2⟩ := binary32 hW run hc4 hcout3 rfl
+        ⟨by simpa [hcv] using ec4, by simpa [hcv] using ec5, by simpa [hcv] using ec6,
+          by simpa [hcv] using ec7⟩ hav8 hbv8
+      rw [eC0, eC1] at e1
+      refine ⟨?_, ?_, opPublic_of_ne ?_⟩
+      · rw [hk3, ← e1]
+      · rw [show (inst.witness 32 i) = ((inst.witness 28 i).val : ZMod p) by
+          rw [← hk3]; simp, ← e2]
+      · simp only [wOps, List.mem_cons, List.not_mem_nil, or_false, opcodes] at hW
+        simp only [opcodes]; omega
   · -- the padding: it pulls `padding_size` copies of `0 + 0 = 0`; whatever its multiplicity,
     -- that message is true
     intro inst _ _ x hx
@@ -665,6 +666,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
+    intro _
     have h := opResult_of_alu (op := OP_ADD) (a := 0) (b := 0) (by simp [aluOps])
     exact (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
       ⟨by rw [h.1]; simp [aluResult, opcodes], by rw [h.2]; simp [cmpOps, opcodes],

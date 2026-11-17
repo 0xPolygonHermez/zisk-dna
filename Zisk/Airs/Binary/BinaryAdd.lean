@@ -156,7 +156,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval,
       Air.env, a, b, c, cChunks, r']
-    intro ha0 ha1 hb0 hb1
+    intro _ ha0 ha1 hb0 hb1
     have := add64 k0b k1b e0 e1 (range 0 (by omega)) (range 1 (by omega)) (range 2 (by omega))
       (range 3 (by omega)) ha0 ha1 hb0 hb1
     norm_num at this ⊢
@@ -173,6 +173,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
+    intro _
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd := opResult_of_alu (op := OP_ADD) (a := 0) (b := 0) (by simp [aluOps])
     exact (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2

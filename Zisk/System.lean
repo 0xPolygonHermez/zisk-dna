@@ -247,7 +247,7 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       apply BusTerm.proves_requirements channels_operation rfl rfl
       intro _
       simp [operation, publicOutputTerm, System.globalEnv]
-      intro _ hb0 hb1
+      intro _ _ hb0 hb1
       refine ⟨hb0, hb1, (opSpec_iff (by omega) (by simp [modelledOps])).2 ⟨?_, ?_, ?_⟩⟩
       · simp [opResult]
       · simp [opFlag, cmpOps, wOps, divOps, opcodes]
@@ -605,7 +605,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
           (Air.guarantees_of_rowTerm hgA (t := Arith.lookupTable)
             (by simp [Air.rowTerms, arithAir, Arith.lookupTable])
             (by simp [Arith.lookupTable]) hr)
-        have hop := (Arith.arithOp_facts (Arith.op_mem_of_row g)).1
+        have hop := Arith.arithOp_ne_pubout (Arith.op_mem_of_row g)
         simp [BusTerm.eval, Arith.proveOp, Arith.op] at hm0
         simp only [Arith.op, Expr.eval_witness, Air.env_witness, Air.env_N] at hop
         rw [hm0, val_natCast_of_lt (by simp [OP_PUBOUT]; omega)] at hop

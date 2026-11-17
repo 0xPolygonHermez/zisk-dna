@@ -10,11 +10,10 @@ import PilLean.Utils.Bytes
 What a message on `OPERATION_BUS_ID` means. Every ZisK AIR that proves or assumes operations
 (Main, Binary, BinaryAdd, Arith, …) is checked against this one channel.
 
-The meaning is split in two:
-
-* the bus's conventions, common to every operation: operands and result are 64-bit values in
-  two 32-bit limbs, and if the operand limbs are 32-bit so are the result limbs;
-* `OpSpec`, what each operation computes, and the flag it returns.
+A message means something only for the operations modelled so far (`modelledOps`), the ones a
+valid program may run: on 32-bit operand limbs, such an operation has 32-bit result limbs, and
+`OpSpec` says what it computes and the flag it returns. A message of any other operation promises
+nothing, so an AIR that may push one has nothing to prove about it until it is modelled.
 -/
 
 namespace Zisk
@@ -353,10 +352,9 @@ theorem opResult_of_w {op a b : ℕ} (h : op ∈ wOps) :
 
 /-! ## The channel -/
 
-/-- What the operation computes. -/
+/-- What the operation computes, the flag it returns, and what it says about the public outputs. -/
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=
-  op.val ∈ modelledOps → c = opResult op.val a b ∧ flag = (opFlag op.val a b : ZMod p) ∧
-    OpPublic publics op.val a b
+  c = opResult op.val a b ∧ flag = (opFlag op.val a b : ZMod p) ∧ OpPublic publics op.val a b
 
 /-- Every modelled op code fits in a byte. -/
 theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
@@ -373,16 +371,17 @@ theorem opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o
     OpSpec publics (o : ZMod p) a b c flag ↔
       c = opResult o a b ∧ flag = (opFlag o a b : ZMod p) ∧ OpPublic publics o a b := by
   have := lt_of_mem_modelledOps ho
-  simp [OpSpec, val_natCast_of_lt (show o < p by omega), ho]
+  simp [OpSpec, val_natCast_of_lt (show o < p by omega)]
 
-/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]`: if the operands are 32-bit limbs, so
-is the result, and it is what the operation computes. -/
+/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]`: if the operation is modelled and its
+operands are 32-bit limbs, so is its result, and it is what the operation computes. -/
 def operation : Channel (ZMod p) where
   name := "operation"
   arity := 8
   Predicate publics v :=
-    v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
-      v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
-        OpSpec publics v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) v[7]
+    v[0].val ∈ modelledOps →
+      v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
+        v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
+          OpSpec publics v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) v[7]
 
 end Zisk

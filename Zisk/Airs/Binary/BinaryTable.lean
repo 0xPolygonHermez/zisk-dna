@@ -16,8 +16,12 @@ import PilLean.Utils.ZMod
 The table of byte operations that the Binary AIR looks up, with rows `[POS_IND, OP, A, B, CIN, C, FLAGS]`.
 
 `rowOut` transcribes its generator, operation by operation, and `TableRow` says which rows there
-are: for each operation, every byte `A` and `B`, at the positions (`maxPos`), input carries
+are: for each operation, every byte `A` and `B`, at the positions (`PosOk`), input carries
 (`maxCin`) and values of `result_is_a` (`maxR`) that its fixed columns give it.
+
+Position 3 marks the last byte of a 32-bit operation, byte 3 of Binary's lookups in 32-bit mode.
+Only the operations with a 32-bit variant (`wOps`) have rows there, the same as at the last byte
+(`lastPos`), so Binary can only prove the 32-bit variant of those.
 
 ## Differences from ZisK
 
@@ -25,7 +29,8 @@ Neither changes the set of rows:
 
 * The rows are laid out in their own order, on `2²⁸` rows: 32 blocks of `2²³`, one per operation
   (the last blocks repeat the first operation), indexed by `A`, `B`, a position, a carry and a
-  value of `result_is_a`, each clamped to the operation's largest.
+  value of `result_is_a`, each clamped to the operation's largest, the fourth position being 3 for
+  the operations with a 32-bit variant.
 * The complement of a byte is written `255 - a` where the generator writes `a ^ 0xFF`, the same on
   bytes (`xor_255`), and `(a << s) & 0xFF`, `a >> (8 - s)` are written with `·` and `/`.
 -/
@@ -70,6 +75,14 @@ instance (op : ℕ) : Decidable (isSext op) := by unfold isSext; infer_instance
 /-- The largest position indicator of an operation's rows: 0 for the sign extensions, 2 (the first
 byte) for those that use the first byte, 1 (the last byte) for the others. -/
 def maxPos (op : ℕ) : ℕ := if isSext op then 0 else 1 + usesFirstByte op
+
+/-- The position a row's output is read at: 3, the last byte of a 32-bit operation, is the last
+byte, 1, as the generator's `plast` says. -/
+def lastPos (pos : ℕ) : ℕ := if pos = 3 then 1 else pos
+
+/-- The positions an operation has rows at: up to `maxPos`, and 3 for the operations with a 32-bit
+variant. -/
+def PosOk (op pos : ℕ) : Prop := pos ≤ maxPos op ∨ (pos = 3 ∧ op ∈ wOps)
 
 /-- The largest input carry of an operation's rows. -/
 def maxCin (op : ℕ) : ℕ :=
@@ -272,9 +285,9 @@ theorem rowOut_bound {op pos a b cin r : ℕ} (hop : op ∈ tableOps) (ha : a < 
 input carries, `a` and `b` are bytes, and `c`, `flags` are what the operation gives on them, for
 some value of `result_is_a` the row allows. -/
 def TableRow (pos op a b cin c flags : ℕ) : Prop :=
-  op ∈ tableOps ∧ pos ≤ maxPos op ∧ cin ≤ maxCin op ∧ a < 2 ^ 8 ∧ b < 2 ^ 8 ∧
-    ∃ r ≤ maxR op pos cin, c = (rowOut op pos a b cin r).c ∧
-      flags = rowFlags op (rowOut op pos a b cin r)
+  op ∈ tableOps ∧ PosOk op pos ∧ cin ≤ maxCin op ∧ a < 2 ^ 8 ∧ b < 2 ^ 8 ∧
+    ∃ r ≤ maxR op (lastPos pos) cin, c = (rowOut op (lastPos pos) a b cin r).c ∧
+      flags = rowFlags op (rowOut op (lastPos pos) a b cin r)
 
 /-- Messages `[pos_ind, op, a, b, cin, c, flags]` of the binary table: the rows of the table. -/
 def binaryTable : Channel (ZMod p) where
@@ -315,15 +328,18 @@ def tableOp (i : ℕ) : ℕ := tableOps.getD (i / 2 ^ 23) OP_MINU
 def tableA (i : ℕ) : ℕ := i % 2 ^ 8
 /-- Column `B` on row `i`. -/
 def tableB (i : ℕ) : ℕ := i / 2 ^ 8 % 2 ^ 8
-/-- Column `POS_IND` on row `i`, clamped to the operation's largest. -/
-def tablePos (i : ℕ) : ℕ := min (i / 2 ^ 16 % 4) (maxPos (tableOp i))
+/-- Column `POS_IND` on row `i`, clamped to the operation's largest; the last of the four slots is
+position 3 for the operations with a 32-bit variant. -/
+def tablePos (i : ℕ) : ℕ :=
+  if tableOp i ∈ wOps ∧ i / 2 ^ 16 % 4 = 3 then 3 else min (i / 2 ^ 16 % 4) (maxPos (tableOp i))
 /-- Column `CIN` on row `i`, clamped to the operation's largest. -/
 def tableCin (i : ℕ) : ℕ := min (i / 2 ^ 18 % 16) (maxCin (tableOp i))
 /-- The row's `result_is_a`, where the row leaves it free, clamped to the largest allowed. -/
-def tableR (i : ℕ) : ℕ := min (i / 2 ^ 22 % 2) (maxR (tableOp i) (tablePos i) (tableCin i))
+def tableR (i : ℕ) : ℕ :=
+  min (i / 2 ^ 22 % 2) (maxR (tableOp i) (lastPos (tablePos i)) (tableCin i))
 /-- What row `i` gives. -/
 def tableOut (i : ℕ) : ByteOut :=
-  rowOut (tableOp i) (tablePos i) (tableA i) (tableB i) (tableCin i) (tableR i)
+  rowOut (tableOp i) (lastPos (tablePos i)) (tableA i) (tableB i) (tableCin i) (tableR i)
 
 def binaryTableAir : Air where
   name := "BinaryTable"
@@ -374,10 +390,14 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p))
     obtain ⟨hOp', -⟩ := tableOps_facts hOp
     have hA : tableA i < 2 ^ 8 := Nat.mod_lt _ (by norm_num)
     have hB : tableB i < 2 ^ 8 := Nat.mod_lt _ (by norm_num)
-    have hPos : tablePos i ≤ maxPos (tableOp i) := min_le_right _ _
+    have hPos : PosOk (tableOp i) (tablePos i) := by
+      unfold tablePos PosOk
+      split_ifs with h
+      · exact .inr ⟨rfl, h.1⟩
+      · exact .inl (min_le_right _ _)
     have hCin : tableCin i ≤ maxCin (tableOp i) := min_le_right _ _
-    have hR : tableR i ≤ maxR (tableOp i) (tablePos i) (tableCin i) := min_le_right _ _
-    have hPos' : tablePos i ≤ 3 := by unfold tablePos; omega
+    have hR : tableR i ≤ maxR (tableOp i) (lastPos (tablePos i)) (tableCin i) := min_le_right _ _
+    have hPos' : tablePos i ≤ 3 := by unfold tablePos; split_ifs <;> omega
     have hCin' := le_eight_of_maxCin hCin
     have hR' : tableR i ≤ 1 := by unfold tableR; omega
     obtain ⟨hC, hCout, hRA, hCS⟩ := rowOut_bound hOp hA hB hCin hR

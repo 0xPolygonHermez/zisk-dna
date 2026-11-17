@@ -11,10 +11,9 @@ The op codes of the operations modelled so far, and the helpers that put operati
 The op codes are grouped as follows:
 
 * `0x00`, `0x01`: `FLAG` and `COPYB`, run by Main itself;
-* `0x02`–`0x10`: Binary's 64-bit operations, and `0x12`–`0x20` their 32-bit variants;
+* `0x02`–`0x10`: Binary's 64-bit operations, and `0x12`–`0x1d` the 32-bit variants of `0x02`–`0x0d`;
 * `0x21`–`0x43`: Binary Extension;
-* `0x50`–`0x5a`: Binary's absolute value comparisons, bit manipulation, shift-and-add and
-  alignment, with their 32-bit shadows `0x60`–`0x6a` left empty;
+* `0x50`–`0x5a`: Binary's absolute value comparisons, bit manipulation, shift-and-add and alignment;
 * `0xa0`: `PUBOUT`;
 * `0xb0`–`0xbf`: Arith's multiplications and divisions.
 -/
@@ -215,7 +214,7 @@ def OP_SLL_U_W : ℕ := 0x43
 /-! ## Absolute value comparisons
 
 Assumed by Arith on divisions and proven by Binary. They are not ZisK op codes, but they live in
-the Binary space and reserve their 32-bit shadows (`0x60`, `0x61`) just the same. -/
+the Binary space. -/
 
 /-- The operation ID for `|a| < |b|` with `a` negative and `b` non-negative: internal, assumed by
 Arith on divisions. -/
@@ -227,8 +226,7 @@ def OP_LT_ABS_PN : ℕ := 0x51
 
 /-! ## Binary, bit manipulation and shift-and-add
 
-Zbb/Zbkb bitwise operations and Zba shift-and-add (`c = b + (a << shift)`), proven by Binary.
-None has a 32-bit variant, so their shadows (`0x62`–`0x68`) stay empty. -/
+Zbb/Zbkb bitwise operations and Zba shift-and-add (`c = b + (a << shift)`), proven by Binary. -/
 
 /-- The operation ID for reversing the bits of every byte of `b`. -/
 def OP_BREV8 : ℕ := 0x52
@@ -253,8 +251,7 @@ def OP_SH3ADD : ℕ := 0x58
 
 /-! ## Alignment
 
-A ZisK-only predicate, proven by Binary: `c = flag = 1` iff `a` or `b` is not a multiple of 8.
-No 32-bit variant, so its shadow (`0x6a`) stays empty. -/
+A ZisK-only predicate, proven by Binary: `c = flag = 1` iff `a` or `b` is not a multiple of 8. -/
 
 /-- The operation ID for "`a` or `b` is not a multiple of 8". -/
 def OP_UNAL8 : ℕ := 0x5a

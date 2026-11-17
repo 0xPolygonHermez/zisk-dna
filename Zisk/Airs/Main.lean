@@ -726,7 +726,10 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
         (by simp [assumeOp]) hi')
     simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
       Air.eval_witness_cur _ _ hi'] at g
-    obtain ⟨gc0, gc1, gspec⟩ := g xa0 xa1 xb0 xb1
+    have hmod := hv.external hext
+    obtain ⟨gc0, gc1, gspec⟩ := g (by
+      rw [hop, val_natCast_of_lt (by have := lt_of_mem_modelledOps hmod; omega)]; exact hmod)
+      xa0 xa1 xb0 xb1
     rw [hop] at gspec
     exact ⟨gc0, gc1, (opSpec_iff (by omega) (hv.external hext)).1 gspec⟩
   -- the result and the flag
