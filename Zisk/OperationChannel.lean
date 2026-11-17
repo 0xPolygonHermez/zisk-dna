@@ -121,20 +121,58 @@ def mulResult (op a b : ℕ) : ℕ :=
 /-- The multiplications. -/
 def mulOps : List ℕ := [OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W]
 
+/-- An integer as a `w`-bit unsigned number, in two's complement: `x as uW`. -/
+def toUnsignedW (w : ℕ) (x : ℤ) : ℕ := (x % 2 ^ w).toNat
+
+/-- What division `op` computes on 64-bit values, as ZisK's emulator does. Signed divisions
+truncate (`Int.tdiv`, `Int.tmod`), so `MIN / -1` is `MIN` and `MIN % -1` is 0, wrapping around as
+in two's complement. By zero, a quotient is all ones and a remainder the dividend. The 32-bit
+variants divide the low 32 bits and sign-extend their result. -/
+def divResult (op a b : ℕ) : ℕ :=
+  if op = OP_DIVU then (if b = 0 then 2 ^ 64 - 1 else a / b)
+  else if op = OP_REMU then (if b = 0 then a else a % b)
+  else if op = OP_DIV then
+    (if b = 0 then 2 ^ 64 - 1 else toUnsignedW 64 ((toSigned64 a).tdiv (toSigned64 b)))
+  else if op = OP_REM then
+    (if b = 0 then a else toUnsignedW 64 ((toSigned64 a).tmod (toSigned64 b)))
+  else if op = OP_DIVU_W then
+    (if b % 2 ^ 32 = 0 then 2 ^ 64 - 1 else sext32 (a % 2 ^ 32 / (b % 2 ^ 32)))
+  else if op = OP_REMU_W then
+    (if b % 2 ^ 32 = 0 then sext32 (a % 2 ^ 32) else sext32 (a % 2 ^ 32 % (b % 2 ^ 32)))
+  else if op = OP_DIV_W then
+    (if b % 2 ^ 32 = 0 then 2 ^ 64 - 1 else
+      sext32 (toUnsignedW 32 ((toSignedW 32 (a % 2 ^ 32)).tdiv (toSignedW 32 (b % 2 ^ 32)))))
+  else if op = OP_REM_W then
+    (if b % 2 ^ 32 = 0 then sext32 (a % 2 ^ 32) else
+      sext32 (toUnsignedW 32 ((toSignedW 32 (a % 2 ^ 32)).tmod (toSignedW 32 (b % 2 ^ 32)))))
+  else 0
+
+/-- The divisions. -/
+def divOps : List ℕ :=
+  [OP_DIVU, OP_REMU, OP_DIV, OP_REM, OP_DIVU_W, OP_REMU_W, OP_DIV_W, OP_REM_W]
+
+/-- The flag of a division: 1 if it divides by zero, the low 32 bits of the divisor for the 32-bit
+variants. -/
+def divFlag (op b : ℕ) : ℕ :=
+  if op = OP_DIVU ∨ op = OP_REMU ∨ op = OP_DIV ∨ op = OP_REM then (if b = 0 then 1 else 0)
+  else if b % 2 ^ 32 = 0 then 1 else 0
+
 /-- The external operations modelled so far. -/
-def modelledOps : List ℕ := aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps
+def modelledOps : List ℕ := aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps
 
 /-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
 def opResult (op a b : ℕ) : ℕ :=
   if op = OP_PUBOUT then b
   else if op ∈ aluOps then aluResult 64 op a b
   else if 0x10 ≤ op ∧ op - 0x10 ∈ wOps then wResult (op - 0x10) a b
+  else if op ∈ divOps then divResult op a b
   else mulResult op a b
 
 /-- The flag operation `op` returns: its result for a comparison, or the 32-bit variant of one,
-and 0 otherwise. -/
+whether it divides by zero for a division, and 0 otherwise. -/
 def opFlag (op a b : ℕ) : ℕ :=
   if op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps) then opResult op a b
+  else if op ∈ divOps then divFlag op b
   else 0
 
 /-- On a multiplication, the operation computes `mulResult` and returns flag 0. -/
@@ -147,7 +185,23 @@ theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  simp only [opResult, opFlag, h1, h2, h3, h4, ite_false, and_self]
+  have h5 : ¬ op ∈ divOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  simp only [opResult, opFlag, h1, h2, h3, h4, h5, ite_false, and_self]
+
+/-- On a division, the operation computes `divResult` and returns `divFlag`. -/
+theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
+    opResult op a b = divResult op a b ∧ opFlag op a b = divFlag op b := by
+  have h' := h
+  simp only [divOps, List.mem_cons, List.not_mem_nil, or_false] at h'
+  have h1 : ¬ op = OP_PUBOUT := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h2 : ¬ op ∈ aluOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps) := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  simp only [opResult, opFlag, h1, h2, h3, h4, h, ite_false, ite_true, and_self]
 
 /-- On a 64-bit binary operation, the operation computes `aluResult 64`, and returns it as its
 flag if it is a comparison. -/
@@ -162,9 +216,12 @@ theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
   have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps) := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  have hd : ¬ op ∈ divOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have e : opResult op a b = aluResult 64 op a b := by simp only [opResult, h1, h, ite_false, ite_true]
   refine ⟨e, ?_⟩
-  simp only [opFlag, h3, or_false, e]
+  by_cases hc : op ∈ cmpOps <;> simp only [opFlag, h3, hc, hd, or_false, e, ite_true, ite_false]
 
 /-- On the 32-bit variant of a binary operation, the operation computes `wResult`, and returns
 it as its flag if it is a comparison. -/
@@ -183,9 +240,12 @@ theorem opResult_of_w {op a b : ℕ} (h : op ∈ wOps) :
   have e : opResult (op + 0x10) a b = wResult op a b := by
     simp only [opResult, h1, h2, ite_false, Nat.add_sub_cancel, h, and_true,
       show 0x10 ≤ op + 0x10 by omega, ite_true]
+  have hd : ¬ op + 0x10 ∈ divOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   refine ⟨e, ?_⟩
-  simp only [opFlag, h4, false_or, Nat.add_sub_cancel, e, show 0x10 ≤ op + 0x10 by omega, h,
-    true_and]
+  by_cases hc : op ∈ cmpOps <;>
+    simp only [opFlag, h4, hd, hc, false_or, Nat.add_sub_cancel, e, show 0x10 ≤ op + 0x10 by omega,
+      h, true_and, ite_true, ite_false]
 
 /-- What the operation computes. -/
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=
@@ -194,7 +254,8 @@ def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p
 
 /-- Every modelled op code fits in a byte. -/
 theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
-  simp [modelledOps, aluOps, wOps, mulOps, OP_PUBOUT, OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU,
+  simp [modelledOps, aluOps, wOps, mulOps, divOps, OP_DIVU, OP_REMU, OP_DIV, OP_REM, OP_DIVU_W,
+    OP_REMU_W, OP_DIV_W, OP_REM_W, OP_PUBOUT, OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU,
     OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE, OP_AND, OP_OR, OP_XOR, OP_LT_ABS_NP,
     OP_LT_ABS_PN, OP_BREV8, OP_ANDN, OP_ORN, OP_XNOR, OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_UNAL8,
     OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
@@ -208,13 +269,14 @@ theorem opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o
   have := lt_of_mem_modelledOps ho
   simp [OpSpec, val_natCast_of_lt (show o < p by omega), ho]
 
-/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]` channel. -/
+/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]`: if the operands are 32-bit limbs, so
+is the result, and it is what the operation computes. -/
 def operation : Channel (ZMod p) where
   name := "operation"
   arity := 8
   Predicate publics v :=
     v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
-    v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
-      OpSpec publics v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) v[7]
+      v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
+        OpSpec publics v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) v[7]
 
 end Zisk

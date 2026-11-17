@@ -194,12 +194,37 @@ def OP_MULH : ℕ := 0xb5
 /-- The operation ID for the 32-bit product, sign-extended to 64 bits. -/
 def OP_MUL_W : ℕ := 0xb6
 
+/-- The operation ID for the unsigned quotient. -/
+def OP_DIVU : ℕ := 0xb8
+
+/-- The operation ID for the unsigned remainder. -/
+def OP_REMU : ℕ := 0xb9
+
+/-- The operation ID for the signed quotient, truncated. -/
+def OP_DIV : ℕ := 0xba
+
+/-- The operation ID for the signed remainder, with the sign of the dividend. -/
+def OP_REM : ℕ := 0xbb
+
+/-- The operation ID for the 32-bit unsigned quotient, sign-extended. -/
+def OP_DIVU_W : ℕ := 0xbc
+
+/-- The operation ID for the 32-bit unsigned remainder, sign-extended. -/
+def OP_REMU_W : ℕ := 0xbd
+
+/-- The operation ID for the 32-bit signed quotient, sign-extended. -/
+def OP_DIV_W : ℕ := 0xbe
+
+/-- The operation ID for the 32-bit signed remainder, sign-extended. -/
+def OP_REM_W : ℕ := 0xbf
+
 attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_GT OP_EQ OP_ADD OP_SUB OP_LEU OP_LE OP_AND OP_OR
   OP_XOR OP_MINU_W OP_MIN_W OP_MAXU_W OP_MAX_W OP_LTU_W OP_LT_W OP_GT_W
   OP_EQ_W OP_ADD_W OP_SUB_W OP_LEU_W OP_LE_W OP_LT_ABS_NP OP_LT_ABS_PN OP_BREV8
   OP_ANDN OP_ORN OP_XNOR OP_SH1ADD OP_SH2ADD OP_SH3ADD OP_UNAL8 OP_PUBOUT
-  OP_MULU OP_MULUH OP_MULSUH OP_MUL OP_MULH OP_MUL_W
+  OP_MULU OP_MULUH OP_MULSUH OP_MUL OP_MULH OP_MUL_W OP_DIVU OP_REMU
+  OP_DIV OP_REM OP_DIVU_W OP_REMU_W OP_DIV_W OP_REM_W
 
 /-! ## On the operation bus -/
 

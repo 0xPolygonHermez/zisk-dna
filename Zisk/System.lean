@@ -219,8 +219,9 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd,
       binaryFormal, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding, arithTableFormal,
       arithTableAir, arithRangeTableFormal, arithRangeTableAir, arithFormal, arithAir,
-      Arith.padding, Arith.proveOp, Arith.lookupTable, Arith.carryChecks, Arith.chunkChecks,
-      arithTable, arithRange, memFormal, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd,
+      Arith.padding, Arith.proveOp, Arith.ltCheck, Arith.lookupTable, Arith.carryChecks,
+      Arith.chunkChecks, arithTable, arithRange, memFormal, memAir, Mem.proveAccess, Mem.pullStart,
+      Mem.pushEnd,
       mainFormal, mainAir, Main.readRom, Main.assumeOp, Main.loadA, Main.loadB, Main.storeC,
       Main.pullStart, Main.pushEnd,
       Channel.toRaw, Channel.counted, mainContinuation, memory, memoryContinuation, rangeChannel,
@@ -249,7 +250,7 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       intro _ hb0 hb1
       refine ⟨hb0, hb1, (opSpec_iff (by omega) (by simp [modelledOps])).2 ⟨?_, ?_, ?_⟩⟩
       · simp [opResult]
-      · simp [opFlag, cmpOps, wOps, opcodes]
+      · simp [opFlag, cmpOps, wOps, divOps, opcodes]
       · intro _
         simp [limbs, publicOutput, val_natCast_of_lt (show i < p by omega), NUM_PUBLIC_OUTPUTS, hi']
   counted := by
@@ -264,8 +265,9 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [rangeTableAir, binaryTableAir, romAir, binaryAddAir, BinaryAdd.proveAdd,
       BinaryAdd.padding, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding,
-      arithTableAir, arithRangeTableAir, arithAir, Arith.padding, Arith.proveOp, Arith.lookupTable,
-      Arith.carryChecks, Arith.chunkChecks, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, memAir,
+      arithTableAir, arithRangeTableAir, arithAir, Arith.padding, Arith.proveOp, Arith.ltCheck,
+      Arith.lookupTable, Arith.carryChecks, Arith.chunkChecks, ARITH_TABLE_BUS_ID,
+      ARITH_RANGE_TABLE_BUS_ID, memAir,
       Mem.proveAccess, Mem.pullStart, Mem.pushEnd, mainAir, Main.assumeOp,
       Main.readRom, Main.loadA, Main.loadB, Main.storeC, Main.pullStart, Main.pushEnd, Air.buses,
       eq_rangeBusId_false (busId := 1000) (by decide), eq_rangeBusId_false (busId := 10) (by decide),
@@ -284,7 +286,8 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
 /-- The ZisK system is ordered. -/
 theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     (ziskSystem (p := p) N M hM prog hprog).Ordered := by
-  -- no AIR narrows its requirements, so none needs a grounded bus
+  -- only Arith narrows its requirements, with the arithmetic table, which only the table adds
+  -- requirements to, and the table relies on nothing
   refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
   swap
   · have hk : k < 12 := by simpa [FormalSystem.system, ziskSystem] using hk
@@ -292,13 +295,31 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
       simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
         binaryAddFormal, binaryFormal, arithTableFormal, arithRangeTableFormal, arithFormal,
         memFormal, mainFormal] at h
-  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg - -
+    subst h
+    rintro ⟨k', hk'⟩ h_req
+    have hk' : k' < 12 := by simpa [FormalSystem.system, ziskSystem] using hk'
+    interval_cases k' <;>
+      simp_all [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
+        binaryAddFormal, binaryFormal, arithTableFormal, arithRangeTableFormal, arithFormal,
+        memFormal, mainFormal, Air.buses, rangeTableAir, binaryTableAir, romAir, arithTableAir,
+        arithRangeTableAir, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, BINARY_TABLE_BUS_ID,
+        ROM_BUS_ID, OPERATION_BUS_ID]
+  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg h_msg h_req_msg
   have hi : i < 12 := by simpa [FormalSystem.system, ziskSystem] using hi
   have hj : j < 12 := by simpa [FormalSystem.system, ziskSystem] using hj
   -- an AIR comes after every AIR before it
   by_cases hji : j < i
   · exact Fin.mk_lt_mk.2 hji
   exfalso
+  -- Arith relies on the comparisons of the operation bus, and adds requirements to its own
+  -- operations only
+  by_cases h99 : i = 9 ∧ j = 9
+  · obtain ⟨rfl, rfl⟩ := h99
+    simp only [FormalSystem.formal, ziskSystem, arithFormal, List.getElem_cons_succ,
+      List.getElem_cons_zero, List.mem_singleton] at h_req h_msg h_req_msg
+    subst h_req
+    exact Arith.ltMsgs_disjoint ⟨h_msg, h_req_msg⟩
+  clear h_msg h_req_msg
   -- the buses are distinct
   have : ∀ a b, rangeBusId a b ≠ BINARY_TABLE_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
   have : ∀ a b, rangeBusId a b ≠ ROM_BUS_ID := fun _ _ => rangeBusId_ne_of_lt (by decide) _ _
@@ -561,36 +582,67 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
       · -- the padding is `0 + 0`
         simp [BusTerm.eval, Binary.padding] at hm0
         exact (hadd hm0).elim
-  · -- Arith carries multiplications only: by its lookup, its op code is one of them
+  · -- Arith carries multiplications, divisions and comparisons only: by its lookup, the op code of
+    -- its push is one of the first two, and the comparison it pulls is chosen by its signs
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨9, hk⟩ : Fin _)] = arithAir by
       simp [FormalSystem.system, ziskSystem, arithFormal]] at hx
     have hgA : arithAir.Guarantees (channels prog) [ARITH_TABLE_BUS_ID] inst := guar ⟨9, hk⟩ inst hinst _
+    have hcA : arithAir.ConstraintsHold inst := by
+      have := accepts.1 ⟨9, hk⟩ inst hinst
+      simpa [FormalSystem.system, ziskSystem, arithFormal] using this
     have hmulu := hpub_ne OP_MULU (by simp [OP_MULU]) (by simp [OP_MULU, OP_PUBOUT])
     obtain ⟨t, ht, ⟨hscope, r, hr, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
     · simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, Arith.carryChecks,
         Arith.chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
         or_assoc] at ht
-      rcases ht with rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       all_goals try (simp [Arith.lookupTable, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
         OPERATION_BUS_ID] at hxbus; done)
       · simp [Arith.padding] at hscope
-      · -- the operation push: its op code is the row's `op`, a multiplication by the table
+      · -- the operation push: its op code is the row's `op`, one of Arith's by the table
         have g := arithTableLookup_guarantees channels_arithTable
           (Air.guarantees_of_rowTerm hgA (t := Arith.lookupTable)
             (by simp [Air.rowTerms, arithAir, Arith.lookupTable])
             (by simp [Arith.lookupTable]) hr)
-        have hop := (Arith.mulOp_facts (Arith.rowSpec_of_mem g).2.1).1
+        have hop := (Arith.arithOp_facts (Arith.op_mem_of_row g)).1
         simp [BusTerm.eval, Arith.proveOp, Arith.op] at hm0
         simp only [Arith.op, Expr.eval_witness, Air.env_witness, Air.env_N] at hop
         rw [hm0, val_natCast_of_lt (by simp [OP_PUBOUT]; omega)] at hop
         exact (hop rfl).elim
+      · -- the remainder check: a comparison
+        have r0 : rowAt arithAir.N r 0 = r := rowAt_zero hr
+        have bool (e : Expr) (he : Arith.boolean e ∈ arithAir.constraints) :
+            e.eval (arithAir.env inst) r = 0 ∨ e.eval (arithAir.env inst) r = 1 := by
+          have h := hcA _ he r hr
+          simp only [Arith.boolean, Expr.eval_mul, Expr.eval_sub, Expr.eval_one] at h
+          rcases mul_eq_zero.1 h with h | h
+          · exact .inl h
+          · exact .inr (sub_eq_zero.1 h).symm
+        have bNr := bool Arith.nr (by simp [arithAir])
+        have bNb := bool Arith.nb (by simp [arithAir])
+        simp only [Arith.nr, Arith.nb, Expr.eval_witness, Air.env_witness, Air.env_N, r0] at bNr bNb
+        have hcmp := Arith.cmpOp_ltMsgs (nr := (inst.witness 38 r).val)
+          (nb := (inst.witness 24 r).val)
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hcmp
+        have e0 : (Arith.ltCheck.eval (arithAir.env inst) r).msg[0]? =
+            some (Arith.ltOp.eval (arithAir.env inst) r) := by
+          simp [Arith.ltCheck, BusTerm.eval]
+        have hopE : Arith.ltOp.eval (arithAir.env inst) r =
+            ((Arith.cmpOp (inst.witness 38 r).val (inst.witness 24 r).val : ℕ) : ZMod p) := by
+          simp only [Arith.ltOp, Arith.nr, Arith.nb, Expr.eval_add, Expr.eval_mul, Expr.eval_sub,
+            Expr.eval_one, Expr.eval_const, Expr.eval_witness, Air.env_witness, Air.env_N, r0,
+            Int.cast_natCast]
+          exact Arith.ltOp_eval bNr bNb
+        rw [e0, hopE, Option.some.injEq] at hm0
+        rcases hcmp with h | h | h | h <;> rw [h] at hm0 <;>
+          exact (hpub_ne _ (by simp [opcodes]) (by simp [opcodes]) hm0).elim
     · simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, Arith.carryChecks,
         Arith.chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
         or_assoc] at ht
-      rcases ht with rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      all_goals try simp [Arith.proveOp, Arith.lookupTable] at hscope
+      rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals try simp [Arith.proveOp, Arith.ltCheck, Arith.lookupTable] at hscope
       · -- the padding is `0 * 0`
         simp [BusTerm.eval, Arith.padding] at hm0
         exact (hmulu hm0).elim

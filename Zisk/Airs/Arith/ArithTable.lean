@@ -12,11 +12,6 @@ chunks (`Zisk.ArithRangeTable`).
 
 ## Differences from ZisK
 
-* Only the rows of the multiplications. ZisK's table holds the 124 rows of its 14 multiplications
-  and divisions; this one holds the 25 rows of the six multiplications, `MULU`, `MULUH`, `MULSUH`,
-  `MUL`, `MULH` and `MUL_W`, as ZisK's generator gives them, on 32 rows. On them `div`, `nr`,
-  `div_by_zero`, `div_overflow`, `main_div` and `remainder_is_zero` are 0. Padding rows repeat the
-  first row, as in ZisK.
 * The rows are listed (`arithTableRows`) rather than generated: they were checked against ZisK's
   generator outside Lean.
 -/
@@ -33,19 +28,42 @@ variable {p : ℕ}
 
 /-- The rows `(OP, FLAGS, RANGE_AB, RANGE_CD)` of the table. -/
 def arithTableRows : List (ℕ × ℕ × ℕ × ℕ) :=
-  [(0xb0, 512, 3, 3), (0xb0, 4608, 3, 3),
-    (0xb1, 0, 3, 3), (0xb1, 4096, 3, 3),
+  [(0xb0, 512, 3, 3), (0xb0, 4608, 3, 3), (0xb1, 0, 3, 3), (0xb1, 4096, 3, 3),
     (0xb3, 2048, 9, 11), (0xb3, 2068, 2, 5), (0xb3, 6144, 9, 11), (0xb3, 6148, 2, 11),
     (0xb4, 2560, 13, 11), (0xb4, 2572, 0, 11), (0xb4, 2580, 7, 5), (0xb4, 2584, 15, 5),
-    (0xb4, 6656, 13, 11), (0xb4, 6660, 7, 11), (0xb4, 6664, 15, 11),
-    (0xb5, 2048, 13, 11), (0xb5, 2060, 0, 11), (0xb5, 2068, 7, 5), (0xb5, 2072, 15, 5),
-    (0xb5, 6144, 13, 11), (0xb5, 6148, 7, 11), (0xb5, 6152, 15, 11),
-    (0xb6, 513, 3, 8), (0xb6, 577, 3, 1), (0xb6, 4609, 3, 8)]
+    (0xb4, 6656, 13, 11), (0xb4, 6660, 7, 11), (0xb4, 6664, 15, 11), (0xb5, 2048, 13, 11),
+    (0xb5, 2060, 0, 11), (0xb5, 2068, 7, 5), (0xb5, 2072, 15, 5), (0xb5, 6144, 13, 11),
+    (0xb5, 6148, 7, 11), (0xb5, 6152, 15, 11), (0xb6, 513, 3, 8), (0xb6, 577, 3, 1),
+    (0xb6, 4609, 3, 8), (0xb8, 1026, 3, 3), (0xb8, 1154, 3, 3), (0xb8, 5122, 3, 3),
+    (0xb8, 9218, 3, 3), (0xb8, 9346, 3, 3), (0xb8, 13314, 3, 3), (0xb9, 2, 3, 3),
+    (0xb9, 130, 3, 3), (0xb9, 4098, 3, 3), (0xb9, 8194, 3, 3), (0xb9, 8322, 3, 3),
+    (0xb9, 12290, 3, 3), (0xba, 3074, 13, 13), (0xba, 3086, 0, 13), (0xba, 3126, 7, 0),
+    (0xba, 3130, 15, 0), (0xba, 3206, 7, 13), (0xba, 3254, 7, 0), (0xba, 7170, 13, 13),
+    (0xba, 7178, 15, 13), (0xba, 7218, 13, 0), (0xba, 7226, 15, 0), (0xba, 11266, 13, 13),
+    (0xba, 11278, 0, 13), (0xba, 11286, 7, 7), (0xba, 11290, 15, 7), (0xba, 11398, 7, 13),
+    (0xba, 11550, 0, 7), (0xba, 15362, 13, 13), (0xba, 15370, 15, 13), (0xbb, 2050, 13, 13),
+    (0xbb, 2062, 0, 13), (0xbb, 2102, 7, 0), (0xbb, 2106, 15, 0), (0xbb, 2182, 7, 13),
+    (0xbb, 2230, 7, 0), (0xbb, 6146, 13, 13), (0xbb, 6154, 15, 13), (0xbb, 6194, 13, 0),
+    (0xbb, 6202, 15, 0), (0xbb, 10242, 13, 13), (0xbb, 10254, 0, 13), (0xbb, 10262, 7, 7),
+    (0xbb, 10266, 15, 7), (0xbb, 10374, 7, 13), (0xbb, 10526, 0, 7), (0xbb, 14338, 13, 13),
+    (0xbb, 14346, 15, 13), (0xbc, 1027, 8, 3), (0xbc, 1219, 1, 3), (0xbc, 5123, 8, 3),
+    (0xbc, 9219, 8, 3), (0xbc, 9283, 1, 3), (0xbc, 9411, 1, 3), (0xbc, 13315, 8, 3),
+    (0xbd, 3, 3, 10), (0xbd, 131, 3, 10), (0xbd, 195, 3, 4), (0xbd, 4099, 3, 10),
+    (0xbd, 4163, 3, 4), (0xbd, 8195, 3, 10), (0xbd, 8323, 3, 10), (0xbd, 12291, 3, 10),
+    (0xbe, 3075, 12, 12), (0xbe, 3131, 14, 16), (0xbe, 3151, 16, 12), (0xbe, 3191, 6, 16),
+    (0xbe, 3271, 6, 12), (0xbe, 3319, 6, 16), (0xbe, 7171, 12, 12), (0xbe, 7179, 14, 12),
+    (0xbe, 7219, 12, 16), (0xbe, 7227, 14, 16), (0xbe, 11267, 12, 12), (0xbe, 11291, 14, 6),
+    (0xbe, 11343, 16, 12), (0xbe, 11351, 6, 6), (0xbe, 11463, 6, 12), (0xbe, 11615, 16, 6),
+    (0xbe, 15363, 12, 12), (0xbe, 15371, 14, 12), (0xbf, 2051, 12, 12), (0xbf, 2063, 16, 12),
+    (0xbf, 2167, 6, 16), (0xbf, 2171, 14, 16), (0xbf, 2183, 6, 12), (0xbf, 2295, 6, 16),
+    (0xbf, 6147, 12, 12), (0xbf, 6155, 14, 12), (0xbf, 6259, 12, 16), (0xbf, 6267, 14, 16),
+    (0xbf, 10243, 12, 12), (0xbf, 10255, 16, 12), (0xbf, 10263, 6, 6), (0xbf, 10267, 14, 6),
+    (0xbf, 10375, 6, 12), (0xbf, 10527, 16, 6), (0xbf, 14339, 12, 12), (0xbf, 14347, 14, 12)]
 
 /-- Every entry of the table is below `2¹⁴`. -/
 theorem arithTableRows_lt : ∀ r ∈ arithTableRows,
     r.1 < 2 ^ 14 ∧ r.2.1 < 2 ^ 14 ∧ r.2.2.1 < 2 ^ 14 ∧ r.2.2.2 < 2 ^ 14 := by
-  decide
+  decide +kernel
 
 /-- Messages `[op, flags, range_ab, range_cd]` of the arithmetic table: a row of the table. -/
 def arithTable : Channel (ZMod p) where
@@ -93,10 +111,10 @@ theorem arithTableRow_mem (i : ℕ) : arithTableRow i ∈ arithTableRows := by
   · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega), Option.getD_none]
     decide
 
-/-- The table: one row per combination, on 32 rows. -/
+/-- The table: one row per combination. -/
 def arithTableAir : Air where
   name := "ArithTable"
-  N := 32
+  N := 128
   witness := ["multiplicity"]
   fixed := [{ name := "OP", value := fun i => ((arithTableRow i).1 : ℤ) },
     { name := "FLAGS", value := fun i => ((arithTableRow i).2.1 : ℤ) },
@@ -117,7 +135,7 @@ theorem arithTableAir_soundness (channels : Channels (ZMod p))
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
     intro _
-    have r : rowAt 32 i 0 = i := rowAt_zero hi
+    have r : rowAt 128 i 0 = i := rowAt_zero hi
     have hmem := arithTableRow_mem i
     obtain ⟨h1, h2, h3, h4⟩ := arithTableRows_lt _ hmem
     simp [arithTable, Air.env, r, Nat.mod_eq_of_lt (show (arithTableRow i).1 < p by omega),
