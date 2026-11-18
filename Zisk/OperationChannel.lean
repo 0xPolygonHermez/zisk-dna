@@ -260,14 +260,9 @@ def divFlag (op b : ℕ) : ℕ :=
 What an operation computes and the flag it returns, dispatched on its op code to the AIR that proves
 it. The lemmas `opResult_of_…` pick out each AIR's part. -/
 
-/-- The operations of Binary Extension modelled so far: the shifts and the sign extensions. -/
-def extModelledOps : List ℕ :=
-  [OP_SLL, OP_SRL, OP_SRA, OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_B, OP_SIGNEXTEND_H,
-    OP_SIGNEXTEND_W, OP_SLL_U_W]
-
 /-- The external operations modelled so far. -/
 def modelledOps : List ℕ :=
-  aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps ++ extModelledOps
+  aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps ++ extOps
 
 /-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
 def opResult (op a b : ℕ) : ℕ :=
@@ -397,14 +392,8 @@ theorem mem_modelledOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ modelledO
 
 /-- Every modelled op code fits in a byte. -/
 theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
-  simp [modelledOps, aluOps, wOps, mulOps, divOps, OP_DIVU, OP_REMU, OP_DIV, OP_REM, OP_DIVU_W,
-    OP_REMU_W, OP_DIV_W, OP_REM_W, OP_PUBOUT, OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU,
-    OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE, OP_AND, OP_OR, OP_XOR, OP_LT_ABS_NP,
-    OP_LT_ABS_PN, OP_BREV8, OP_ANDN, OP_ORN, OP_XNOR, OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_UNAL8,
-    OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W, extModelledOps, OP_SLL, OP_SRL, OP_SRA,
-    OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_B, OP_SIGNEXTEND_H, OP_SIGNEXTEND_W,
-    OP_SLL_U_W] at ho
-  omega
+  revert o
+  decide
 
 /-- What a modelled operation computes, read off its op code. -/
 theorem opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o ∈ modelledOps)

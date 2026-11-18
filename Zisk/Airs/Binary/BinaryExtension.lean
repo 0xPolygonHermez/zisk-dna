@@ -25,11 +25,7 @@ operands are rebuilt from the bytes and the columns `b[0]`, `b[1]` as the operat
 
 The byte chains (`CLZ`, `CTZ`) carry the count entering each byte in `free_in_c[j][1]`, which the
 constraints tie from byte to byte; on the bus that half of the result is 0.
-
-The soundness proof covers the operations modelled so far (`extModelledOps`): the shifts `SLL`,
-`SRL`, `SRA`, their 32-bit variants and `SLL_U_W`, and the sign extensions. What their parts add up
-to is in `BinaryExtensionOps`. The other operations are not modelled yet, so their pushes promise
-nothing on the operation bus.
+`BinaryExtensionOps`.
 
 ## Differences from ZisK
 
@@ -187,6 +183,34 @@ theorem binaryExtensionAir_row_bits [Fact p.Prime] {inst : Instance (ZMod p)}
     b 28 (by simp [binaryExtensionAir, bit6]), b 29 (by simp [binaryExtensionAir, bit7]),
     b 30 (by simp [binaryExtensionAir, isChain]), b 31 (by simp [binaryExtensionAir, isChainRev])⟩
 
+open BinaryExtension in
+/-- The byte chains of a row: where `op_is_chain` is 1, the count entering byte 0 is 0, and each
+next one is the one before plus the part of the byte before; where `op_is_chain_rev` is 1, the same
+from byte 7 down. -/
+theorem binaryExtensionAir_row_chains {inst : Instance (ZMod p)}
+    (hc : binaryExtensionAir.ConstraintsHold inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
+    inst.witness 30 i * inst.witness 11 i = 0 ∧
+      (∀ j < 7, inst.witness 30 i * (inst.witness (10 + 2 * (j + 1) + 1) i -
+        inst.witness (10 + 2 * j + 1) i - inst.witness (10 + 2 * j) i) = 0) ∧
+      inst.witness 31 i * inst.witness 25 i = 0 ∧
+      (∀ j < 7, inst.witness 31 i * (inst.witness (10 + 2 * j + 1) i -
+        inst.witness (10 + 2 * (j + 1) + 1) i - inst.witness (10 + 2 * (j + 1)) i) = 0) := by
+  have cst (e : Expr) (he : e ∈ binaryExtensionAir.constraints) :
+      e.eval (binaryExtensionAir.env inst) i = 0 := hc e he i hi
+  refine ⟨?_, fun j hj => ?_, ?_, fun j hj => ?_⟩
+  · simpa [isChain, freeC, Air.eval_witness_cur _ _ hi] using
+      cst (isChain * freeC 0 1) (by simp [binaryExtensionAir, chainFwd])
+  · simpa [isChain, freeC, Air.eval_witness_cur _ _ hi] using
+      cst (isChain * (freeC (j + 1) 1 - freeC j 1 - freeC j 0))
+        (by simp only [binaryExtensionAir, chainFwd, List.mem_append, List.mem_cons, List.mem_map,
+          List.mem_range]; exact .inl (.inr (.inr ⟨j, hj, rfl⟩)))
+  · simpa [isChainRev, freeC, Air.eval_witness_cur _ _ hi] using
+      cst (isChainRev * freeC 7 1) (by simp [binaryExtensionAir, chainRev])
+  · simpa [isChainRev, freeC, Air.eval_witness_cur _ _ hi] using
+      cst (isChainRev * (freeC j 1 - freeC (j + 1) 1 - freeC (j + 1) 0))
+        (by simp only [binaryExtensionAir, chainRev, List.mem_append, List.mem_cons, List.mem_map,
+          List.mem_range]; exact .inr (.inr ⟨j, hj, rfl⟩))
+
 /-- Eight field elements add up to the sum of their values, when it is below `p`. -/
 theorem val_sum8 [Fact p.Prime] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
     (h : x0.val + x1.val + x2.val + x3.val + x4.val + x5.val + x6.val + x7.val < p) :
@@ -231,16 +255,21 @@ and one operation push, and each instance makes one padding term:
 
 * The lookups and the range check are pulls, with no requirement: the range check's selector,
   `op_is_shift`, is a bit.
-* The operation push must establish the operation's meaning, if it is modelled. With the flag
-  columns bits, each lookup decodes (`decode_lookup`) to the part of the byte at its offset, and
-  the flags to the operation's family. A modelled operation of the table is a shift or a sign
-  extension (`extModelled_of_mem`), so the byte chains and the packs are off: the parts take no
-  count, and the high half of the result is the sum of the high halves. For a shift, `a` is the
-  bytes and `b` the shift amount, whose low 6 bits are `free_in_b`, since its bits 8 to 31 are
-  range-checked below `2²⁴` and it does not wrap around; for a sign extension, `b` is the bytes.
-  The parts make what the operation computes (`lane_ext`), each half below `2³²`, so their sums do
-  not wrap around either, since `p > 2³²`. On an operation that is not modelled, the push asks for
-  nothing.
+* The operation push must establish the operation's meaning. With the flag columns bits, each
+  lookup decodes (`decode_lookup`) to the part of the byte at its offset, and the flags to the
+  operation's family (`ext_cases`).
+  - Families 1, 8 and 0 (`laneOps`): the byte chains are off, so the parts take no count, and the
+    high half of the result is the sum of the high halves. In family 1, `a` is the bytes and `b`
+    the shift amount, whose low 6 bits are `free_in_b`, since its bits 8 to 31 are range-checked
+    below `2²⁴` and it does not wrap around; in family 8, the packs, the low halves of `a` and `b`
+    are the low and the high four bytes, and their high halves `b[0]`, `b[1]` are free, but a pack
+    does not read them; in family 0, `b` is the bytes. The parts make what the operation computes
+    (`lane_ext`), each half below `2³²`, so their sums do not wrap around either, since `p > 2³²`.
+  - Families 2 and 4, the zero counts (`chainOps`): `b` is the bytes, and each part carries the
+    byte's count in its low half and the count entering the byte in its high half. The chain
+    constraints of the family that is on tie the counts from byte to byte
+    (`binaryExtensionAir_row_chains`), and along the chain the counts add up to what the operation
+    computes (`chain_ext`); the high half of the result is 0.
 * The padding term carries `SIGNEXTEND_B(0, 0) = 0` with flag 0, which is true whatever its
   multiplicity. -/
 theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p))
@@ -282,16 +311,14 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       have d (j : ℕ) (hj : j < 8) := decode_lookup hp8 hj (hv 26 b26) (hv 30 b30) (hv 31 b31)
         (hv 27 b27) (binaryExtensionAir_row_lookups h_table hg (by simp) hi j hj)
       obtain ⟨hext, -, hF, x0, hx0, hb0, -⟩ := d 0 (by norm_num)
-      -- a modelled operation: a shift or a sign extension, so no chain and no pack
-      have hmod := extModelled_of_mem hext hm
-      have hF01 := extFlags_of_modelled hmod
       have z (c : ℕ) (h : inst.witness c i = 0 ∨ inst.witness c i = 1) (h0 : (inst.witness c i).val = 0) :
           inst.witness c i = 0 := (ZMod.val_eq_zero _).1 h0
-      have h27 := z 27 b27 (by have := hv 26 b26; have := hv 30 b30; have := hv 31 b31; omega)
-      have h30 := z 30 b30 (by have := hv 26 b26; have := hv 27 b27; have := hv 31 b31; omega)
-      have h31 := z 31 b31 (by have := hv 26 b26; have := hv 27 b27; have := hv 30 b30; omega)
-      rw [h27, h30, h31, ZMod.val_zero] at hF
-      simp only [mul_zero, add_zero] at hF
+      have o (c : ℕ) (h : inst.witness c i = 0 ∨ inst.witness c i = 1) (h1 : (inst.witness c i).val = 1) :
+          inst.witness c i = 1 := h.resolve_left fun h0 => by rw [h0, ZMod.val_zero] at h1; omega
+      have v26 := hv 26 b26
+      have v27 := hv 27 b27
+      have v30 := hv 30 b30
+      have v31 := hv 31 b31
       -- the shift amount, below `2⁶`
       set s := (inst.witness 9 i).val with hs_def
       have hs : s < 64 := by split_ifs at hb0 <;> omega
@@ -300,14 +327,6 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       set c0 : ℕ → ℕ := fun j => (inst.witness (10 + 2 * j) i).val with hc0
       set c1 : ℕ → ℕ := fun j => (inst.witness (10 + 2 * j + 1) i).val with hc1
       have ha (j : ℕ) (hj : j < 8) : av j < 256 := (d j hj).2.1
-      have hpart (j : ℕ) (hj : j < 8) :
-          c0 j = extOut (inst.witness 0 i).val j (av j) s 0 % 2 ^ 32 ∧
-            c1 j = extOut (inst.witness 0 i).val j (av j) s 0 / 2 ^ 32 % 2 ^ 32 := by
-        obtain ⟨-, -, -, x, -, -, e0, e1⟩ := d j hj
-        have hacc : (if extFlags (inst.witness 0 i).val = 2 ∨ extFlags (inst.witness 0 i).val = 4
-            then x else 0) = 0 := ite_eq_right (by omega)
-        rw [hacc] at e0 e1
-        exact ⟨e0, e1⟩
       -- the field elements the message carries
       have eA0 : (aHalf 0).eval (binaryExtensionAir.env inst) i =
           inst.witness 1 i + 256 * inst.witness 2 i + 65536 * inst.witness 3 i +
@@ -327,80 +346,192 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       have eBytes : bytesN av 8 = av 0 + 256 * av 1 + 65536 * av 2 + 16777216 * av 3 +
           2 ^ 32 * (av 4 + 256 * av 5 + 65536 * av 6 + 16777216 * av 7) := by
         simp only [bytesN]; ring
-      -- the operands, by family
-      have hAB : if extFlags (inst.witness 0 i).val = 1 then
-          limbs (opA0.eval (binaryExtensionAir.env inst) i)
-            (opA1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 ∧
-          limbs (opB0.eval (binaryExtensionAir.env inst) i)
-            (opB1.eval (binaryExtensionAir.env inst) i) % 64 = s
-        else limbs (opB0.eval (binaryExtensionAir.env inst) i)
-            (opB1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 := by
-        rcases hF01 with hE | hE
-        · -- a sign extension: `b` is the bytes
-          rw [ite_eq_right (by omega)]
-          have h26 : inst.witness 26 i = 0 := z 26 b26 (by omega)
-          have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
-              (aHalf 0).eval (binaryExtensionAir.env inst) i := by
-            simp [opB0, isShift, isCombine, ev, h26, h27]
-          have eB1 : opB1.eval (binaryExtensionAir.env inst) i =
-              (aHalf 1).eval (binaryExtensionAir.env inst) i := by
-            simp [opB1, isShift, isCombine, ev, h26, h27]
-          rw [limbs, eB0, eB1, eA0, eA1, vA0, vA1, eBytes]
-        · -- a shift: `a` is the bytes, and the low 6 bits of `b` are `free_in_b`
-          rw [ite_eq_left hE]
-          have h26 : inst.witness 26 i = 1 := by
-            rcases b26 with h | h
-            · rw [h, ZMod.val_zero] at hF; omega
-            · exact h
-          have eA0' : opA0.eval (binaryExtensionAir.env inst) i =
-              (aHalf 0).eval (binaryExtensionAir.env inst) i := by
-            simp [opA0, isShift, isCombine, ev, h26, h27]
-          have eA1' : opA1.eval (binaryExtensionAir.env inst) i =
-              (aHalf 1).eval (binaryExtensionAir.env inst) i := by
-            simp [opA1, isShift, isCombine, ev, h26, h27]
-          have eB0 : opB0.eval (binaryExtensionAir.env inst) i = inst.witness 9 i +
-              inst.witness 28 i * 64 + inst.witness 29 i * 128 + 256 * inst.witness 32 i := by
-            simp [opB0, shiftModeB, isShift, isCombine, freeB, bit6, bit7, bHalf, ev, h26, h27]
-          have eB1 : opB1.eval (binaryExtensionAir.env inst) i = inst.witness 33 i := by
-            simp [opB1, isShift, isCombine, bHalf, ev, h26, h27]
-          -- bits 8 to 31 of the shift amount, range-checked where `op_is_shift` is 1
-          have hr := rangeCheck_guarantees_sel h_range (e := bHalf 0) (sel := isShift)
-            (by simp [isShift, ev, h26]) (Air.guarantees_of_rowTerm hg (t := rangeB0)
-              (List.mem_filter.2 ⟨by simp [binaryExtensionAir], by simp [rangeB0]⟩)
-              (by simp [rangeB0]) hi)
-          simp only [bHalf, ev, Nat.add_zero] at hr
-          have v28 := hv 28 b28
-          have v29 := hv 29 b29
-          have vB0 : (inst.witness 9 i + inst.witness 28 i * 64 + inst.witness 29 i * 128 +
-              256 * inst.witness 32 i).val = s + (inst.witness 28 i).val * 64 +
-                (inst.witness 29 i).val * 128 + 256 * (inst.witness 32 i).val := by
-            rw [← val_natCast_of_lt (p := p) (show s + (inst.witness 28 i).val * 64 +
-              (inst.witness 29 i).val * 128 + 256 * (inst.witness 32 i).val < p by omega)]
-            congr 1
-            push_cast
-            simp only [hs_def, ZMod.natCast_zmod_val]
-          refine ⟨by rw [limbs, eA0', eA1', eA0, eA1, vA0, vA1, eBytes], ?_⟩
-          rw [limbs, eB0, eB1, vB0]
-          omega
-      -- the lane
-      obtain ⟨l0, l1, l⟩ := laneOk_sums (lane_ext hmod ha hs hAB) (c0 := c0) (c1 := c1)
-        (fun j hj => (hpart j hj).1) (fun j hj => (hpart j hj).2)
-      simp only [hc0, hc1, Nat.reduceMul, Nat.reduceAdd] at l0 l1 l
       have eC0 : (cSum 0).eval (binaryExtensionAir.env inst) i = inst.witness 10 i +
           inst.witness 12 i + inst.witness 14 i + inst.witness 16 i + inst.witness 18 i +
           inst.witness 20 i + inst.witness 22 i + inst.witness 24 i := by simp [cSum, freeC, ev]
-      have eC1 : cRes1.eval (binaryExtensionAir.env inst) i = inst.witness 11 i +
-          inst.witness 13 i + inst.witness 15 i + inst.witness 17 i + inst.witness 19 i +
-          inst.witness 21 i + inst.witness 23 i + inst.witness 25 i := by
-        simp [cRes1, cSum, freeC, isChain, isChainRev, ev, h30, h31]
-      rw [eC0, eC1, val_sum8 (by omega), val_sum8 (by omega)]
-      refine ⟨l0, l1, ?_, ?_, opPublic_of_ne ?_⟩
-      · rw [limbs, val_sum8 (by omega), val_sum8 (by omega), l, (opResult_of_ext hext).1]
-      · rw [(opResult_of_ext hext).2, Nat.cast_zero]
-      · intro h
+      -- no operation of the table is `PUBOUT`
+      have hpub : (inst.witness 0 i).val ≠ OP_PUBOUT := fun h => by
         rw [h] at hext
-        revert hext
-        decide
+        exact absurd hext (by decide)
+      rcases ext_cases hext with ⟨hlane, hF01⟩ | ⟨hchain, hF24⟩
+      · -- an operation whose result is the sum of its parts: no byte chain
+        have h30 := z 30 b30 (by omega)
+        have h31 := z 31 b31 (by omega)
+        rw [h30, h31, ZMod.val_zero] at hF
+        simp only [mul_zero, add_zero] at hF
+        -- the parts take no count
+        have hpart (j : ℕ) (hj : j < 8) :
+            c0 j = extOut (inst.witness 0 i).val j (av j) s 0 % 2 ^ 32 ∧
+              c1 j = extOut (inst.witness 0 i).val j (av j) s 0 / 2 ^ 32 % 2 ^ 32 := by
+          obtain ⟨-, -, -, x, -, -, e0, e1⟩ := d j hj
+          have hacc : (if extFlags (inst.witness 0 i).val = 2 ∨ extFlags (inst.witness 0 i).val = 4
+              then x else 0) = 0 := ite_eq_right (by omega)
+          rw [hacc] at e0 e1
+          exact ⟨e0, e1⟩
+        -- the operands, by family
+        have hAB : if extFlags (inst.witness 0 i).val = 1 then
+            limbs (opA0.eval (binaryExtensionAir.env inst) i)
+              (opA1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 ∧
+            limbs (opB0.eval (binaryExtensionAir.env inst) i)
+              (opB1.eval (binaryExtensionAir.env inst) i) % 64 = s
+          else if extFlags (inst.witness 0 i).val = 8 then
+            limbs (opA0.eval (binaryExtensionAir.env inst) i)
+              (opA1.eval (binaryExtensionAir.env inst) i) % 2 ^ 32 = bytesN av 4 ∧
+            limbs (opB0.eval (binaryExtensionAir.env inst) i)
+              (opB1.eval (binaryExtensionAir.env inst) i) % 2 ^ 32 = bytesN (fun j => av (j + 4)) 4
+          else limbs (opB0.eval (binaryExtensionAir.env inst) i)
+              (opB1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 := by
+          obtain hE | hE | hE := hF01
+          · -- a sign extension, `REV8`, `ORC_B` or a population count: `b` is the bytes
+            rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+            have h26 : inst.witness 26 i = 0 := z 26 b26 (by omega)
+            have h27 : inst.witness 27 i = 0 := z 27 b27 (by omega)
+            have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
+                (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+              simp [opB0, isShift, isCombine, ev, h26, h27]
+            have eB1 : opB1.eval (binaryExtensionAir.env inst) i =
+                (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+              simp [opB1, isShift, isCombine, ev, h26, h27]
+            rw [limbs, eB0, eB1, eA0, eA1, vA0, vA1, eBytes]
+          · -- a shift: `a` is the bytes, and the low 6 bits of `b` are `free_in_b`
+            rw [ite_eq_left hE]
+            have h26 : inst.witness 26 i = 1 := o 26 b26 (by omega)
+            have h27 : inst.witness 27 i = 0 := z 27 b27 (by omega)
+            have eA0' : opA0.eval (binaryExtensionAir.env inst) i =
+                (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+              simp [opA0, isShift, isCombine, ev, h26, h27]
+            have eA1' : opA1.eval (binaryExtensionAir.env inst) i =
+                (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+              simp [opA1, isShift, isCombine, ev, h26, h27]
+            have eB0 : opB0.eval (binaryExtensionAir.env inst) i = inst.witness 9 i +
+                inst.witness 28 i * 64 + inst.witness 29 i * 128 + 256 * inst.witness 32 i := by
+              simp [opB0, shiftModeB, isShift, isCombine, freeB, bit6, bit7, bHalf, ev, h26, h27]
+            have eB1 : opB1.eval (binaryExtensionAir.env inst) i = inst.witness 33 i := by
+              simp [opB1, isShift, isCombine, bHalf, ev, h26, h27]
+            -- bits 8 to 31 of the shift amount, range-checked where `op_is_shift` is 1
+            have hr := rangeCheck_guarantees_sel h_range (e := bHalf 0) (sel := isShift)
+              (by simp [isShift, ev, h26]) (Air.guarantees_of_rowTerm hg (t := rangeB0)
+                (List.mem_filter.2 ⟨by simp [binaryExtensionAir], by simp [rangeB0]⟩)
+                (by simp [rangeB0]) hi)
+            simp only [bHalf, ev, Nat.add_zero] at hr
+            have v28 := hv 28 b28
+            have v29 := hv 29 b29
+            have vB0 : (inst.witness 9 i + inst.witness 28 i * 64 + inst.witness 29 i * 128 +
+                256 * inst.witness 32 i).val = s + (inst.witness 28 i).val * 64 +
+                  (inst.witness 29 i).val * 128 + 256 * (inst.witness 32 i).val := by
+              rw [← val_natCast_of_lt (p := p) (show s + (inst.witness 28 i).val * 64 +
+                (inst.witness 29 i).val * 128 + 256 * (inst.witness 32 i).val < p by omega)]
+              congr 1
+              push_cast
+              simp only [hs_def, ZMod.natCast_zmod_val]
+            refine ⟨by rw [limbs, eA0', eA1', eA0, eA1, vA0, vA1, eBytes], ?_⟩
+            rw [limbs, eB0, eB1, vB0]
+            omega
+          · -- a pack: the low halves of `a` and `b` are the low and the high four bytes
+            rw [ite_eq_right (by omega), ite_eq_left hE]
+            have h26 : inst.witness 26 i = 0 := z 26 b26 (by omega)
+            have h27 : inst.witness 27 i = 1 := o 27 b27 (by omega)
+            have eA0' : opA0.eval (binaryExtensionAir.env inst) i =
+                (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+              simp [opA0, isShift, isCombine, ev, h26, h27]
+            have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
+                (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+              simp [opB0, isShift, isCombine, ev, h26, h27]
+            have e4 : bytesN av 4 = av 0 + 256 * av 1 + 65536 * av 2 + 16777216 * av 3 := by
+              simp only [bytesN]; ring
+            have e4' : bytesN (fun j => av (j + 4)) 4 =
+                av 4 + 256 * av 5 + 65536 * av 6 + 16777216 * av 7 := by
+              simp only [bytesN]; ring
+            have := ha 0 (by norm_num); have := ha 1 (by norm_num); have := ha 2 (by norm_num)
+            have := ha 3 (by norm_num); have := ha 4 (by norm_num); have := ha 5 (by norm_num)
+            have := ha 6 (by norm_num); have := ha 7 (by norm_num)
+            refine ⟨?_, ?_⟩
+            · rw [limbs, eA0', eA0, vA0, e4]; omega
+            · rw [limbs, eB0, eA1, vA1, e4']; omega
+        -- the lane
+        obtain ⟨l0, l1, l⟩ := laneOk_sums (lane_ext hlane ha hs hAB) (c0 := c0) (c1 := c1)
+          (fun j hj => (hpart j hj).1) (fun j hj => (hpart j hj).2)
+        simp only [hc0, hc1, Nat.reduceMul, Nat.reduceAdd] at l0 l1 l
+        have eC1 : cRes1.eval (binaryExtensionAir.env inst) i = inst.witness 11 i +
+            inst.witness 13 i + inst.witness 15 i + inst.witness 17 i + inst.witness 19 i +
+            inst.witness 21 i + inst.witness 23 i + inst.witness 25 i := by
+          simp [cRes1, cSum, freeC, isChain, isChainRev, ev, h30, h31]
+        rw [eC0, eC1, val_sum8 (by omega), val_sum8 (by omega)]
+        refine ⟨l0, l1, ?_, ?_, opPublic_of_ne hpub⟩
+        · rw [limbs, val_sum8 (by omega), val_sum8 (by omega), l, (opResult_of_ext hext).1]
+        · rw [(opResult_of_ext hext).2, Nat.cast_zero]
+      · -- a zero count: no shift amount, and `b` is the bytes
+        have h26 := z 26 b26 (by omega)
+        have h27 := z 27 b27 (by omega)
+        have hs0 : s = 0 := by rw [hb0, ite_eq_right (by omega)]
+        -- each part: its count in the low half, and the count entering the byte in the high half
+        have hpart (j : ℕ) (hj : j < 8) : c1 j < 64 ∧ c0 j ≤ 8 ∧
+            c0 j = extOut (inst.witness 0 i).val j (av j) 0 (c1 j) % 2 ^ 32 := by
+          obtain ⟨-, -, -, x, hx, -, e0, e1⟩ := d j hj
+          rw [ite_eq_left hF24, hs0] at e0 e1
+          obtain ⟨h1, h2⟩ := chain_part hchain (j := j) (b := 0) (ha j hj) hx
+          have hx' : c1 j = x := e1.trans h1
+          refine ⟨by omega, show (inst.witness (10 + 2 * j) i).val ≤ 8 by rw [e0]; exact h2, ?_⟩
+          rw [hx']
+          exact e0
+        -- the chain: from 0 at its start, each count is the one before plus the part before
+        obtain ⟨cf0, cf, cr7, cr⟩ := binaryExtensionAir_row_chains hc hi
+        have hch : if extFlags (inst.witness 0 i).val = 2 then
+            c1 0 = 0 ∧ ∀ k < 7, c1 (k + 1) = c1 k + c0 k
+          else c1 7 = 0 ∧ ∀ k < 7, c1 k = c1 (k + 1) + c0 (k + 1) := by
+          rcases hF24 with hE | hE
+          · rw [ite_eq_left hE]
+            have h30 : inst.witness 30 i = 1 := o 30 b30 (by omega)
+            simp only [h30, one_mul] at cf0 cf
+            refine ⟨show (inst.witness 11 i).val = 0 by rw [cf0, ZMod.val_zero], fun k hk => ?_⟩
+            have e := cf k hk
+            rw [sub_sub, sub_eq_zero] at e
+            have := hpart k (by omega)
+            show (inst.witness (10 + 2 * (k + 1) + 1) i).val =
+              (inst.witness (10 + 2 * k + 1) i).val + (inst.witness (10 + 2 * k) i).val
+            rw [e, ZMod.val_add_of_lt (by simp only [hc0, hc1] at this; omega)]
+          · rw [ite_eq_right (by omega)]
+            have h31 : inst.witness 31 i = 1 := o 31 b31 (by omega)
+            simp only [h31, one_mul] at cr7 cr
+            refine ⟨show (inst.witness 25 i).val = 0 by rw [cr7, ZMod.val_zero], fun k hk => ?_⟩
+            have e := cr k hk
+            rw [sub_sub, sub_eq_zero] at e
+            have := hpart (k + 1) (by omega)
+            show (inst.witness (10 + 2 * k + 1) i).val =
+              (inst.witness (10 + 2 * (k + 1) + 1) i).val + (inst.witness (10 + 2 * (k + 1)) i).val
+            rw [e, ZMod.val_add_of_lt (by simp only [hc0, hc1] at this; omega)]
+        -- `b` is the bytes
+        have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
+            (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+          simp [opB0, isShift, isCombine, ev, h26, h27]
+        have eB1 : opB1.eval (binaryExtensionAir.env inst) i =
+            (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+          simp [opB1, isShift, isCombine, ev, h26, h27]
+        have hB : limbs (opB0.eval (binaryExtensionAir.env inst) i)
+            (opB1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 := by
+          rw [limbs, eB0, eB1, eA0, eA1, vA0, vA1, eBytes]
+        have hsum := chain_ext hchain (A := limbs (opA0.eval (binaryExtensionAir.env inst) i)
+          (opA1.eval (binaryExtensionAir.env inst) i)) ha hB hch fun k hk => (hpart k hk).2.2
+        simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add, hc0, Nat.reduceMul,
+          Nat.reduceAdd] at hsum
+        -- the high half of the result is 0: one of the chains is on
+        have eC1 : cRes1.eval (binaryExtensionAir.env inst) i = 0 := by
+          have h3031 : inst.witness 30 i + inst.witness 31 i = 1 := by
+            rcases hF24 with hE | hE
+            · rw [o 30 b30 (by omega), z 31 b31 (by omega), add_zero]
+            · rw [z 30 b30 (by omega), o 31 b31 (by omega), zero_add]
+          simp only [cRes1, isChain, isChainRev, Expr.eval_mul, Expr.eval_sub, Expr.eval_one, ev]
+          rw [sub_sub, h3031, sub_self, zero_mul]
+        have hle (k : ℕ) (hk : k < 8) : (inst.witness (10 + 2 * k) i).val ≤ 8 := (hpart k hk).2.1
+        have := hle 0 (by norm_num); have := hle 1 (by norm_num); have := hle 2 (by norm_num)
+        have := hle 3 (by norm_num); have := hle 4 (by norm_num); have := hle 5 (by norm_num)
+        have := hle 6 (by norm_num); have := hle 7 (by norm_num)
+        simp only [Nat.reduceMul, Nat.reduceAdd] at *
+        rw [eC0, eC1, val_sum8 (by omega), ZMod.val_zero]
+        refine ⟨by omega, by norm_num, ?_, ?_, opPublic_of_ne hpub⟩
+        · rw [limbs, val_sum8 (by omega), ZMod.val_zero, mul_zero, add_zero, hsum,
+            (opResult_of_ext hext).1]
+        · rw [(opResult_of_ext hext).2, Nat.cast_zero]
     · -- the padding is an instance term
       simp [padding, Air.rowTerms] at ht
   · -- the padding: it pulls `padding_size` copies of `SIGNEXTEND_B(0, 0) = 0`; whatever its
@@ -415,7 +546,7 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     intro _
     have h := opResult_of_ext (op := OP_SIGNEXTEND_B) (a := 0) (b := 0) (by simp [extOps])
-    exact (opSpec_iff (by omega) (by simp [modelledOps, extModelledOps])).2
+    exact (opSpec_iff (by omega) (by simp [modelledOps, extOps])).2
       ⟨by rw [h.1]; simp [extResult, sextBits, opcodes], by rw [h.2]; simp,
         opPublic_of_ne (by simp [opcodes])⟩
   · -- the spec is `True`

@@ -34,8 +34,10 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is
   subtractions, comparisons, minimums and maximums, bitwise operations, `SH*ADD`, `BREV8`, …) and
   the 32-bit variants of some of them (`wOps`), checking bytes against the binary table; a
   comparison's result is also its flag, which Main branches on.
-* `BinaryExtension`, which proves the shifts and the sign extensions, checking bytes against the
-  binary extension table, and the bits 8 to 31 of a shift amount against the range `[0, 2²⁴ - 1]`.
+* `BinaryExtension`, which proves the operations of the binary extension table (`extOps`): the
+  shifts, the rotations, the bit operations, the packs, the sign extensions, `REV8`, `ORC_B`, the
+  population counts and the zero counts, checking bytes against the binary extension table, and the
+  bits 8 to 31 of a shift amount against the range `[0, 2²⁴ - 1]`.
 * `Arith`, which proves the multiplications (`mulOps`) and the divisions (`divOps`), in 16-bit
   chunks, with its flags checked against the arithmetic table and its chunks and carries against
   the arithmetic range table; a division checks its remainder below its divisor with a comparison
