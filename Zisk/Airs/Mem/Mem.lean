@@ -12,145 +12,11 @@ import Zisk.Operations
 /-!
 # Mem
 
-A cut-down `state-machines/mem/pil/mem.pil`: one mutable region of 64-bit words, at word addresses.
+A cut-down `state-machines/mem/pil/mem.pil`: one mutable region of 64-bit words, at word addresses;
+on the memory bus, as in ZisK, an access is at the byte address of its word, `addr * 8`, and of 8
+bytes.
 The memory holds every access of the run as a log sorted by address, then by step; each read
 returns the value of the access before it at the same address, or 0 at an address's first access.
-
-```
-airtemplate Mem(const int N, const int RC = 2) {
-    const expr SEGMENT_L1 = get_L1();
-    const expr SEGMENT_LAST = SEGMENT_L1';
-
-    airval segment_number;
-    airval is_first_segment;
-    airval is_last_segment;
-    is_first_segment * (1 - is_first_segment) === 0;
-    is_last_segment * (1 - is_last_segment) === 0;
-
-    // The segment_number must start at 0
-    is_first_segment * segment_number === 0;
-
-    col witness addr, step;
-    col witness addr_changes;
-    col witness value[RC];
-    col witness wr;
-    col witness is_access; // 1 on a row that holds a memory access, 0 on a padding row
-    const expr rd = 1 - wr;
-    addr_changes * (1 - addr_changes) === 0;
-    wr * (1 - wr) === 0;
-    is_access * (1 - is_access) === 0;
-    // No silent writes: every row reaches the bus, so a write that main did not assume has
-    // nothing to match and the bus does not balance.
-
-
-    // CONTINUATIONS
-
-    // We assume the previous segment's last memory access is available for the continuation
-    airval segment_previous_value[RC];
-    airval segment_previous_addr, segment_previous_step;
-    direct_update_assumes(MEMORY_CONTINUATION_ID, [segment_number, is_first_segment,
-        segment_previous_addr, segment_previous_step, ...segment_previous_value]);
-
-    // We prove the last access of the current segment is available for the continuation
-    airval segment_last_value[RC];
-    airval segment_last_addr, segment_last_step;
-    for (int i = 0; i < RC; ++i) {
-        SEGMENT_LAST * (value[i] - segment_last_value[i]) === 0;
-    }
-    SEGMENT_LAST * (addr - segment_last_addr) === 0;
-    SEGMENT_LAST * (step - segment_last_step) === 0;
-    direct_update_proves(MEMORY_CONTINUATION_ID, [segment_number + 1, 0,
-        segment_last_addr, segment_last_step, ...segment_last_value], sel: 1 - is_last_segment);
-
-    // Open the cycle of segments, once. The log starts empty.
-    direct_global_update_proves(MEMORY_CONTINUATION_ID, [0, 1, 0, 0, 0, 0]);
-
-
-    // ORDER OF THE ACCESSES
-
-    // The address of the access before this row's: the previous row's, or, on the first row, the
-    // last of the previous segment. On the very first row of the first segment there is none: the
-    // global start gives address 0, so it is -1, below every address, and the first access counts
-    // as a new address, even at address 0.
-    const expr previous_addr = SEGMENT_L1 * (segment_previous_addr - is_first_segment - 'addr) + 'addr;
-
-    // The step of the access before this row's: the previous row's, or, on the first row, the last
-    // of the previous segment.
-    const expr previous_step = SEGMENT_L1 * (segment_previous_step - 'step) + 'step;
-
-    col witness l_increment;
-    col witness h_increment;
-    range_check(l_increment, 0, 2**22 - 1);
-    range_check(h_increment, 0, 2**16 - 1);
-
-    // The log is sorted: a new address is higher, the same address at a later step
-    const expr delta_addr = addr - previous_addr;
-    const expr delta_step = step - previous_step;
-    is_access * (addr_changes * (delta_addr - delta_step) + delta_step
-           - (l_increment + 2**22 * h_increment + 1)) === 0;
-
-    // If the address does not change, the current address and previous must be the same.
-    (1 - addr_changes) * (addr - previous_addr) === 0;
-
-    // At the very first row of the first segment, the address must be considered new.
-    is_first_segment * SEGMENT_L1 * (1 - addr_changes) === 0;
-
-
-    // VALUES
-
-    // The value of the access before this row's, chunk by chunk: the previous row's, or, on the
-    // first row, the last of the previous segment.
-    const expr previous_value[RC];
-    for (int i = 0; i < RC; ++i) {
-        previous_value[i] =
-            SEGMENT_L1 * (segment_previous_value[i] - 'value[i]) + 'value[i];
-    }
-
-    // A read returns the access before at the same address, or 0 at a new address
-    for (int i = 0; i < RC; ++i) {
-        is_access * rd * (value[i] - (1 - addr_changes) * previous_value[i]) === 0;
-    }
-
-
-    // PADDING
-
-    const expr is_padding = 1 - is_access;
-    // Once a row is padding, so is every row after it, and it repeats the row before
-    (1 - SEGMENT_LAST) * is_padding * is_access' === 0;
-
-    // We set the previou
-    const expr padding_addr = SEGMENT_L1 * (segment_previous_addr - 'addr) + 'addr;
-    is_padding * (addr - padding_addr) === 0;
-    is_padding * (step - previous_step) === 0;
-    for (int i = 0; i < RC; ++i) {
-        is_padding * (value[i] - previous_value[i]) === 0;
-    }
-
-    const expr mem_op = wr * (MEMORY_STORE_OP - MEMORY_LOAD_OP) + MEMORY_LOAD_OP;
-    permutation_proves(MEMORY_ID, [mem_op, addr, step, ...value], sel: is_access);
-}
-
-// Helpers for main
-
-const int RESERVED_MEM_STEPS = 1;
-const int MAX_MEM_STEPS_PER_MAIN_STEP = 4;
-
-// The memory step of the `step_offset`-th access of a main step: 0, 1 for its reads, 2 for its
-// write.
-function main_step_to_mem_step(const expr step, int step_offset = 0): expr {
-    return RESERVED_MEM_STEPS + MAX_MEM_STEPS_PER_MAIN_STEP * step + step_offset;
-}
-
-// A memory load, assumed on the memory bus.
-function mem_load(expr addr, expr mem_step, expr value[], expr sel = 1) {
-    permutation_assumes(MEMORY_ID, [MEMORY_LOAD_OP, addr, mem_step, ...value], sel: sel);
-}
-
-// A memory store, assumed on the memory bus.
-function mem_store(expr addr, expr mem_step, expr value[], expr sel = 1) {
-    permutation_assumes(MEMORY_ID, [MEMORY_STORE_OP, addr, mem_step, ...value], sel: sel);
-}
-```
 
 Where it deviates from ZisK:
 
@@ -159,12 +25,12 @@ Where it deviates from ZisK:
   - No `base_address` in the continuation messages, and word addresses from 0. We have
     one region. `base_address` exists in ZisK to keep several regions apart on the same bus.
     It comes back when we add regions.
-  - No `bytes` field, and `addr` instead of `addr * bytes`. Our Main only makes aligned 8-byte
-    word accesses. ZisK's `bytes` field and byte addresses are there for MemAlign, which handles
-    accesses of 1, 2 or 4 bytes. With a single width, the field would always be 8.
   - No region checks (`distance_base`, `distance_end`). In ZisK they confine each segment to its
-    region. With one region, the bus already bounds every address in the log, since each is a Main
-    address, a 32-bit offset.
+    region. Here the bus bounds every address in the log: our Main only makes aligned 8-byte
+    accesses (`Instr.Valid`), at byte addresses `8w` below `2³²`, and a push `addr * 8 = 8w` in the
+    field forces `addr = w`, since 8 is invertible (`ziskSystem_mem_accessBounds`). Once MemAlign
+    lets Main make unaligned accesses, this no longer holds: an unaligned byte address `b` would
+    match `addr = b / 8` in the field, a huge word address. The region checks then come back.
 
 2. Choices made to keep the proof simpler
 
@@ -309,9 +175,11 @@ def lastValueEq (k : ℕ) : Expr := .sub (.mul LN (.sub (value k) (segmentLastVa
 def memOp : Expr :=
   .add (.mul wr (.const ((MEMORY_STORE_OP : ℤ) - MEMORY_LOAD_OP))) (.const MEMORY_LOAD_OP)
 
-/-- `permutation_proves(MEMORY_ID, [mem_op, addr, step, ...value], sel: is_access)` -/
+/-- `permutation_proves(MEMORY_ID, [mem_op, addr * 8, step, 8, ...value], sel: is_access)`: on the
+bus, the address is a byte address, and the access is of the 8 bytes of a word. -/
 def proveAccess : BusTerm :=
-  permutationProves MEMORY_BUS_ID [memOp, addr, step, value 0, value 1] isAccess
+  permutationProves MEMORY_BUS_ID [memOp, .mul addr (.const 8), step, .const 8, value 0, value 1]
+    isAccess
 
 /-- `direct_update_assumes(MEMORY_CONTINUATION_ID, [segment_number, is_first_segment,
 segment_previous_addr, segment_previous_step, ...segment_previous_value])` -/
@@ -342,13 +210,15 @@ def mainStepToMemStep (mainStep : Expr) (k : ℕ) : Expr :=
   .add (.add (.const RESERVED_MEM_STEPS) (.mul (.const MAX_MEM_STEPS_PER_MAIN_STEP) mainStep))
     (.const k)
 
-/-- `mem_load(addr, mem_step, value, sel)`: a load, assumed on the memory bus. -/
+/-- `mem_load(addr, mem_step, bytes: 8, value, sel)`: a load of the 8 bytes at the byte address
+`addr`, assumed on the memory bus. -/
 @[simp] def memLoad (address memStep : Expr) (v : List Expr) (s : Expr) : BusTerm :=
-  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_LOAD_OP, address, memStep] ++ v) s
+  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_LOAD_OP, address, memStep, .const 8] ++ v) s
 
-/-- `mem_store(addr, mem_step, value, sel)`: a store, assumed on the memory bus. -/
+/-- `mem_store(addr, mem_step, bytes: 8, value, sel)`: a store of the 8 bytes at the byte address
+`addr`, assumed on the memory bus. -/
 @[simp] def memStore (address memStep : Expr) (v : List Expr) (s : Expr) : BusTerm :=
-  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_STORE_OP, address, memStep] ++ v) s
+  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_STORE_OP, address, memStep, .const 8] ++ v) s
 
 end Mem
 
@@ -377,9 +247,10 @@ def memAir (N : ℕ) : Air where
 
 variable {p : ℕ}
 
-/-- The memory bus, `[op, addr, step, value[0], value[1]]`, carries no predicate: that the accesses
-Main assumes are those Mem proves comes from counting its messages (`Zisk.MemoryBus`). -/
-def memory : Channel (ZMod p) := Channel.counted "memory" 5
+/-- The memory bus, `[op, addr, step, bytes, value[0], value[1]]`, with `addr` a byte address,
+carries no predicate: that the accesses Main assumes are those Mem proves comes from counting its
+messages (`Zisk.MemoryBus`). -/
+def memory : Channel (ZMod p) := Channel.counted "memory" 6
 
 /-- Mem's continuation bus, `[segment_number, is_first_segment, addr, step, value[0], value[1]]`,
 carries no predicate: that the segments form one log comes from counting its messages
@@ -744,10 +615,21 @@ row. On its continuation bus, it pulls where its segment starts and, unless it i
 pushes where it ends. Its multiplicities there are its selectors, `0` or `1`, and `-1` for its pull.
 -/
 
-/-- The message of an access on the memory bus: `[op, addr, step, ...value]`. -/
+/-- The message of an access of 8 bytes on the memory bus, at its byte address:
+`[op, addr, step, 8, ...value]`. -/
 def accessMsg (x : MemAccess (ZMod p × ZMod p)) : Array (ZMod p) :=
   #[if x.write then (MEMORY_STORE_OP : ZMod p) else (MEMORY_LOAD_OP : ZMod p), (x.addr : ZMod p),
-    (x.step : ZMod p), x.value.1, x.value.2]
+    (x.step : ZMod p), 8, x.value.1, x.value.2]
+
+/-- An access to a word, at the byte address of the word: 8 times its word address. -/
+def toBytes {V : Type} (x : MemAccess V) : MemAccess V := { x with addr := 8 * x.addr }
+
+/-- An access at a byte address, at the word address that holds it. -/
+def toWords {V : Type} (x : MemAccess V) : MemAccess V := { x with addr := x.addr / 8 }
+
+/-- Back to the word: the byte address of a word holds that word. -/
+@[simp] theorem toWords_toBytes {V : Type} (x : MemAccess V) : toWords (toBytes x) = x := by
+  simp [toWords, toBytes]
 
 /-- A sum of ones, one for each element with a property, is how many elements have it. -/
 theorem sum_map_ite_eq_countP {α : Type} (l : List α) (q : α → Bool) :
@@ -846,7 +728,7 @@ theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold i
     (hi : i < N) (m : Array (ZMod p)) :
     ((memAir N).rowInteractions inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
-      (if inst.witness 6 i = 1 ∧ accessMsg (Mem.access inst i) = m then 1 else 0) ∧
+      (if inst.witness 6 i = 1 ∧ accessMsg (toBytes (Mem.access inst i)) = m then 1 else 0) ∧
     ((memAir N).rowInteractions inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
   have hi' : i < (memAir N).N := hi
@@ -863,11 +745,11 @@ theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold i
   have bW := bool Mem.wr (by simp [memAir])
   simp only [Mem.isAccess, Mem.wr, Air.eval_witness_cur _ _ hi'] at bS bW
   have eP : Mem.proveAccess.eval ((memAir N).env inst) i =
-      ⟨MEMORY_BUS_ID, inst.witness 6 i, accessMsg (Mem.access inst i)⟩ := by
+      ⟨MEMORY_BUS_ID, inst.witness 6 i, accessMsg (toBytes (Mem.access inst i))⟩ := by
     rcases bW with hw | hw <;>
-      simp [BusTerm.eval, Mem.proveAccess, BusKind.sign, accessMsg, Mem.access, Mem.memOp, Mem.wr,
+      simp [BusTerm.eval, Mem.proveAccess, BusKind.sign, accessMsg, toBytes, Mem.access, Mem.memOp, Mem.wr,
         Mem.isAccess, Mem.value, Mem.eval_addr hi, Mem.eval_stepExpr hi, hw,
-        Air.eval_witness_cur _ _ hi', MEMORY_STORE_OP, MEMORY_LOAD_OP, one_add_one_eq_two]
+        Air.eval_witness_cur _ _ hi', MEMORY_STORE_OP, MEMORY_LOAD_OP, one_add_one_eq_two, mul_comm]
   have hr := rangeBusId_ne_of_lt (show (10 : ℕ) < RANGE_BUS_ID_BASE by decide)
   rw [Air.rowInteractions, memAir_rowTerms]
   simp only [List.map_cons, List.map_nil, eP]
@@ -878,7 +760,7 @@ theorem memAir_countP_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold inst)
     (m : Array (ZMod p)) :
     ((memAir N).interactions inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
-      ((Mem.accesses N inst).map accessMsg).count m ∧
+      ((Mem.accesses N inst).map fun x => accessMsg (toBytes x)).count m ∧
     ((memAir N).interactions inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
   rw [Air.interactions, List.countP_append, List.countP_append,
@@ -909,7 +791,7 @@ namespace Mem
 /-- What a Mem instance pushes on its counted buses: its accesses on the memory bus, and where its
 log ends on the continuation bus, unless it is the last segment. -/
 def pushes (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
-  if bus = MEMORY_BUS_ID then (accesses N inst).map accessMsg
+  if bus = MEMORY_BUS_ID then (accesses N inst).map fun x => accessMsg (toBytes x)
   else if bus = MEMORY_CONTINUATION_BUS_ID ∧ inst.airval 2 ≠ 1 then
     [(pushEnd.eval ((memAir N).env inst) 0).msg]
   else []

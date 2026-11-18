@@ -16,7 +16,7 @@ open PilLean
 
 open Zisk
 
-/-- Where an operand comes from: an immediate, the word of memory at an address, or the last
+/-- Where an operand comes from: an immediate, the word of memory at a byte address, or the last
 result `c`. -/
 inductive Src
   | imm (v : ℕ)
@@ -151,25 +151,25 @@ theorem jumpProg_outputs (hp : 2 ^ 39 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N 
 
 /-! ## A loop -/
 
-/-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`,
-written to output 0.
+/-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`, at the
+byte addresses 0 and 8, written to output 0.
 
 ```
 0x1000: mem[0] = COPYB(10);                     goto 0x1010         ; i = 10
-0x1010: mem[1] = COPYB(0)                                           ; s = 0
-0x1014: mem[1] = ADD(mem[1], mem[0])                                ; s = s + i
+0x1010: mem[8] = COPYB(0)                                           ; s = 0
+0x1014: mem[8] = ADD(mem[8], mem[0])                                ; s = s + i
 0x1018: mem[0] = ADD(mem[0], 2^64 - 1)                              ; i = i - 1
 0x101c: c = EQ(mem[0], 0);                      if flag goto 0x2000 else goto 0x1014
-0x2000: PUBOUT(0, mem[1])
+0x2000: PUBOUT(0, mem[8])
 ```
 -/
 def loopProg : Program := Program.ofList <|
   [(BOOT_ADDR, instr OP_COPYB false .c (.imm 10) 0 0x10 (store := some 0)),
-    (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some 1)),
-    (0x1014, instr OP_ADD true (.mem 1) (.mem 0) 0 4 (store := some 1)),
+    (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some 8)),
+    (0x1014, instr OP_ADD true (.mem 8) (.mem 0) 0 4 (store := some 8)),
     (0x1018, instr OP_ADD true (.mem 0) (.imm (2 ^ 64 - 1)) 0 4 (store := some 0)),
     (0x101c, instr OP_EQ true (.mem 0) (.imm 0) (0x2000 - 0x101c) (0x1014 - 0x101c)),
-    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem 1) 0 4)] ++ epilogue
+    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem 8) 0 4)] ++ epilogue
 
 omit [Fact p.Prime] in
 theorem loopProg_valid : loopProg.Valid p :=

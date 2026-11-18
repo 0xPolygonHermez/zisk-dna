@@ -8,7 +8,8 @@ import Zisk.Correct
 
 Tools to prove what a concrete program outputs. The machine's program counter is a field element,
 so its run does not compute for a generic `p`. Over the naturals it does: `stepNat` is the same
-step on an `NState`, whose memory is the list of the words written to it, latest first; and while
+step on an `NState`, whose memory is the list of the words written to it, at their byte addresses,
+latest first; and while
 the program counters stay below `2³²` the run is the natural one, cast into the field (`run_eq`).
 So what a program does can be checked by `decide`, and `outputs_of_run` turns that into what every
 accepted proof of it shows: its public outputs.
@@ -55,17 +56,17 @@ theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.add
 /-! ## The run over the naturals -/
 
 /-- A state of the machine over the naturals: the program counter, the last result, and the
-memory, as the words written to it, latest first. -/
+memory, as the words written to it at their byte addresses, latest first. -/
 structure NState where
   pc : ℕ
   c : ℕ
   mem : List (ℕ × ℕ)
 deriving DecidableEq
 
-/-- The word at address `a`: the latest written there, or 0. -/
+/-- The byte at address `a`: that of the latest word written over it, little-endian, or 0. -/
 def memGet : List (ℕ × ℕ) → ℕ → ℕ
   | [], _ => 0
-  | (b, v) :: l, a => if b = a then v else memGet l a
+  | (b, v) :: l, a => if b ≤ a ∧ a < b + 8 then v / 256 ^ (a - b) % 256 else memGet l a
 
 /-- The memory after the instruction stores its result `c`, if it does. -/
 def Instr.storeNat (ins : Instr) (l : List (ℕ × ℕ)) (c : ℕ) : List (ℕ × ℕ) :=
@@ -76,11 +77,7 @@ theorem Instr.memGet_storeNat (ins : Instr) (l : List (ℕ × ℕ)) (c : ℕ) :
     memGet (ins.storeNat l c) = ins.store (memGet l) c := by
   funext a
   unfold Instr.storeNat Instr.store
-  split_ifs
-  · by_cases h : ins.storeOffset = a
-    · subst h; simp [memGet]
-    · simp [memGet, h, Function.update_of_ne (Ne.symm h)]
-  · rfl
+  split_ifs <;> rfl
 
 /-- The next program counter, as an integer, from `pc`, the result `c` and the flag. -/
 def Instr.nextPcInt (ins : Instr) (pc c flag : ℕ) : ℤ :=
@@ -197,13 +194,16 @@ def Instr.validB (ins : Instr) : Bool :=
     (ins.external || decide (ins.op = OP_FLAG ∨ ins.op = OP_COPYB)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
     decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
-    (!ins.bSrcImm || !ins.bSrcMem)
+    (!ins.bSrcImm || !ins.bSrcMem) && (!ins.aSrcMem || decide (ins.aImm % 8 = 0)) &&
+    (!ins.bSrcMem || decide (ins.bImm % 8 = 0)) &&
+    (!ins.storeMem || decide (ins.storeOffset % 8 = 0))
 
 /-- An instruction whose check passes is valid. -/
 theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
   simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
-  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun ha => ?_,
+    fun hb => ?_, fun hs => ?_⟩
   · rcases h1 with h | h
     · simp [he] at h
     · exact h
@@ -215,6 +215,15 @@ theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid 
     · exact h
   · rcases h7 with h | h
     · simp [hb] at h
+    · exact h
+  · rcases h8 with h | h
+    · simp [ha] at h
+    · exact h
+  · rcases h9 with h | h
+    · simp [hb] at h
+    · exact h
+  · rcases h10 with h | h
+    · simp [hs] at h
     · exact h
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in

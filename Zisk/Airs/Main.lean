@@ -7,8 +7,9 @@ import PilLean.Std.Permutation
 import PilLean.Std.Fixed
 import Zisk.OperationChannel
 import Zisk.Airs.Rom
-import Zisk.Airs.Mem
+import Zisk.Airs.Mem.Mem
 import PilLean.Utils.ZMod
+import PilLean.Utils.ByteRuns
 
 /-!
 # Main
@@ -155,8 +156,9 @@ open PilLean.Std
 /-! ## The machine
 
 What Main runs: a state is the program counter, the result `c` of the last instruction, and the
-memory. A step runs the instruction at `pc`, on operands that are its immediates, words of memory
-or `c`, may store its result, and moves to the next instruction.
+memory, byte by byte. A step runs the instruction at `pc`, on operands that are its immediates,
+words of memory, the 8 bytes from a byte address, little-endian (`load8`), or `c`, may store its
+result as such a word (`store8`), and moves to the next instruction.
 -/
 
 section
@@ -174,22 +176,58 @@ def MAIN_STEP_BITS : ℕ := 36
 /-- The most steps a run can take. -/
 def MAX_STEPS : ℕ := 2 ^ MAIN_STEP_BITS
 
-/-- The state of the machine. -/
+/-- The state of the machine: the program counter, the last result, and the memory, byte by byte. -/
 @[ext] structure State (p : ℕ) where
   pc : ZMod p
   c : ℕ
   mem : ℕ → ℕ
+
+/-- The word of the 8 bytes of `mem` from the byte address `a`, little-endian. -/
+def load8 (mem : ℕ → ℕ) (a : ℕ) : ℕ := ∑ k ∈ Finset.range 8, mem (a + k) * 256 ^ k
+
+/-- `mem` with the word `v` written to the 8 bytes from the byte address `a`, little-endian. -/
+def store8 (mem : ℕ → ℕ) (a v : ℕ) : ℕ → ℕ :=
+  fun x => if a ≤ x ∧ x < a + 8 then v / 256 ^ (x - a) % 256 else mem x
+
+/-- A word of bytes is below `2⁶⁴`. -/
+theorem load8_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) : load8 mem a < 2 ^ 64 := by
+  rw [load8, ← bytesN_eq_sum (fun k => mem (a + k)) 8]
+  exact bytesN_lt fun k _ => h _
+
+/-- Storing a word keeps every byte a byte. -/
+theorem store8_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a v x : ℕ) : store8 mem a v x < 256 := by
+  unfold store8
+  split_ifs
+  · exact Nat.mod_lt _ (by norm_num)
+  · exact h x
+
+/-- The word just stored is read back. -/
+theorem load8_store8_self (mem : ℕ → ℕ) (a : ℕ) {v : ℕ} (hv : v < 2 ^ 64) :
+    load8 (store8 mem a v) a = v := by
+  have e : load8 (store8 mem a v) a = bytesN (fun k => v / 256 ^ k % 256) 8 := by
+    rw [load8, bytesN_eq_sum]
+    refine Finset.sum_congr rfl fun k hk => ?_
+    have := Finset.mem_range.1 hk
+    rw [store8, ite_eq_left (show a ≤ a + k ∧ a + k < a + 8 by omega), Nat.add_sub_cancel_left]
+  rw [e, bytesN_bytes, Nat.mod_eq_of_lt (by norm_num; omega)]
+
+/-- A word stored elsewhere leaves the word at `b` alone. -/
+theorem load8_store8_of_disjoint (mem : ℕ → ℕ) {a b : ℕ} (v : ℕ) (h : a + 8 ≤ b ∨ b + 8 ≤ a) :
+    load8 (store8 mem a v) b = load8 mem b := by
+  refine Finset.sum_congr rfl fun k hk => ?_
+  have := Finset.mem_range.1 hk
+  rw [store8, ite_eq_right (show ¬ (a ≤ b + k ∧ b + k < a + 8) by omega)]
 
 /-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
 def State.boot : State p := ⟨(BOOT_ADDR : ZMod p), 0, fun _ => 0⟩
 
 /-- The source of operand `a`. -/
 def Instr.srcA (ins : Instr) (c : ℕ) (mem : ℕ → ℕ) : ℕ :=
-  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then mem (ins.aImm % 2 ^ 32) else c
+  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem (ins.aImm % 2 ^ 32) else c
 
 /-- The source of operand `b`. -/
 def Instr.srcB (ins : Instr) (c : ℕ) (mem : ℕ → ℕ) : ℕ :=
-  if ins.bSrcImm then ins.bImm else if ins.bSrcMem then mem (ins.bImm % 2 ^ 32) else c
+  if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem (ins.bImm % 2 ^ 32) else c
 
 /-- The result of the instruction. -/
 def Instr.result (ins : Instr) (a b : ℕ) : ℕ :=
@@ -201,7 +239,7 @@ def Instr.flag (ins : Instr) (a b : ℕ) : ℕ :=
 
 /-- The memory after the instruction stores its result `c`, if it does. -/
 def Instr.store (ins : Instr) (mem : ℕ → ℕ) (c : ℕ) : ℕ → ℕ :=
-  if ins.storeMem then Function.update mem ins.storeOffset c else mem
+  if ins.storeMem then store8 mem ins.storeOffset c else mem
 
 /-- The next program counter. -/
 def nextPc (ins : Instr) (pc : ZMod p) (c flag : ℕ) : ZMod p :=
@@ -480,12 +518,12 @@ def RowReads {p : ℕ} (prog : Program) (inst : Instance (ZMod p)) (i : ℕ) : P
     storeOffsetVal inst i = ((prog.at (pcVal inst i)).storeOffset : ZMod p)
 
 /-- Row `i` loads what the memory `mem` holds: if it loads `a`, its limbs are 32-bit and stand for
-the word at its address, and the same for `b`. -/
+the word of the 8 bytes at its byte address, and the same for `b`. -/
 def LoadsFrom {p : ℕ} (mem : ℕ → ℕ) (inst : Instance (ZMod p)) (i : ℕ) : Prop :=
   (aSrcMemVal inst i = 1 → (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 ∧
-    limbs (aVal inst i 0) (aVal inst i 1) = mem (aOffsetVal inst i).val) ∧
+    limbs (aVal inst i 0) (aVal inst i 1) = load8 mem (aOffsetVal inst i).val) ∧
   (bSrcMemVal inst i = 1 → (bVal inst i 0).val < 2 ^ 32 ∧ (bVal inst i 1).val < 2 ^ 32 ∧
-    limbs (bVal inst i 0) (bVal inst i 1) = mem (bOffsetVal inst i).val)
+    limbs (bVal inst i 0) (bVal inst i 1) = load8 mem (bOffsetVal inst i).val)
 
 end Main
 
@@ -693,13 +731,13 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     have := Nat.mod_lt (prog.instr r).bImm (show 0 < 2 ^ 32 by norm_num); omega
   have loadA : (prog.instr r).aSrcMem = true → (inst.witness 0 i).val < 2 ^ 32 ∧
       (inst.witness 1 i).val < 2 ^ 32 ∧ limbs (inst.witness 0 i) (inst.witness 1 i) =
-        mem ((prog.instr r).aImm % 2 ^ 32) := by
+        load8 mem ((prog.instr r).aImm % 2 ^ 32) := by
     intro h
     rw [← hoffA]
     exact hload.1 (by rw [aSrcMemVal, dAM, h]; simp)
   have loadB : (prog.instr r).bSrcMem = true → (inst.witness (2 + 0) i).val < 2 ^ 32 ∧
       (inst.witness (2 + 1) i).val < 2 ^ 32 ∧ limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i) =
-        mem ((prog.instr r).bImm % 2 ^ 32) := by
+        load8 mem ((prog.instr r).bImm % 2 ^ 32) := by
     intro h
     rw [← hoffB]
     exact hload.2 (by rw [bSrcMemVal, dBM, h]; simp)

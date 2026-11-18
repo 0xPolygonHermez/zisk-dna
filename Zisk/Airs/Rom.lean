@@ -14,10 +14,10 @@ up by program counter.
 airtemplate Rom(const int N) {
     col fixed PC; // the address of the instruction
     col fixed A_OFFSET_IMM0, A_IMM1; // the immediate `a`, in two 32-bit limbs; the low one is also
-                                     // the address `a` is read from
+                                     // byte address `a` is read from
     col fixed B_OFFSET_IMM0, B_IMM1; // the same for `b`
     col fixed OP; // the operation of the instruction
-    col fixed STORE_OFFSET; // the address the result is stored to
+    col fixed STORE_OFFSET; // the byte address the result is stored to
     col fixed JMP_OFFSET1, JMP_OFFSET2; // the jump offsets of the instruction
     col fixed FLAGS; // the packed flags of the instruction
 
@@ -48,17 +48,19 @@ structure Instr where
   aSrcImm : Bool
   /-- Whether operand `a` is read from memory. -/
   aSrcMem : Bool
-  /-- The immediate value of operand `a`, or the address it is read from if `aSrcMem` is true. -/
+  /-- The immediate value of operand `a`, or the byte address it is read from if `aSrcMem` is
+  true. -/
   aImm : ℕ
   /-- Whether operand `b` is immediate. -/
   bSrcImm : Bool
   /-- Whether operand `b` is read from memory. -/
   bSrcMem : Bool
-  /-- The immediate value of operand `b`, or the address it is read from if `bSrcMem` is true. -/
+  /-- The immediate value of operand `b`, or the byte address it is read from if `bSrcMem` is
+  true. -/
   bImm : ℕ
   /-- Whether the result is stored to memory. -/
   storeMem : Bool
-  /-- The address the result is stored to. -/
+  /-- The byte address the result is stored to. -/
   storeOffset : ℕ
   /-- The first jump offset. -/
   jmp1 : ℤ
@@ -82,6 +84,12 @@ structure Instr.Valid (ins : Instr) : Prop where
   storeOffset : ins.storeOffset < 2 ^ 32
   aSrc : ins.aSrcImm = true → ins.aSrcMem = false
   bSrc : ins.bSrcImm = true → ins.bSrcMem = false
+  /-- A load of `a` reads a whole word: its byte address is a multiple of 8. -/
+  aAligned : ins.aSrcMem = true → ins.aImm % 8 = 0
+  /-- The same for `b`. -/
+  bAligned : ins.bSrcMem = true → ins.bImm % 8 = 0
+  /-- A store writes a whole word: its byte address is a multiple of 8. -/
+  storeAligned : ins.storeMem = true → ins.storeOffset % 8 = 0
 
 /-- A program: `size` instructions, row `r` at address `addr r`. -/
 structure Program where

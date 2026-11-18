@@ -10,7 +10,7 @@ import Zisk.Airs.Arith.ArithTable
 import Zisk.Airs.Arith.ArithRangeTable
 import Zisk.Airs.Arith.Arith
 import Zisk.Airs.Rom
-import Zisk.Airs.Mem
+import Zisk.Airs.Mem.Mem
 import Zisk.Airs.Main
 
 /-!
