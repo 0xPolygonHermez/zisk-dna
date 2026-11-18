@@ -38,16 +38,25 @@ open PilLean.Std
 
 variable {p : ℕ}
 
-/-- `MASK_64` -/
+/-- Mask selecting the 64 least significant bits. -/
 def MASK_64 : ℕ := 0xFFFFFFFFFFFFFFFF
-/-- `MASK_32` -/
+/-- Mask selecting the 32 least significant bits. -/
 def MASK_32 : ℕ := 0xFFFFFFFF
-/-- `SE_MASK_32` -/
+/-- Mask selecting bits 32–63, used to sign-extend a 32-bit value to 64 bits. -/
 def SE_MASK_32 : ℕ := 0xFFFFFFFF00000000
-/-- `SE_MASK_16` -/
+/-- Mask selecting bits 16–63, used to sign-extend a 16-bit value to 64 bits. -/
 def SE_MASK_16 : ℕ := 0xFFFFFFFFFFFF0000
-/-- `SE_MASK_8` -/
+/-- Mask selecting bits 8–63, used to sign-extend an 8-bit value to 64 bits. -/
 def SE_MASK_8 : ℕ := 0xFFFFFFFFFFFFFF00
+/-- Mask selecting the most significant bit of a 32-bit word. -/
+def SIGN_32_BIT : ℕ := 0x80000000
+/-- Mask selecting the most significant bit of a byte. -/
+def SIGN_BYTE : ℕ := 0x80
+/-- Mask selecting the five least significant bits. -/
+def LS_5_BITS : ℕ := 0x1F
+/-- Mask selecting the six least significant bits. -/
+def LS_6_BITS : ℕ := 0x3F
+
 
 /-- The family of an operation, as its lookups encode it: 1 for the shifts, 2 for the forward byte
 chains, 4 for the reverse ones, 8 for the packs, 0 for the others. -/
@@ -72,51 +81,51 @@ def byteLz (a : ℕ) : ℕ :=
 def byteCpop (a : ℕ) : ℕ := (List.range 8).foldl (fun n k => n + ((a >>> k) &&& 1)) 0
 
 /-- `sext` of the generator's 32-bit results: all ones above bit 31 if it is set. -/
-def sextOut32 (o : ℕ) : ℕ := if o &&& 0x80000000 ≠ 0 then o ||| SE_MASK_32 else o
+def sextOut32 (o : ℕ) : ℕ := if o &&& SIGN_32_BIT ≠ 0 then o ||| SE_MASK_32 else o
 
 /-- The value `out` the generator gives operation `op` on the byte `a` at position `off`, with the
 shift amount `b` and, for the byte chains, the count `acc` entering the byte. -/
 def extOut (op off a b acc : ℕ) : ℕ :=
   let aPos := a <<< (8 * off)
-  if op = OP_SLL then aPos <<< (b &&& 0x3F)
-  else if op = OP_SRL then aPos >>> (b &&& 0x3F)
+  if op = OP_SLL then aPos <<< (b &&& LS_6_BITS)
+  else if op = OP_SRL then aPos >>> (b &&& LS_6_BITS)
   else if op = OP_SRA then
-    if off = 7 ∧ a &&& 0x80 ≠ 0 then (aPos >>> (b &&& 0x3F)) ||| (MASK_64 <<< (64 - (b &&& 0x3F)))
-    else aPos >>> (b &&& 0x3F)
+    if off = 7 ∧ a &&& SIGN_BYTE ≠ 0 then (aPos >>> (b &&& LS_6_BITS)) ||| (MASK_64 <<< (64 - (b &&& LS_6_BITS)))
+    else aPos >>> (b &&& LS_6_BITS)
   else if op = OP_SLL_W then
-    if 4 ≤ off then 0 else sextOut32 ((aPos <<< (b &&& 0x1F)) &&& MASK_32)
+    if 4 ≤ off then 0 else sextOut32 ((aPos <<< (b &&& LS_5_BITS)) &&& MASK_32)
   else if op = OP_SRL_W then
-    if 4 ≤ off then 0 else sextOut32 ((aPos >>> (b &&& 0x1F)) &&& MASK_32)
+    if 4 ≤ off then 0 else sextOut32 ((aPos >>> (b &&& LS_5_BITS)) &&& MASK_32)
   else if op = OP_SRA_W then
     if 4 ≤ off then 0
-    else if off = 3 ∧ a &&& 0x80 ≠ 0 then
-      (aPos >>> (b &&& 0x1F)) ||| (MASK_64 <<< (32 - (b &&& 0x1F)))
-    else aPos >>> (b &&& 0x1F)
+    else if off = 3 ∧ a &&& SIGN_BYTE ≠ 0 then
+      (aPos >>> (b &&& LS_5_BITS)) ||| (MASK_64 <<< (32 - (b &&& LS_5_BITS)))
+    else aPos >>> (b &&& LS_5_BITS)
   else if op = OP_SIGNEXTEND_B then
-    if off = 0 then (if a &&& 0x80 ≠ 0 then a ||| SE_MASK_8 else a) else 0
+    if off = 0 then (if a &&& SIGN_BYTE ≠ 0 then a ||| SE_MASK_8 else a) else 0
   else if op = OP_SIGNEXTEND_H then
     if off = 0 then a
-    else if off = 1 then (if a &&& 0x80 ≠ 0 then aPos ||| SE_MASK_16 else aPos)
+    else if off = 1 then (if a &&& SIGN_BYTE ≠ 0 then aPos ||| SE_MASK_16 else aPos)
     else 0
   else if op = OP_SIGNEXTEND_W then
-    if off ≤ 3 then (if off = 3 ∧ a &&& 0x80 ≠ 0 then aPos ||| SE_MASK_32 else aPos) else 0
+    if off ≤ 3 then (if off = 3 ∧ a &&& SIGN_BYTE ≠ 0 then aPos ||| SE_MASK_32 else aPos) else 0
   else if op = OP_REV8 then a <<< (8 * (7 - off))
   else if op = OP_ORC_B then (if a ≠ 0 then 0xFF else 0) <<< (8 * off)
   else if op = OP_ROL then
-    if b &&& 0x3F = 0 then aPos
-    else ((aPos <<< (b &&& 0x3F)) ||| (aPos >>> (64 - (b &&& 0x3F)))) &&& MASK_64
+    if b &&& LS_6_BITS = 0 then aPos
+    else ((aPos <<< (b &&& LS_6_BITS)) ||| (aPos >>> (64 - (b &&& LS_6_BITS)))) &&& MASK_64
   else if op = OP_ROR then
-    if b &&& 0x3F = 0 then aPos
-    else ((aPos >>> (b &&& 0x3F)) ||| (aPos <<< (64 - (b &&& 0x3F)))) &&& MASK_64
+    if b &&& LS_6_BITS = 0 then aPos
+    else ((aPos >>> (b &&& LS_6_BITS)) ||| (aPos <<< (64 - (b &&& LS_6_BITS)))) &&& MASK_64
   else if op = OP_ROL_W then
     if 4 ≤ off then 0
-    else sextOut32 (if b &&& 0x1F = 0 then aPos &&& MASK_32
-      else (((aPos &&& MASK_32) <<< (b &&& 0x1F)) ||| ((aPos &&& MASK_32) >>> (32 - (b &&& 0x1F))))
+    else sextOut32 (if b &&& LS_5_BITS = 0 then aPos &&& MASK_32
+      else (((aPos &&& MASK_32) <<< (b &&& LS_5_BITS)) ||| ((aPos &&& MASK_32) >>> (32 - (b &&& LS_5_BITS))))
         &&& MASK_32)
   else if op = OP_ROR_W then
     if 4 ≤ off then 0
-    else sextOut32 (if b &&& 0x1F = 0 then aPos &&& MASK_32
-      else (((aPos &&& MASK_32) >>> (b &&& 0x1F)) ||| ((aPos &&& MASK_32) <<< (32 - (b &&& 0x1F))))
+    else sextOut32 (if b &&& LS_5_BITS = 0 then aPos &&& MASK_32
+      else (((aPos &&& MASK_32) >>> (b &&& LS_5_BITS)) ||| ((aPos &&& MASK_32) <<< (32 - (b &&& LS_5_BITS))))
         &&& MASK_32)
   else if op = OP_CPOP then byteCpop a
   else if op = OP_CPOP_W then if 4 ≤ off then 0 else byteCpop a
@@ -130,16 +139,16 @@ def extOut (op off a b acc : ℕ) : ℕ :=
     if off = 0 then a
     else if off = 1 then a <<< 8
     else if off = 4 then a <<< 16
-    else if off = 5 then (if a &&& 0x80 ≠ 0 then (a <<< 24) ||| SE_MASK_32 else a <<< 24)
+    else if off = 5 then (if a &&& SIGN_BYTE ≠ 0 then (a <<< 24) ||| SE_MASK_32 else a <<< 24)
     else 0
-  else if op = OP_BCLR then aPos &&& (MASK_64 ^^^ (1 <<< (b &&& 0x3F)))
+  else if op = OP_BCLR then aPos &&& (MASK_64 ^^^ (1 <<< (b &&& LS_6_BITS)))
   else if op = OP_BEXT then
-    if off = (b &&& 0x3F) >>> 3 then (a >>> ((b &&& 0x3F) &&& 0x07)) &&& 1 else 0
+    if off = (b &&& LS_6_BITS) >>> 3 then (a >>> ((b &&& LS_6_BITS) &&& 0x07)) &&& 1 else 0
   else if op = OP_BINV then
-    aPos ^^^ (if off = (b &&& 0x3F) >>> 3 then 1 <<< (b &&& 0x3F) else 0)
+    aPos ^^^ (if off = (b &&& LS_6_BITS) >>> 3 then 1 <<< (b &&& LS_6_BITS) else 0)
   else if op = OP_BSET then
-    aPos ||| (if off = (b &&& 0x3F) >>> 3 then 1 <<< (b &&& 0x3F) else 0)
-  else if 4 ≤ off then 0 else (aPos <<< (b &&& 0x3F)) &&& MASK_64
+    aPos ||| (if off = (b &&& LS_6_BITS) >>> 3 then 1 <<< (b &&& LS_6_BITS) else 0)
+  else if 4 ≤ off then 0 else (aPos <<< (b &&& LS_6_BITS)) &&& MASK_64
 
 /-- A row of the table: `op` is one of its operations, `a` a byte at offset `off`, and for some `x`
 below `2⁶`, `b` is `x` for the shift family and 0 otherwise, the count entering the byte is `x` for

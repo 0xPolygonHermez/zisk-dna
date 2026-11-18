@@ -830,8 +830,7 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     val_limbExt hb2 hb3 bM32 bNb] at g
   -- a modelled operation on 32-bit limbs, so its result is 1
   have hmod : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val ∈ modelledOps :=
-    List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ cmpOp_mem)))
+    mem_modelledOps_of_alu cmpOp_mem
   obtain ⟨-, gs⟩ := g (by simpa [Nat.mod_eq_of_lt hlt] using hmod) (limb_lt hd0 hd1) hdhi
     (limb_lt hb0 hb1) hbhi
   rw [opSpec_iff (by omega) hmod] at gs

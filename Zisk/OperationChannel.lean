@@ -260,8 +260,14 @@ def divFlag (op b : ℕ) : ℕ :=
 What an operation computes and the flag it returns, dispatched on its op code to the AIR that proves
 it. The lemmas `opResult_of_…` pick out each AIR's part. -/
 
+/-- The operations of Binary Extension modelled so far: the shifts and the sign extensions. -/
+def extModelledOps : List ℕ :=
+  [OP_SLL, OP_SRL, OP_SRA, OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_B, OP_SIGNEXTEND_H,
+    OP_SIGNEXTEND_W, OP_SLL_U_W]
+
 /-- The external operations modelled so far. -/
-def modelledOps : List ℕ := aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps
+def modelledOps : List ℕ :=
+  aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps ++ extModelledOps
 
 /-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
 def opResult (op a b : ℕ) : ℕ :=
@@ -269,6 +275,7 @@ def opResult (op a b : ℕ) : ℕ :=
   else if op ∈ aluOps then aluResult 64 op a b
   else if 0x10 ≤ op ∧ op - 0x10 ∈ wOps then wResult (op - 0x10) a b
   else if op ∈ divOps then divResult op a b
+  else if op ∈ extOps then extResult op a b
   else mulResult op a b
 
 /-- The flag operation `op` returns: its result for a comparison, or the 32-bit variant of one,
@@ -289,7 +296,8 @@ theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
   have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h5 : ¬ op ∈ divOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  simp only [opResult, opFlag, h1, h2, h3, h4, h5, ite_false, and_self]
+  have h6 : ¬ op ∈ extOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+  simp only [opResult, opFlag, h1, h2, h3, h4, h5, h6, ite_false, and_self]
 
 /-- On a division, the operation computes `divResult` and returns `divFlag`. -/
 theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
@@ -305,6 +313,33 @@ theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
   have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   simp only [opResult, opFlag, h1, h2, h3, h4, h, ite_false, ite_true, and_self]
+
+/-- On an operation of Binary Extension, the operation computes `extResult` and returns flag 0. -/
+theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
+    opResult op a b = extResult op a b ∧ opFlag op a b = 0 := by
+  have h' := h
+  simp only [extOps, List.mem_cons, List.not_mem_nil, or_false] at h'
+  have h1 : ¬ op = OP_PUBOUT := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl <;> decide
+  have h2 : ¬ op ∈ aluOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl <;> decide
+  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps) := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl <;> decide
+  have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl <;> decide
+  have h5 : ¬ op ∈ divOps := by
+    rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl <;> decide
+  simp only [opResult, opFlag, h1, h2, h3, h4, h5, h, ite_false, ite_true, and_self]
 
 /-- On a 64-bit binary operation, the operation computes `aluResult 64`, and returns it as its
 flag if it is a comparison. -/
@@ -356,13 +391,19 @@ theorem opResult_of_w {op a b : ℕ} (h : op ∈ wOps) :
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=
   c = opResult op.val a b ∧ flag = (opFlag op.val a b : ZMod p) ∧ OpPublic publics op.val a b
 
+/-- The 64-bit operations of Binary are modelled. -/
+theorem mem_modelledOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ modelledOps := by
+  simp [modelledOps, h]
+
 /-- Every modelled op code fits in a byte. -/
 theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
   simp [modelledOps, aluOps, wOps, mulOps, divOps, OP_DIVU, OP_REMU, OP_DIV, OP_REM, OP_DIVU_W,
     OP_REMU_W, OP_DIV_W, OP_REM_W, OP_PUBOUT, OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU,
     OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE, OP_AND, OP_OR, OP_XOR, OP_LT_ABS_NP,
     OP_LT_ABS_PN, OP_BREV8, OP_ANDN, OP_ORN, OP_XNOR, OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_UNAL8,
-    OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W] at ho
+    OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_W, extModelledOps, OP_SLL, OP_SRL, OP_SRA,
+    OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_B, OP_SIGNEXTEND_H, OP_SIGNEXTEND_W,
+    OP_SLL_U_W] at ho
   omega
 
 /-- What a modelled operation computes, read off its op code. -/

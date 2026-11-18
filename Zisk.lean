@@ -4,4 +4,3 @@ import Zisk.Segments
 import Zisk.MemoryBus
 import Zisk.Correct
 import Zisk.Programs.Examples
-import Zisk.Airs.Binary.BinaryExtension
