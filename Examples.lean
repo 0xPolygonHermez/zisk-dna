@@ -11,3 +11,5 @@ import Examples.Counter
 import Examples.Liar
 -- FibonacciSq: squares modulo a public module, with inputs and output through a global term
 import Examples.FibonacciSq.System
+-- SharedBus: an AIR relies on some messages of a bus and proves others, ordered per message
+import Examples.SharedBus

@@ -31,6 +31,8 @@ import PilLean.Std.Fixed
 -- Utils: arithmetic in `ZMod p` and on bytes
 import PilLean.Utils.ZMod
 import PilLean.Utils.Bytes
+import PilLean.Utils.ByteRuns
+import PilLean.Utils.Windows
 
 -- The trust base: the framework's theorems depend only on Lean's standard axioms
 import PilLean.Axioms

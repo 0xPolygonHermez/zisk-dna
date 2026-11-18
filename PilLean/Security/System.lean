@@ -138,14 +138,27 @@ def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F f
     (fs.formal k).air = fs.system.airs[k] := by
   exact (List.getElem_map (f := (·.air)) (l := fs.airs) (h := k.2)).symm
 
-/-- Every AIR that relies on a bus's guarantees comes after every AIR that may add
-requirements to it. This rules out circular reasoning: a guarantee an AIR relies on is always
-backed by requirements that are proved first.
+/-- A bus is *grounded* when every AIR whose requirements there may depend on guarantees relies
+on no bus at all. Its guarantees then hold in every accepted witness without any ordering
+argument: every push there comes from the global terms or from an AIR that meets its requirements
+by its constraints alone. The tables are the typical providers of grounded buses. -/
+def Grounded (fs : FormalSystem F) (bus : ℕ) : Prop :=
+  ∀ k, bus ∈ (fs.formal k).requirementBuses → (fs.formal k).guaranteeBuses = []
 
-In particular no AIR may both rely on a bus's guarantees and add requirements to it. -/
-def Ordered (fs : FormalSystem F) : Prop :=
-  ∀ i j : Fin fs.system.airs.length, ∀ bus ∈ (fs.formal i).guaranteeBuses,
-    bus ∈ (fs.formal j).requirementBuses → j < i
+/-- Every AIR that relies on the guarantees of a message comes after every AIR that may add
+requirements to the same message. This rules out circular reasoning: a guarantee an AIR relies on
+is always backed by requirements that are proved first.
+
+The order is per message, not per bus: an AIR may rely on some messages of a bus (some op codes)
+and add requirements to others, as long as the two sets are disjoint. The buses an AIR uses to
+narrow its requirements to some messages must be grounded. -/
+structure Ordered (fs : FormalSystem F) : Prop where
+  /-- A message relied on comes after the AIRs that may add requirements to it. -/
+  order : ∀ i j : Fin fs.system.airs.length, ∀ bus ∈ (fs.formal i).guaranteeBuses,
+    bus ∈ (fs.formal j).requirementBuses → ∀ msg, (fs.formal i).guaranteeMsgs bus msg →
+      (fs.formal j).requirementMsgs bus msg → j < i
+  /-- The buses AIRs use to narrow their requirements are grounded. -/
+  grounded : ∀ k, ∀ bus ∈ (fs.formal k).groundBuses, fs.Grounded bus
 
 /-- On every counted bus of a witness whose constraints hold and whose buses balance, the messages
 pushed are the messages pulled, up to order, as the global terms and the AIRs' ledgers give them. -/
@@ -212,12 +225,14 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
 
 /-- An ordered system of sound AIRs is sound.
 
-The proof has two phases. First, by induction over the AIRs in order, every instance meets
-its requirements and its spec. A guarantee an AIR relies on follows, by balance, from the
-requirements of the pushes of the same message, which come from the global terms, from earlier
-AIRs or from constraints alone. Then every requirement holds, so by balance every guarantee
-holds, also on the buses no AIR relied on. On the counted buses, balance gives the rest
-(`matched`). -/
+The proof has three phases. First, the guarantees of the grounded buses hold: the pushes there
+come from the global terms or from AIRs that rely on nothing. Then, by induction over the AIRs in
+order, every instance meets its requirements and its spec. A guarantee an AIR relies on follows,
+by balance, from the requirements of the pushes of the same message, which come from the global
+terms, from earlier AIRs, or from AIRs that meet them by their constraints alone, helped by the
+grounded buses for the messages they leave out. Finally every requirement holds, so by balance
+every guarantee holds, also on the buses no AIR relied on. On the counted buses, balance gives
+the rest (`matched`). -/
 theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     fs.system.Soundness fs.channels (fun k => (fs.formal k).Spec) fs.countedBuses
       (fun k => (fs.formal k).ledgerPushes) (fun k => (fs.formal k).ledgerPulls) := by
@@ -240,6 +255,30 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     intro y hy
     rw [List.mem_filter, decide_eq_true_eq] at hy
     exact reqs y hy.1 hy.2
+  -- an AIR that relies on nothing meets its requirements by its constraints alone
+  have unguarded : ∀ k, (fs.formal k).guaranteeBuses = [] → ∀ inst ∈ w.instances k,
+      fs.system.airs[k].Requirements fs.channels inst := by
+    intro k hk inst h_inst
+    have sound := (fs.formal k).soundness
+    rw [formal_air] at sound
+    refine (sound inst (constraints k inst h_inst) fun x _ h => ?_).1
+    rw [hk] at h
+    exact absurd h List.not_mem_nil
+  -- phase 0: the guarantees of a grounded bus hold, as every push there comes from the global
+  -- terms, from an AIR that relies on nothing or from one that meets them by its constraints alone
+  have grounded : ∀ x ∈ w.interactions publics, fs.Grounded x.busId →
+      x.Guarantees (fs.channels x.busId) publics := by
+    intro x hx h_ground
+    apply guarantees_of_pushes x hx
+    intro y hy hy_bus _ _ _
+    rw [← hy_bus]
+    rcases System.Witness.mem_interactions.1 hy with hy' | ⟨k', inst', h_inst', hy'⟩
+    · exact global y hy'
+    rw [← hpub k' inst' h_inst']
+    by_cases h_req : y.busId ∈ (fs.formal k').requirementBuses
+    · exact unguarded k' (h_ground k' (hy_bus ▸ h_req)) inst' h_inst' y hy'
+    · exact (fs.formal k').requirementBuses_complete inst' (by
+        rw [formal_air]; exact constraints k' inst' h_inst') y (by rwa [formal_air]) h_req
   -- phase 1: every instance of the AIR at position `k` meets its requirements and its spec,
   -- by strong induction on `k`
   have key : ∀ n (k : Fin fs.system.airs.length), k.val = n → ∀ inst ∈ w.instances k,
@@ -250,28 +289,41 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     intro k hk
     have sound := (fs.formal k).soundness
     rw [formal_air] at sound
-    -- the requirements of an interaction on a bus AIR `k` relies on: it comes from the global
-    -- terms, from an earlier AIR or from an AIR that meets them by its constraints alone
+    -- the requirements of an interaction with a message AIR `k` relies on: it comes from the
+    -- global terms, from an earlier AIR or from an AIR that meets them without that message's
+    -- guarantees
     have reqs : ∀ y ∈ w.interactions publics, y.busId ∈ (fs.formal k).guaranteeBuses →
+        (fs.formal k).guaranteeMsgs y.busId y.msg →
         y.Requirements (fs.channels y.busId) publics := by
-      intro y hy h_relied
+      intro y hy h_relied h_msg
       rcases System.Witness.mem_interactions.1 hy with hy' | ⟨k', inst', h_inst', hy'⟩
       · exact global y hy'
       rw [← hpub k' inst' h_inst']
+      have hc : (fs.formal k').air.ConstraintsHold inst' := by
+        rw [formal_air]; exact constraints k' inst' h_inst'
+      have hy'' : y ∈ (fs.formal k').air.interactions inst' := by rwa [formal_air]
       by_cases h_req : y.busId ∈ (fs.formal k').requirementBuses
-      · -- an AIR that adds requirements to this bus comes earlier
-        exact (ih k'.val (hk ▸ ordered k k' y.busId h_relied h_req) k' rfl inst' h_inst').1 y hy'
+      · by_cases h_req_msg : (fs.formal k').requirementMsgs y.busId y.msg
+        · -- an AIR that may add requirements to this message comes earlier
+          exact (ih k'.val (hk ▸ ordered.order k k' y.busId h_relied h_req y.msg h_msg h_req_msg)
+            k' rfl inst' h_inst').1 y hy'
+        · -- an AIR that leaves the message out meets them with its grounded guarantees
+          refine (fs.formal k').requirementMsgs_complete inst' hc (fun x hx h_bus _ => ?_) y hy''
+            h_req h_req_msg
+          rw [formal_air] at hx
+          rw [hpub k' inst' h_inst']
+          exact grounded x (System.Witness.mem_interactions.2 (.inr ⟨k', inst', h_inst', hx⟩))
+            (ordered.grounded k' x.busId h_bus)
       · -- any other AIR meets them by its constraints alone
-        exact (fs.formal k').requirementBuses_complete inst' (by
-          rw [formal_air]; exact constraints k' inst' h_inst') y (by rwa [formal_air]) h_req
+        exact (fs.formal k').requirementBuses_complete inst' hc y hy'' h_req
     intro inst h_inst
     refine sound inst (constraints k inst h_inst) ?_
-    intro x hx h_relied
+    intro x hx h_relied h_msg
     rw [hpub k inst h_inst]
     apply guarantees_of_pushes x (System.Witness.mem_interactions.2 (.inr ⟨k, inst, h_inst, hx⟩))
-    intro y hy hy_bus _ _ _
+    intro y hy hy_bus hy_msg _ _
     rw [← hy_bus]
-    exact reqs y hy (by rw [hy_bus]; exact h_relied)
+    exact reqs y hy (by rw [hy_bus]; exact h_relied) (by rw [hy_bus, hy_msg]; exact h_msg)
   -- phase 2: every requirement holds, so every guarantee does
   refine ⟨fun x hx => ?_, fun k inst h_inst => (key _ k rfl inst h_inst).2,
     fun bus h_bus => fs.matched publics w constraints balanced h_bus⟩

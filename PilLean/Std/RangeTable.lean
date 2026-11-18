@@ -62,6 +62,25 @@ theorem rangeCheck_requirements {min max : ℕ} {channels : Channels (ZMod p)}
       publics :=
   BusTerm.assumes_requirements h_channel rfl (by simp)
 
+/-- What a range check with a selector lets its AIR assume where the selector is 1. -/
+theorem rangeCheck_guarantees_sel {min max : ℕ} {channels : Channels (ZMod p)}
+    (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
+    {e sel : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
+    (hsel : sel.eval env i = 1)
+    (g : ((rangeCheck e min max sel).eval env i).Guarantees
+      (channels (rangeCheck e min max sel).busId) publics) :
+    min ≤ (e.eval env i).val ∧ (e.eval env i).val ≤ max := by
+  simpa [rangeChannel] using BusTerm.assumes_guarantees h_channel rfl (by simpa using hsel) rfl g
+
+/-- A range check whose selector is 0 or 1 is a pull: it adds no requirement. -/
+theorem rangeCheck_requirements_sel {min max : ℕ} {channels : Channels (ZMod p)}
+    (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
+    (e sel : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p}
+    (hsel : sel.eval env i = 0 ∨ sel.eval env i = 1) :
+    ((rangeCheck e min max sel).eval env i).Requirements
+      (channels (rangeCheck e min max sel).busId) publics :=
+  BusTerm.assumes_requirements h_channel rfl (by simpa using hsel)
+
 /-- The value of `RANGE` on row `i`: `min, …, max`, then `max` on every remaining row. -/
 def rangeValue (min max i : ℕ) : ℕ := min + Min.min i (max - min)
 

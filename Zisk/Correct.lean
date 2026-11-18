@@ -470,9 +470,7 @@ theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
       simp at hext
     have hop' : (prog.at (pcVal inst j)).op = OP_PUBOUT := by
       have hmod := hv.external hext'
-      have : (prog.at (pcVal inst j)).op < 2 ^ 8 := by
-        simp [modelledOps, OP_ADD, OP_XOR, OP_AND, OP_LTU, OP_LT, OP_EQ, OP_PUBOUT] at hmod
-        omega
+      have : (prog.at (pcVal inst j)).op < 2 ^ 8 := lt_of_mem_modelledOps hmod
       rw [hO] at hop
       exact natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) hop
     refine ⟨hext', hop', ?_, ?_⟩

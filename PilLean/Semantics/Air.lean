@@ -111,10 +111,13 @@ def eval (env : Env F) (i : ℕ) : Expr → F
 @[simp] lemma eval_neg' (env : Env F) (i : ℕ) (a : Expr) :
     (Expr.neg a).eval env i = -a.eval env i := rfl
 @[simp] lemma eval_ofNat (env : Env F) (i n : ℕ) [n.AtLeastTwo] :
-    (OfNat.ofNat n : Expr).eval env i = (OfNat.ofNat n : F) := by
+    (no_index (OfNat.ofNat n : Expr)).eval env i = (OfNat.ofNat n : F) := by
   change ((n : ℤ) : F) = _
   rw [Int.cast_natCast]
   rfl
+@[simp] lemma eval_natCast (env : Env F) (i n : ℕ) : (n : Expr).eval env i = (n : F) := by
+  change ((n : ℤ) : F) = _
+  rw [Int.cast_natCast]
 @[simp] lemma eval_zero (env : Env F) (i : ℕ) : (0 : Expr).eval env i = 0 := by
   change ((0 : ℤ) : F) = 0
   simp

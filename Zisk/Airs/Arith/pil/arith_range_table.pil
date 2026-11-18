@@ -1,0 +1,35 @@
+const int ARITH_RANGE_CARRY = 100;
+
+airtemplate ArithRangeTable(const int N) {
+    const int MIN_CARRY_RANGE = -262142;
+    const int MAX_CARRY_RANGE = 262142;
+    const int CARRY_RANGE_SIZE = MAX_CARRY_RANGE - MIN_CARRY_RANGE + 1;
+
+    const int FULL = 2**16;
+    const int POS = 2**15;
+    const int NEG = 2**15;
+
+    const int FULL_RANGES = 12;
+    const int POS_RANGES = 3;
+    const int NEG_RANGES = 5;
+
+    const int ROWS = FULL_RANGES * FULL + POS_RANGES * POS + NEG_RANGES * NEG + CARRY_RANGE_SIZE;
+
+    col fixed RANGE_ID = [1:FULL, 3:FULL..6:FULL, 8:FULL, 10:FULL..12:FULL, 14:FULL, 16:FULL, 18:FULL,
+                          9:POS, 13:POS, 15:POS,
+                          0:NEG, 2:NEG, 7:NEG, 17:NEG, 19:NEG,
+                          ARITH_RANGE_CARRY...];
+
+    col fixed RANGE_VALUES = [[0x0000..0xFFFF]:FULL_RANGES,
+                              [0x0000..0x7FFF]:POS_RANGES,
+                              [0x8000..0xFFFF]:NEG_RANGES,
+                              [MIN_CARRY_RANGE..MAX_CARRY_RANGE]...];
+
+    col witness multiplicity;
+
+    lookup_proves(ARITH_RANGE_TABLE_ID, [RANGE_ID, RANGE_VALUES], multiplicity);
+}
+
+function arith_range_table_assumes(const expr range_type, const expr value) {
+    lookup_assumes(ARITH_RANGE_TABLE_ID, [range_type, value]);
+}
