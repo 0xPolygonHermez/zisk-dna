@@ -387,4 +387,49 @@ theorem bytesN_bytes (x : ℕ) : ∀ n : ℕ, bytesN (fun k => x / 256 ^ k % 256
   | n + 1 => by
     rw [bytesN, bytesN_bytes x n, pow_succ, Nat.mod_mul, mul_comm (256 ^ n)]
 
+/-! ## Windows of bytes -/
+
+/-- A number of bytes reads its bytes only. -/
+theorem bytesN_congr {x y : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k = y k) → bytesN x n = bytesN y n
+  | 0, _ => rfl
+  | n + 1, h => by
+    rw [bytesN, bytesN, bytesN_congr fun k hk => h k (by omega), h n (by omega)]
+
+/-- A number of zero bytes is 0. -/
+theorem bytesN_zeros {x : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k = 0) → bytesN x n = 0
+  | 0, _ => rfl
+  | n + 1, h => by rw [bytesN, bytesN_zeros fun k hk => h k (by omega), h n (by omega)]; rfl
+
+/-- `m + n` bytes: the first `m`, then the next `n` above them. -/
+theorem bytesN_split (x : ℕ → ℕ) (m : ℕ) : ∀ n : ℕ,
+    bytesN x (m + n) = bytesN x m + 256 ^ m * bytesN (fun k => x (m + k)) n
+  | 0 => by simp [bytesN]
+  | n + 1 => by
+    rw [← Nat.add_assoc, bytesN, bytesN_split x m n, bytesN, pow_add]
+    ring
+
+/-- **A window of bytes.** The bytes `o .. o + w - 1` of a number of `n ≥ o + w` bytes, read with
+a division and a remainder. -/
+theorem bytesN_window {x : ℕ → ℕ} {n o w : ℕ} (hx : ∀ k < n, x k < 256) (h : o + w ≤ n) :
+    bytesN x n / 256 ^ o % 256 ^ w = bytesN (fun k => x (o + k)) w := by
+  have hlow := bytesN_lt (x := x) (n := o) fun k hk => hx k (by omega)
+  have hmid := bytesN_lt (x := fun k => x (o + k)) (n := w) fun k hk => hx _ (by omega)
+  rw [show n = o + (w + (n - o - w)) by omega, bytesN_split x o, bytesN_split _ w,
+    Nat.add_mul_div_left _ _ (by positivity), Nat.div_eq_of_lt hlow, zero_add,
+    Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hmid]
+
+/-- **A window of bytes, replaced.** Changing the bytes `o .. o + w - 1` of a number of `n ≥ o + w`
+bytes to those of `v` takes its window out and puts `v` in. -/
+theorem bytesN_replace {x y : ℕ → ℕ} {n o w : ℕ} (hx : ∀ k < n, x k < 256) (h : o + w ≤ n)
+    (hout : ∀ k < n, (k < o ∨ o + w ≤ k) → y k = x k) :
+    bytesN y n + bytesN x n / 256 ^ o % 256 ^ w * 256 ^ o =
+      bytesN x n + bytesN (fun k => y (o + k)) w * 256 ^ o := by
+  rw [bytesN_window hx h]
+  rw [show n = o + (w + (n - o - w)) by omega, bytesN_split y o, bytesN_split x o,
+    bytesN_split (fun k => y (o + k)) w, bytesN_split (fun k => x (o + k)) w,
+    bytesN_congr (n := o) (fun k hk => hout k (by omega) (.inl hk)),
+    bytesN_congr (n := n - o - w) (x := fun k => y (o + (w + k))) (y := fun k => x (o + (w + k)))
+      (fun k hk => hout _ (by omega) (.inr (by omega)))]
+  ring
+
 end PilLean.Utils

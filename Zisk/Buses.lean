@@ -35,4 +35,10 @@ def BINARY_TABLE_BUS_ID : ℕ := 125
 /-- The bus ID of the binary extension table. -/
 def BINARY_EXTENSION_TABLE_BUS_ID : ℕ := 124
 
+/-- The bus ID of MemAlign's program ROM. -/
+def MEMORY_ALIGN_ROM_BUS_ID : ℕ := 133
+
+/-- The bus ID of the table of pairs of bytes. -/
+def DUAL_RANGE_BYTE_BUS_ID : ℕ := 88
+
 end Zisk

@@ -187,8 +187,8 @@ structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels
   /-- On the buses of `requirementBuses`, the messages whose requirements may depend on its
   guarantees: every message, unless the AIR narrows it. -/
   requirementMsgs : ℕ → Array F → Prop := fun _ _ => True
-  /-- The buses whose guarantees `requirementMsgs_complete` may use. The system must ground them
-  (`FormalSystem.Grounded`), so that their guarantees need no ordering argument. -/
+  /-- The buses whose guarantees `requirementMsgs_complete` and `ledger` may use. The system must
+  ground them (`FormalSystem.Grounded`), so that their guarantees need no ordering argument. -/
   groundBuses : List ℕ := []
   /-- On the buses of `requirementBuses`, the interactions whose messages `requirementMsgs`
   rejects meet their requirements by the AIR's constraints and its guarantees on `groundBuses`.
@@ -207,9 +207,12 @@ structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels
   pushes : ℕ → Instance F → List (Array F) := fun _ _ => []
   /-- The messages an instance pulls from each of the AIR's counted buses. -/
   pulls : ℕ → Instance F → List (Array F) := fun _ _ => []
-  /-- On each of its counted buses, an instance whose constraints hold has multiplicities `0`, `1`
-  and `-1` only, and pushes and pulls there what the AIR declares, up to order. -/
+  /-- On each of its counted buses, an instance whose constraints hold, and whose guarantees on its
+  grounded buses `groundBuses` hold, has multiplicities `0`, `1` and `-1` only, and pushes and pulls
+  there what the AIR declares, up to order. The grounded buses are those of tables: an AIR may need
+  a table to know its multiplicities, as MemAlign needs its ROM. -/
   ledger : ∀ bus ∈ countedBuses, ∀ inst : Instance F, air.ConstraintsHold inst →
+      air.Guarantees channels groundBuses inst →
       UnitMultsOn bus (air.interactions inst) ∧
       (pushesOn bus (air.interactions inst)).Perm (pushes bus inst) ∧
       (pullsOn bus (air.interactions inst)).Perm (pulls bus inst) := by

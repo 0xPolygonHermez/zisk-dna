@@ -898,7 +898,7 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
   countedBuses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
   pushes := Mem.pushes N
   pulls := Mem.pulls N
-  ledger _ hbus _ hc := memAir_ledger hp hN hbus hc
+  ledger _ hbus _ hc _ := memAir_ledger hp hN hbus hc
 
 end
 

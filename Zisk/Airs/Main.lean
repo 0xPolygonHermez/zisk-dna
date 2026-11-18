@@ -1360,6 +1360,6 @@ def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   countedBuses := [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID]
   pushes := Main.pushes N
   pulls := Main.pulls N
-  ledger _ hbus _ hc := mainAir_ledger hbus hc
+  ledger _ hbus _ hc _ := mainAir_ledger hbus hc
 
 end Zisk
