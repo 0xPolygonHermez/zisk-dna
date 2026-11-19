@@ -325,8 +325,8 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
 /-- The ZisK system is ordered. -/
 theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     (ziskSystem (p := p) N M hM prog hprog).Ordered := by
-  -- only Arith narrows its requirements, with the arithmetic table, which only the table adds
-  -- requirements to, and the table relies on nothing
+  -- only Arith narrows its requirements, with the arithmetic table, and Main's ledger uses the ROM;
+  -- only the tables add requirements to them, and they rely on nothing
   refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
   swap
   · have hk : k < 15 := by simpa [FormalSystem.system, ziskSystem] using hk
@@ -334,15 +334,18 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
       simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
         binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
         arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal] at h
-    subst h
-    rintro ⟨k', hk'⟩ h_req
-    have hk' : k' < 15 := by simpa [FormalSystem.system, ziskSystem] using hk'
-    interval_cases k' <;>
-      simp_all [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
-        binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
-        arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal, Air.buses, rangeTableAir, binaryTableAir, romAir, arithTableAir,
-        arithRangeTableAir, binaryExtensionTableAir, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-        BINARY_TABLE_BUS_ID, BINARY_EXTENSION_TABLE_BUS_ID, ROM_BUS_ID, OPERATION_BUS_ID]
+    -- Main's ledger uses the ROM, which only the ROM adds requirements to
+    all_goals
+      subst h
+      rintro ⟨k', hk'⟩ h_req
+      have hk' : k' < 15 := by simpa [FormalSystem.system, ziskSystem] using hk'
+      interval_cases k' <;>
+        simp_all [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
+          binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
+          arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal, Air.buses,
+          rangeTableAir, binaryTableAir, romAir, arithTableAir, arithRangeTableAir,
+          binaryExtensionTableAir, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
+          BINARY_TABLE_BUS_ID, BINARY_EXTENSION_TABLE_BUS_ID, ROM_BUS_ID, OPERATION_BUS_ID]
   rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg h_msg h_req_msg
   have hi : i < 15 := by simpa [FormalSystem.system, ziskSystem] using hi
   have hj : j < 15 := by simpa [FormalSystem.system, ziskSystem] using hj
@@ -404,9 +407,9 @@ theorem ziskSystem_main_spec (accepts : (ziskSystem (p := p) N M hM prog hprog).
   ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
     accepts).2.1 (mainIndex N M hM prog hprog)
 
-/-- In every accepted witness, every Mem instance establishes `MemBounds`. -/
+/-- In every accepted witness, every Mem instance establishes `MemBounds` and `MemRegion`. -/
 theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
-    ∀ inst ∈ w.instances (memIndex N M hM prog hprog), MemBounds M inst :=
+    ∀ inst ∈ w.instances (memIndex N M hM prog hprog), MemBounds M inst ∧ MemRegion M inst :=
   ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
     accepts).2.1 (memIndex N M hM prog hprog)
 

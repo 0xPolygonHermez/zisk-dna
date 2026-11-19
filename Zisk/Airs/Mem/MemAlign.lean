@@ -494,19 +494,6 @@ structure Lines (N : ℕ) (inst : Instance (ZMod p)) (L : ℕ → ℕ) : Prop wh
   row : ∀ i < N, RowLine N inst i (L i)
   constraints : (memAlignAir N).ConstraintsHold inst
 
-/-- Two integers whose casts agree, and that are close, are equal. -/
-theorem int_cast_inj {a b : ℤ} (h : (a : ZMod p) = (b : ZMod p)) (hab : |a - b| < p) : a = b := by
-  rw [ZMod.intCast_eq_intCast_iff_dvd_sub] at h
-  obtain ⟨c, hc⟩ := h
-  rcases lt_trichotomy c 0 with hc0 | rfl | hc0
-  · have : (p : ℤ) * c ≤ -p := by nlinarith
-    rw [abs_lt] at hab
-    omega
-  · omega
-  · have : (p : ℤ) ≤ p * c := by nlinarith
-    rw [abs_lt] at hab
-    omega
-
 variable {N : ℕ} {inst : Instance (ZMod p)} {L : ℕ → ℕ}
 
 /-- The program counter goes from row to row: the next row's line has the `PC` this row's jumps
@@ -524,7 +511,7 @@ theorem Lines.pc_next (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i 
   rw [a.pc, b.pc] at e
   have bounds := memAlignLine_bounds _ a.line
   have bounds' := memAlignLine_bounds _ b.line
-  apply int_cast_inj (p := p)
+  apply intCast_inj (p := p)
   · push_cast
     rw [← e]
     ring

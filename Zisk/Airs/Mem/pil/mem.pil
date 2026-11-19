@@ -1,6 +1,26 @@
-airtemplate Mem(const int N, const int RC = 2) {
+airtemplate Mem(const int N, const int RC = 2, const int bytes = 8, const int base_address = 0,
+                const int size_mb = 4096) {
     const expr SEGMENT_L1 = get_L1();
     const expr SEGMENT_LAST = SEGMENT_L1';
+
+    // In this air an address is a word address (internal): on the bus it is multiplied by `bytes`
+    // to get the byte address.
+    assert(bytes == 8);
+    assert(size_mb <= 4096);
+
+    // SECURITY: the rows of a segment cannot wrap its addresses around the field.
+    //
+    // The region checks below bound only the first and the last address of a segment. Within it,
+    // the increment constraint lets each row raise the address by at most 2^38 (a 22-bit and a
+    // 16-bit chunk, plus one), as a relation in the field. So every address of the segment lies
+    // between the two ends only if the increments of its N rows cannot reach p: the first address
+    // is below 2^32, and N * 2^38 + 2^34 < p keeps the whole climb below p. With N <= 2^24 it is
+    // 2^62 + 2^34, below the Goldilocks prime.
+    assert(N <= 2**24);
+
+    const expr mem_size = size_mb * 1024 * 1024;
+    const expr internal_base_address = base_address / bytes;
+    const expr internal_end_address = (base_address + mem_size - 1) / bytes;
 
     airval segment_number;
     airval is_first_segment;
@@ -43,8 +63,27 @@ airtemplate Mem(const int N, const int RC = 2) {
     direct_update_proves(MEMORY_CONTINUATION_ID, [segment_number + 1, 0,
         segment_last_addr, segment_last_step, ...segment_last_value], sel: 1 - is_last_segment);
 
-    // Open the cycle of segments, once. The log starts empty.
-    direct_global_update_proves(MEMORY_CONTINUATION_ID, [0, 1, 0, 0, 0, 0]);
+    // Open the cycle of segments, once. The log starts empty, at the region's first word.
+    direct_global_update_proves(MEMORY_CONTINUATION_ID, [0, 1, internal_base_address, 0, 0, 0]);
+
+
+    // REGION
+
+    // For security, ensure that the first address has the correct value to prevent adding a large
+    // number of instances that could cause an "overflow" in the prime field. The distances may be
+    // up to 2^32, so each is checked "positive" in two chunks of 16 bits.
+    airval distance_base[2];
+    segment_previous_addr - internal_base_address === distance_base[0] + 0x10000 * distance_base[1];
+    range_check(expression: distance_base[0], min: 0, max: 0xFFFF);
+    range_check(expression: distance_base[1], min: 0, max: 0xFFFF);
+
+    // Final memory control: the last address must be within the memory area. Since the initial
+    // address is inside the memory area and addresses are either equal or incremental, if the last
+    // address is within the memory area, all addresses are guaranteed to be inside as well.
+    airval distance_end[2];
+    internal_end_address - segment_last_addr === distance_end[0] + 0x10000 * distance_end[1];
+    range_check(expression: distance_end[0], min: 0, max: 0xFFFF);
+    range_check(expression: distance_end[1], min: 0, max: 0xFFFF);
 
 
     // ORDER OF THE ACCESSES
@@ -99,7 +138,7 @@ airtemplate Mem(const int N, const int RC = 2) {
     // Once a row is padding, so is every row after it, and it repeats the row before
     (1 - SEGMENT_LAST) * is_padding * is_access' === 0;
 
-    // We set the previou
+    // A padding row repeats the address, step and value of the row before it
     const expr padding_addr = SEGMENT_L1 * (segment_previous_addr - 'addr) + 'addr;
     is_padding * (addr - padding_addr) === 0;
     is_padding * (step - previous_step) === 0;
@@ -108,8 +147,9 @@ airtemplate Mem(const int N, const int RC = 2) {
     }
 
     const expr mem_op = wr * (MEMORY_STORE_OP - MEMORY_LOAD_OP) + MEMORY_LOAD_OP;
-    // On the bus, the address is a byte address: the word address times 8, the bytes of a word.
-    permutation_proves(MEMORY_ID, [mem_op, addr * 8, step, 8, ...value], sel: is_access);
+    // On the bus, the address is a byte address: the word address times `bytes`, the bytes of a
+    // word.
+    permutation_proves(MEMORY_ID, [mem_op, addr * bytes, step, bytes, ...value], sel: is_access);
 }
 
 // Helpers for main

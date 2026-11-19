@@ -11,10 +11,9 @@ at the byte addresses of their words, are the same, up to order (`ziskSystem_mem
 the words that hold them, Main's accesses are Mem's (`ziskSystem_memPermWords`).
 
 An access travels as the message `[op, addr, step, 8, ...value]` (`accessMsg`), at a byte address,
-and is read back from it (`msgAccess`) when its address and step are below `p`. Main's byte addresses
-are multiples of 8, the instruction's offsets, and Mem's are `8 · addr`: as 8 is invertible in the
-field, they meet only at Mem's word addresses, which the bus so bounds
-(`ziskSystem_mem_accessBounds`).
+and is read back from it (`msgAccess`) when its address and step are below `p`. Mem's word addresses
+are below `2²⁹` by its region checks, and its steps below `2³⁸`, as each of its accesses is one Main
+makes at a step of the run (`ziskSystem_mem_accessBounds`).
 -/
 
 namespace Zisk
@@ -53,7 +52,7 @@ Main's accesses are those of Mem's, up to order. This is System Soundness on a c
 ledgers, Mem pushes its accesses there, Main pulls its own, and nothing else is on the bus. -/
 theorem ziskSystem_memMsgPerm
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
-    (((w.instances (mainIndex N M hM prog hprog)).flatMap (Main.accesses N)).map accessMsg).Perm
+    ((w.instances (mainIndex N M hM prog hprog)).flatMap (Main.msgs N)).Perm
       (((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.accesses M)).map
         fun x => accessMsg (toBytes x)) := by
   -- no global term is on the memory bus
@@ -94,7 +93,7 @@ theorem ziskSystem_memMsgPerm
       (ziskSystem_formal_mem N M hM prog hprog).2.1, Mem.pushes]
   have hn : ((ziskSystem (p := p) N M hM prog hprog).formal
       (mainIndex N M hM prog hprog)).ledgerPulls MEMORY_BUS_ID =
-      fun inst => (Main.accesses N inst).map accessMsg := by
+      fun inst => Main.msgs N inst := by
     funext inst
     simp [FormalAir.ledgerPulls, (ziskSystem_formal_main N M hM prog hprog).1,
       (ziskSystem_formal_main N M hM prog hprog).2.2, Main.pulls, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID]
@@ -102,16 +101,14 @@ theorem ziskSystem_memMsgPerm
   rw [System.Witness.pushed_eq_single _ _ _ _ _ hpush,
     System.Witness.pulled_eq_single _ _ _ _ _ hpull, pushesOn_eq_nil hglobal,
     pullsOn_eq_nil hglobal, hm, hn, List.nil_append, List.nil_append] at h
-  rw [List.map_flatMap, List.map_flatMap]
+  rw [List.map_flatMap]
   exact h.symm
 
-/-- Main's accesses are at 32-bit byte addresses, multiples of 8, the instruction's offsets, and at
-steps below `2³⁸`, for `0 < N ≤ MAX_STEPS` rows per instance. -/
+/-- Main's accesses are at steps below `2³⁸`, for `0 < N ≤ MAX_STEPS` rows per instance. -/
 theorem ziskSystem_mainAccess_bounds (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∀ inst ∈ w.instances (mainIndex N M hM prog hprog), ∀ x ∈ Main.accesses N inst,
-      x.addr < 2 ^ 32 ∧ x.addr % 8 = 0 ∧ x.step < 2 ^ 38 := by
-  have hp := (Fact.out : 2 ^ 36 < p)
+      x.step < 2 ^ 38 := by
   intro inst hinst x hx
   obtain ⟨j, hj, hx⟩ := List.mem_flatMap.1 hx
   have hj := List.mem_range.1 hj
@@ -120,68 +117,78 @@ theorem ziskSystem_mainAccess_bounds (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
   have hseg := steps_le_max hN hN_max (spec.segment hN)
   have hmax : MAX_STEPS = 2 ^ 36 := rfl
   have hjN : (inst.airval 1).val * N + j < 2 ^ 36 := by omega
-  -- the address: an offset of the instruction, below `2³²` and a multiple of 8
-  obtain ⟨hv, -, -, hAM, hBM, hSM, hA, hB, hS⟩ := spec.reads j hj
-  have off (n : ℕ) (h : n < 2 ^ 32) : ((n : ZMod p)).val = n := val_natCast_of_lt (by omega)
-  have flag {f : Bool} {x : ZMod p} (hx : x = 1) (e : x = (f.toNat : ZMod p)) : f = true := by
-    cases f
-    · rw [e] at hx; simp at hx
-    · rfl
-  have m32 (n : ℕ) (h : n % 8 = 0) : n % 2 ^ 32 % 8 = 0 := by omega
-  simp only [Main.rowAccesses, List.mem_append] at hx
-  rcases hx with (hx | hx) | hx <;> split_ifs at hx with hsel <;> simp at hx <;> subst hx <;>
-    refine ⟨?_, ?_, by simp only [Main.memStepVal]; omega⟩
-  · rw [hA, off _ (Nat.mod_lt _ (by norm_num))]; exact Nat.mod_lt _ (by norm_num)
-  · rw [hA, off _ (Nat.mod_lt _ (by norm_num))]; exact m32 _ (hv.aAligned (flag hsel hAM))
-  · rw [hB, off _ (Nat.mod_lt _ (by norm_num))]; exact Nat.mod_lt _ (by norm_num)
-  · rw [hB, off _ (Nat.mod_lt _ (by norm_num))]; exact m32 _ (hv.bAligned (flag hsel hBM))
-  · rw [hS, off _ hv.storeOffset]; exact hv.storeOffset
-  · rw [hS, off _ hv.storeOffset]; exact hv.storeAligned (flag hsel hSM)
+  simp only [Main.rowAccesses, Main.rowAccessesW, List.map_append, List.mem_append] at hx
+  rcases hx with (hx | hx) | hx <;> split_ifs at hx <;> simp at hx <;> subst hx <;>
+    simp only [Main.memStepVal] <;> omega
 
-/-- **What the memory bus bounds.** Every access Mem holds is one Main makes, at the byte address of
-its word, so the selected rows of Mem have word addresses below `2²⁹` and steps below `2³⁸`: Mem
-need not range-check them. Main's byte address is a multiple of 8, `8w`, and Mem's is `8 · addr`, so
-`addr = w`, as 8 is invertible in the field. -/
-theorem ziskSystem_mem_accessBounds (hp : 2 ^ 39 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+/-- **Main's accesses are of words.** Every message Main pulls is one Mem pushes, of 8 bytes, so
+every access Main makes is of 8 bytes: an indirect one has `ind_width = 8`. -/
+theorem ziskSystem_mainWidths
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∀ inst ∈ w.instances (mainIndex N M hM prog hprog), ∀ j < N,
+      ∀ y ∈ Main.rowAccessesW N inst j, y.2 = 8 := by
+  intro inst hinst j hj y hy
+  have hmem : accessMsgW y.1 y.2 ∈
+      (w.instances (mainIndex N M hM prog hprog)).flatMap (Main.msgs N) :=
+    List.mem_flatMap.2 ⟨inst, hinst, List.mem_flatMap.2 ⟨j, List.mem_range.2 hj,
+      List.mem_map.2 ⟨y, hy, rfl⟩⟩⟩
+  obtain ⟨z, -, e⟩ := List.mem_map.1 ((ziskSystem_memMsgPerm accepts).subset hmem)
+  have := congrArg (·[3]?) e
+  simpa [accessMsg, accessMsgW] using this.symm
+
+/-- With every width 8, Main's messages are those of its accesses, as words. -/
+theorem ziskSystem_mainMsgs
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (w.instances (mainIndex N M hM prog hprog)).flatMap (Main.msgs N) =
+      ((w.instances (mainIndex N M hM prog hprog)).flatMap (Main.accesses N)).map accessMsg := by
+  rw [List.map_flatMap]
+  apply List.flatMap_congr
+  intro inst hinst
+  rw [Main.msgs, Main.accesses, List.map_flatMap]
+  apply List.flatMap_congr
+  intro j hj
+  rw [Main.rowMsgs, Main.rowAccesses, List.map_map]
+  apply List.map_congr_left
+  intro y hy
+  simp only [Function.comp_apply]
+  rw [ziskSystem_mainWidths accepts inst hinst j (List.mem_range.1 hj) y hy, accessMsgW_eight]
+
+/-- **What bounds Mem's accesses.** The selected rows of Mem have word addresses below `2²⁹`, by
+its region checks, with fewer than `(p - 2³⁴) / 2³⁸` rows per instance (`Mem.addr_le`); and steps
+below `2³⁸`, as every access Mem holds is one Main makes, at a step of the run. -/
+theorem ziskSystem_mem_accessBounds (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
+    (hN_max : N ≤ MAX_STEPS)
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       Mem.addrVal inst i < 2 ^ 29 ∧ Mem.stepVal inst i < 2 ^ 38 := by
   intro inst hinst i hi hs
+  obtain ⟨hb, hr⟩ := ziskSystem_mem_bounds accepts inst hinst
+  -- the address, by the region checks
+  have ha := Mem.addr_le hpM hM (accepts.1 _ inst hinst) hb hr i hi
+  refine ⟨by omega, ?_⟩
   -- its message is that of an access Main makes
   have hmem : accessMsg (toBytes (Mem.access inst i)) ∈
       ((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.accesses M)).map
         fun x => accessMsg (toBytes x) :=
     List.mem_map.2 ⟨_, List.mem_flatMap.2 ⟨inst, hinst,
       List.mem_map.2 ⟨i, List.mem_filter.2 ⟨List.mem_range.2 hi, by simp [hs]⟩, rfl⟩⟩, rfl⟩
-  obtain ⟨y, hy, e⟩ := List.mem_map.1 ((ziskSystem_memMsgPerm accepts).symm.subset hmem)
+  have hperm := ziskSystem_memMsgPerm accepts
+  rw [ziskSystem_mainMsgs accepts] at hperm
+  obtain ⟨y, hy, e⟩ := List.mem_map.1 (hperm.symm.subset hmem)
   obtain ⟨jnst, hjnst, hy⟩ := List.mem_flatMap.1 hy
-  obtain ⟨ya, yal, ys⟩ := ziskSystem_mainAccess_bounds hN hN_max accepts jnst hjnst y hy
-  -- the address and step are read back from the message
+  have ys := ziskSystem_mainAccess_bounds hN hN_max accepts jnst hjnst y hy
+  -- the step is read back from the message
   simp only [accessMsg, toBytes, Array.mk.injEq, List.cons.injEq] at e
-  obtain ⟨-, ea, es, -⟩ := e
-  have ha : Mem.addrVal inst i < p := ZMod.val_lt _
+  obtain ⟨-, -, es, -⟩ := e
   have hs' : Mem.stepVal inst i < p := ZMod.val_lt _
-  simp only [Mem.access] at ea es
-  -- `8 · (y.addr / 8) = 8 · addr` in the field, so the word addresses agree
-  have h8 : (8 : ZMod p) ≠ 0 := by
-    intro h
-    have := natCast_inj (p := p) (m := 8) (n := 0) (by omega) (by omega) (by simpa using h)
-    omega
-  have ew : ((y.addr / 8 : ℕ) : ZMod p) = (Mem.addrVal inst i : ZMod p) := by
-    apply mul_left_cancel₀ h8
-    have : ((y.addr : ℕ) : ZMod p) = 8 * ((y.addr / 8 : ℕ) : ZMod p) := by
-      rw [show y.addr = 8 * (y.addr / 8) by omega]; push_cast; rw [Nat.mul_div_cancel_left _ (by norm_num)]
-    rw [← this, ea]
-    push_cast
-    ring
-  have e1 : y.addr / 8 = Mem.addrVal inst i := natCast_inj (by omega) ha ew
+  simp only [Mem.access] at es
   have e2 : y.step = Mem.stepVal inst i := natCast_inj (by omega) hs' es
-  exact ⟨by omega, e2 ▸ ys⟩
+  exact e2 ▸ ys
 
 /-- **The memory bus.** In an accepted proof, with `0 < N ≤ MAX_STEPS` rows per Main instance and
 over a field `p > 2³⁹`, the accesses Main makes are those Mem holds, at the byte addresses of their
 words, up to order. -/
-theorem ziskSystem_memPerm (hp : 2 ^ 39 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+theorem ziskSystem_memPerm (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ((w.instances (mainIndex N M hM prog hprog)).flatMap (Main.accesses N)).Perm
       (((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.accesses M)).map toBytes) := by
@@ -194,6 +201,7 @@ theorem ziskSystem_memPerm (hp : 2 ^ 39 < p) (hN : 0 < N) (hN_max : N ≤ MAX_ST
     intro x hx
     exact msgAccess_accessMsg (hl x hx).1 (hl x hx).2
   have := (ziskSystem_memMsgPerm accepts).map msgAccess
+  rw [ziskSystem_mainMsgs accepts] at this
   rw [show (fun x => accessMsg (toBytes x)) = (accessMsg (p := p)) ∘ toBytes from rfl,
     ← List.map_map] at this
   rwa [back, back] at this
@@ -203,23 +211,45 @@ theorem ziskSystem_memPerm (hp : 2 ^ 39 < p) (hN : 0 < N) (hN_max : N ≤ MAX_ST
     obtain ⟨inst, hinst, hz⟩ := List.mem_flatMap.1 hz
     obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hz
     obtain ⟨hi, hs⟩ := List.mem_filter.1 hi
-    obtain ⟨ha, hst⟩ := ziskSystem_mem_accessBounds hp hN hN_max accepts inst hinst i
+    obtain ⟨ha, hst⟩ := ziskSystem_mem_accessBounds hpM hN hN_max accepts inst hinst i
       (List.mem_range.1 hi) (by simpa using hs)
     simp only [toBytes, Mem.access]
     exact ⟨by omega, by omega⟩
-  · -- Main's are below `2³²` and `2³⁸`
+  · -- Main's are field values, and its steps below `2³⁸`
     intro x hx
     obtain ⟨inst, hinst, hx⟩ := List.mem_flatMap.1 hx
-    obtain ⟨ha, -, hs⟩ := ziskSystem_mainAccess_bounds hN hN_max accepts inst hinst x hx
-    exact ⟨by omega, by omega⟩
+    have hs := ziskSystem_mainAccess_bounds hN hN_max accepts inst hinst x hx
+    obtain ⟨j, -, hx⟩ := List.mem_flatMap.1 hx
+    refine ⟨?_, by omega⟩
+    simp only [Main.rowAccesses, Main.rowAccessesW, List.map_append, List.mem_append] at hx
+    rcases hx with (hx | hx) | hx <;> split_ifs at hx <;> simp at hx <;> subst hx <;>
+      exact ZMod.val_lt _
+
+/-- **Main's accesses are at words.** Every access Main makes is one Mem holds, at the byte address
+of its word: a multiple of 8, below `2³²`. -/
+theorem ziskSystem_mainAccess_aligned (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
+    (hN_max : N ≤ MAX_STEPS)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∀ inst ∈ w.instances (mainIndex N M hM prog hprog), ∀ x ∈ Main.accesses N inst,
+      x.addr % 8 = 0 ∧ x.addr < 2 ^ 32 := by
+  intro inst hinst x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ((ziskSystem_memPerm hpM hN hN_max accepts).subset
+    (List.mem_flatMap.2 ⟨inst, hinst, hx⟩))
+  obtain ⟨jnst, hjnst, hy⟩ := List.mem_flatMap.1 hy
+  obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hy
+  obtain ⟨hi, hs⟩ := List.mem_filter.1 hi
+  obtain ⟨ha, -⟩ := ziskSystem_mem_accessBounds hpM hN hN_max accepts jnst hjnst i
+    (List.mem_range.1 hi) (by simpa using hs)
+  simp only [toBytes, Mem.access]
+  omega
 
 /-- **The memory bus, word by word.** The accesses Main makes, at the words that hold them, are those
 Mem holds, up to order. -/
-theorem ziskSystem_memPermWords (hp : 2 ^ 39 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+theorem ziskSystem_memPermWords (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     (((w.instances (mainIndex N M hM prog hprog)).flatMap (Main.accesses N)).map toWords).Perm
       ((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.accesses M)) := by
-  have := (ziskSystem_memPerm hp hN hN_max accepts).map toWords
+  have := (ziskSystem_memPerm hpM hN hN_max accepts).map toWords
   rwa [List.map_map, show toWords ∘ toBytes = (id : MemAccess (ZMod p × ZMod p) → _) from
     funext toWords_toBytes, List.map_id] at this
 

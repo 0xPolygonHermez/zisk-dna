@@ -1,5 +1,6 @@
 import Mathlib.Algebra.Field.ZMod
 import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Linarith
 
 /-!
 # Arithmetic in `ZMod p`
@@ -95,5 +96,18 @@ theorem val_le_one_of_bool [Fact p.Prime] {x : ZMod p} (h : x * (1 - x) = 0) : x
   · simp [h]
   · rw [sub_eq_zero] at h
     rw [← h, ZMod.val_one]
+
+/-- Two integers whose casts agree, and that are closer than `p`, are equal. -/
+theorem intCast_inj {a b : ℤ} (h : (a : ZMod p) = (b : ZMod p)) (hab : |a - b| < p) : a = b := by
+  rw [ZMod.intCast_eq_intCast_iff_dvd_sub] at h
+  obtain ⟨c, hc⟩ := h
+  rcases lt_trichotomy c 0 with hc0 | rfl | hc0
+  · have : (p : ℤ) * c ≤ -p := by nlinarith
+    rw [abs_lt] at hab
+    omega
+  · omega
+  · have : (p : ℤ) ≤ p * c := by nlinarith
+    rw [abs_lt] at hab
+    omega
 
 end PilLean.Utils

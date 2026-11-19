@@ -25,7 +25,8 @@ variable {p : ℕ}
 
 /-- The instruction programs fall back to where there is none: `FLAG` with no jump, which stays
 put. -/
-instance : Inhabited Instr := ⟨⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false⟩⟩
+instance : Inhabited Instr :=
+  ⟨⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8⟩⟩
 
 /-- A program from its instructions at their addresses. -/
 def Program.ofList (l : List (ℕ × Instr)) : Program where
@@ -37,7 +38,8 @@ def Program.ofList (l : List (ℕ × Instr)) : Program where
 def Program.atNat (prog : Program) (pc : ℕ) : Instr :=
   match (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false⟩
+  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
+    8⟩
 
 /-- With addresses below `p`, the instruction at `pc` is the one at the natural number `pc`. -/
 theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)
@@ -56,26 +58,28 @@ theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.add
 /-! ## The run over the naturals -/
 
 /-- A state of the machine over the naturals: the program counter, the last result, and the
-memory, as the words written to it at their byte addresses, latest first. -/
+memory, as the values written to it at their byte addresses, with their widths, latest first. -/
 structure NState where
   pc : ℕ
   c : ℕ
-  mem : List (ℕ × ℕ)
+  mem : List (ℕ × ℕ × ℕ)
 deriving DecidableEq
 
-/-- The byte at address `a`: that of the latest word written over it, little-endian, or 0. -/
-def memGet : List (ℕ × ℕ) → ℕ → ℕ
+/-- The byte at address `a`: that of the latest value written over it, little-endian, or 0. -/
+def memGet : List (ℕ × ℕ × ℕ) → ℕ → ℕ
   | [], _ => 0
-  | (b, v) :: l, a => if b ≤ a ∧ a < b + 8 then v / 256 ^ (a - b) % 256 else memGet l a
+  | (b, v, w) :: l, a => if b ≤ a ∧ a < b + w then v / 256 ^ (a - b) % 256 else memGet l a
 
-/-- The memory after the instruction stores its result `c`, if it does. -/
-def Instr.storeNat (ins : Instr) (l : List (ℕ × ℕ)) (c : ℕ) : List (ℕ × ℕ) :=
-  if ins.storeMem then (ins.storeOffset, c) :: l else l
+/-- The memory after the instruction stores its result `c`, if it does: its 8 bytes at its
+address, or its low `indWidth` bytes from `a + storeIndOffset`. -/
+def Instr.storeNat (ins : Instr) (a : ℕ) (l : List (ℕ × ℕ × ℕ)) (c : ℕ) : List (ℕ × ℕ × ℕ) :=
+  if ins.storeMem then (ins.storeOffset, c, 8) :: l
+  else if ins.storeInd then (indAddr a ins.storeIndOffset, c, ins.indWidth) :: l else l
 
 /-- Storing over the naturals is storing. -/
-theorem Instr.memGet_storeNat (ins : Instr) (l : List (ℕ × ℕ)) (c : ℕ) :
-    memGet (ins.storeNat l c) = ins.store (memGet l) c := by
-  funext a
+theorem Instr.memGet_storeNat (ins : Instr) (a : ℕ) (l : List (ℕ × ℕ × ℕ)) (c : ℕ) :
+    memGet (ins.storeNat a l c) = ins.store a (memGet l) c := by
+  funext x
   unfold Instr.storeNat Instr.store
   split_ifs <;> rfl
 
@@ -88,14 +92,15 @@ def Instr.nextPcInt (ins : Instr) (pc c flag : ℕ) : ℤ :=
 def stepPcInt (prog : Program) (s : NState) : ℤ :=
   let ins := prog.atNat s.pc
   let a := ins.srcA s.c (memGet s.mem)
-  let b := ins.srcB s.c (memGet s.mem)
+  let b := ins.srcB a s.c (memGet s.mem)
   ins.nextPcInt s.pc (ins.result a b) (ins.flag a b)
 
 /-- One step of the machine over the naturals. -/
 def stepNat (prog : Program) (s : NState) : NState :=
   let ins := prog.atNat s.pc
-  let c := ins.result (ins.srcA s.c (memGet s.mem)) (ins.srcB s.c (memGet s.mem))
-  ⟨(stepPcInt prog s).toNat, c, ins.storeNat s.mem c⟩
+  let a := ins.srcA s.c (memGet s.mem)
+  let c := ins.result a (ins.srcB a s.c (memGet s.mem))
+  ⟨(stepPcInt prog s).toNat, c, ins.storeNat a s.mem c⟩
 
 /-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
 def boot : NState := ⟨BOOT_ADDR, 0, []⟩
@@ -157,7 +162,8 @@ theorem run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, pr
 value is `out` of its index. -/
 def PuboutOk (prog : Program) (out : ℕ → ℕ) (s : NState) : Prop :=
   (prog.atNat s.pc).external = true → (prog.atNat s.pc).op = OP_PUBOUT →
-    (prog.atNat s.pc).srcB s.c (memGet s.mem) = out ((prog.atNat s.pc).srcA s.c (memGet s.mem))
+    (prog.atNat s.pc).srcB ((prog.atNat s.pc).srcA s.c (memGet s.mem)) s.c (memGet s.mem) =
+      out ((prog.atNat s.pc).srcA s.c (memGet s.mem))
 
 variable [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
@@ -169,13 +175,14 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
     (hrange : InRange prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot)
     (hout : ∀ k ≤ n, PuboutOk prog out ((stepNat prog)^[k] boot))
-    (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M) (publics : ℕ → ZMod p)
+    (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M)
+    (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = out i := by
   intro i hi
   -- some step of the run writes the public output `i` to index `i`
-  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hM prog hprog hp hN hN_max publics w accepts
+  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hM prog hprog hp hpM hN hN_max publics w accepts
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
   -- that step is a step of the natural run
   rw [run_eq (by omega) haddr hrange hfix k] at hs
@@ -194,16 +201,17 @@ def Instr.validB (ins : Instr) : Bool :=
     (ins.external || decide (ins.op = OP_FLAG ∨ ins.op = OP_COPYB)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
     decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
-    (!ins.bSrcImm || !ins.bSrcMem) && (!ins.aSrcMem || decide (ins.aImm % 8 = 0)) &&
-    (!ins.bSrcMem || decide (ins.bImm % 8 = 0)) &&
-    (!ins.storeMem || decide (ins.storeOffset % 8 = 0))
+    (!ins.bSrcImm || !ins.bSrcMem) && (!ins.bSrcInd || (!ins.bSrcImm && !ins.bSrcMem)) &&
+    (!ins.storeInd || !ins.storeMem) &&
+    decide (ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8) &&
+    decide (ins.bIndOffset.natAbs < 2 ^ 32) && decide (ins.storeIndOffset.natAbs < 2 ^ 32)
 
 /-- An instruction whose check passes is valid. -/
 theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
   simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun ha => ?_,
-    fun hb => ?_, fun hs => ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩ := h
+  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun hi => ?_,
+    fun hs => ?_, h10, h11, h12⟩
   · rcases h1 with h | h
     · simp [he] at h
     · exact h
@@ -217,12 +225,9 @@ theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid 
     · simp [hb] at h
     · exact h
   · rcases h8 with h | h
-    · simp [ha] at h
+    · simp [hi] at h
     · exact h
   · rcases h9 with h | h
-    · simp [hb] at h
-    · exact h
-  · rcases h10 with h | h
     · simp [hs] at h
     · exact h
 

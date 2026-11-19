@@ -212,13 +212,14 @@ and where the log stands. -/
 def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
   #[(k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
 
-/-- What a Mem instance of an accepted proof establishes: its range bounds and its constraints. -/
+/-- What a Mem instance of an accepted proof establishes: its range bounds and its constraints;
+`ziskSystem_mem_bounds` also gives its region. -/
 theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
     MemBounds M inst ∧ (memAir M).ConstraintsHold inst :=
-  ⟨ziskSystem_mem_bounds accepts inst hinst, accepts.1 _ inst hinst⟩
+  ⟨(ziskSystem_mem_bounds accepts inst hinst).1, accepts.1 _ inst hinst⟩
 
 /-- The Mem segments of an accepted proof form one chain: its Mem instances are numbered
 `0, …, n - 1`, one each; segment 0 is the first, and starts from the empty log; and each other

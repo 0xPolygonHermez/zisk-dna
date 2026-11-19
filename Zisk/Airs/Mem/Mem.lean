@@ -25,12 +25,15 @@ Where it deviates from ZisK:
   - No `base_address` in the continuation messages, and word addresses from 0. We have
     one region. `base_address` exists in ZisK to keep several regions apart on the same bus.
     It comes back when we add regions.
-  - No region checks (`distance_base`, `distance_end`). In ZisK they confine each segment to its
-    region. Here the bus bounds every address in the log: our Main only makes aligned 8-byte
-    accesses (`Instr.Valid`), at byte addresses `8w` below `2³²`, and a push `addr * 8 = 8w` in the
-    field forces `addr = w`, since 8 is invertible (`ziskSystem_mem_accessBounds`). Once MemAlign
-    lets Main make unaligned accesses, this no longer holds: an unaligned byte address `b` would
-    match `addr = b / 8` in the field, a huge word address. The region checks then come back.
+  - The region checks (`distance_base`, `distance_end`) are ZisK's for its large region (`large_mem`,
+    two 16-bit chunks each), with its parameters `bytes = 8`, `base_address = 0` and
+    `size_mb = 4096`, so word addresses from 0 to `2²⁹ - 1` (`internal_addrs`): each segment
+    starts below `2³²` and ends at most at the last word. As the addresses only go up within a
+    segment, by at most
+    `2³⁸` per row, every address of a segment is in the region when its rows' increments cannot wrap
+    around the field: `M · 2³⁸ + 2³⁴ < p` for `M` rows per instance (`Mem.addr_le`). This is
+    ZisK's own argument, which bounds `N ≤ 2²⁴`. Our PIL asserts the same bound; the proof takes
+    the weaker `M · 2³⁸ + 2³⁴ < p` as a hypothesis, which `N ≤ 2²⁴` gives over Goldilocks.
 
 2. Choices made to keep the proof simpler
 
@@ -57,9 +60,8 @@ Where it deviates from ZisK:
     used. The second is the 38-bit check on `segment_last_step` together with the segment-length bound.
     Our proof uses only the first, which we prove anyway (`ziskSystem_mem_accessBounds`), so the second
     would be extra. We could add it as defence in depth, but the proof wouldn't use it.
-  - The no-wrap argument. ZisK bounds each segment's increments by its length: `N ≤ 2²⁴`, so they add up
-    to less than `2⁶²`. We bound both ends of every comparison through the bus, which needs only `p > 2³⁹`
-    and no assumption on `N`.
+  - The no-wrap argument. Addresses are bounded by the region checks, as in ZisK. Steps are bounded
+    through the bus: every access Mem holds is one Main makes, at a step of the run, below `2³⁸`.
 -/
 
 namespace Zisk
@@ -83,6 +85,26 @@ def RESERVED_MEM_STEPS : ℕ := 1
 
 /-- The memory steps of a main step: its loads of `a` and `b`, its store of `c`, and one more. -/
 def MAX_MEM_STEPS_PER_MAIN_STEP : ℕ := 4
+
+/-- `bytes`: the bytes of a word. -/
+def MEM_BYTES : ℕ := 8
+
+/-- `base_address`: the byte address the region starts at. -/
+def BASE_ADDRESS : ℕ := 0
+
+/-- `size_mb`: the size of the region, in MB. -/
+def SIZE_MB : ℕ := 4096
+
+/-- `internal_base_address = base_address / bytes`: the first word address of the region. -/
+def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES
+
+/-- `internal_end_address = (base_address + mem_size - 1) / bytes`: the last word address of the
+region. -/
+def INTERNAL_END_ADDR : ℕ := (BASE_ADDRESS + SIZE_MB * 1024 * 1024 - 1) / MEM_BYTES
+
+/-- The region is the `2²⁹` words from 0, the `2³²` bytes from 0. -/
+theorem internal_addrs : INTERNAL_BASE_ADDR = 0 ∧ INTERNAL_END_ADDR = 2 ^ 29 - 1 := by
+  decide
 
 namespace Mem
 
@@ -119,6 +141,8 @@ def segmentPreviousValue (k : ℕ) : Expr := .airval (3 + k)
 def segmentLastAddr : Expr := .airval 9
 def segmentLastStep : Expr := .airval 10
 def segmentLastValue (k : ℕ) : Expr := .airval (7 + k)
+def distanceBase (k : ℕ) : Expr := .airval (11 + k)
+def distanceEnd (k : ℕ) : Expr := .airval (13 + k)
 
 /-- `previous_addr = SEGMENT_L1 * (segment_previous_addr - is_first_segment - 'addr) + 'addr` -/
 def previousAddr : Expr :=
@@ -171,6 +195,17 @@ def lastStepEq : Expr := .sub (.mul LN (.sub step segmentLastStep)) (.const 0)
 /-- `SEGMENT_LAST * (value[k] - segment_last_value[k]) === 0` -/
 def lastValueEq (k : ℕ) : Expr := .sub (.mul LN (.sub (value k) (segmentLastValue k))) (.const 0)
 
+/-- `previous_segment_addr - internal_base_address === distance_base[0] + 0x10000 * distance_base[1]`:
+the segment starts in the region. -/
+def regionBase : Expr :=
+  .sub (.sub segmentPreviousAddr (.const INTERNAL_BASE_ADDR))
+    (.add (distanceBase 0) (.mul (.const 65536) (distanceBase 1)))
+/-- `internal_end_address - segment_last_addr === distance_end[0] + 0x10000 * distance_end[1]`:
+the segment ends in the region. -/
+def regionEnd : Expr :=
+  .sub (.sub (.const INTERNAL_END_ADDR) segmentLastAddr)
+    (.add (distanceEnd 0) (.mul (.const 65536) (distanceEnd 1)))
+
 /-- `mem_op = wr * (MEMORY_STORE_OP - MEMORY_LOAD_OP) + MEMORY_LOAD_OP` -/
 def memOp : Expr :=
   .add (.mul wr (.const ((MEMORY_STORE_OP : ℤ) - MEMORY_LOAD_OP))) (.const MEMORY_LOAD_OP)
@@ -210,15 +245,15 @@ def mainStepToMemStep (mainStep : Expr) (k : ℕ) : Expr :=
   .add (.add (.const RESERVED_MEM_STEPS) (.mul (.const MAX_MEM_STEPS_PER_MAIN_STEP) mainStep))
     (.const k)
 
-/-- `mem_load(addr, mem_step, bytes: 8, value, sel)`: a load of the 8 bytes at the byte address
+/-- `mem_load(addr, mem_step, bytes, value, sel)`: a load of `bytes` bytes at the byte address
 `addr`, assumed on the memory bus. -/
-@[simp] def memLoad (address memStep : Expr) (v : List Expr) (s : Expr) : BusTerm :=
-  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_LOAD_OP, address, memStep, .const 8] ++ v) s
+@[simp] def memLoad (address memStep bytes : Expr) (v : List Expr) (s : Expr) : BusTerm :=
+  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_LOAD_OP, address, memStep, bytes] ++ v) s
 
-/-- `mem_store(addr, mem_step, bytes: 8, value, sel)`: a store of the 8 bytes at the byte address
+/-- `mem_store(addr, mem_step, bytes, value, sel)`: a store of `bytes` bytes at the byte address
 `addr`, assumed on the memory bus. -/
-@[simp] def memStore (address memStep : Expr) (v : List Expr) (s : Expr) : BusTerm :=
-  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_STORE_OP, address, memStep, .const 8] ++ v) s
+@[simp] def memStore (address memStep bytes : Expr) (v : List Expr) (s : Expr) : BusTerm :=
+  permutationAssumes MEMORY_BUS_ID ([.const MEMORY_STORE_OP, address, memStep, bytes] ++ v) s
 
 end Mem
 
@@ -232,16 +267,20 @@ def memAir (N : ℕ) : Air where
   airvals := ["segment_number", "is_first_segment", "is_last_segment",
     "segment_previous_value[0]", "segment_previous_value[1]", "segment_previous_addr",
     "segment_previous_step", "segment_last_value[0]", "segment_last_value[1]", "segment_last_addr",
-    "segment_last_step"]
+    "segment_last_step", "distance_base[0]", "distance_base[1]", "distance_end[0]",
+    "distance_end[1]"]
   constraints := [boolean isFirst, boolean isLast, firstIsZero, boolean addrChanges, boolean wr,
     boolean isAccess,
     lastValueEq 0, lastValueEq 1, lastAddrEq, lastStepEq,
     increment, sameAddr, firstChanges,
     read 0, read 1,
-    padEnd, padAddr, padStep, padValue 0, padValue 1]
+    padEnd, padAddr, padStep, padValue 0, padValue 1,
+    regionBase, regionEnd]
   busTerms := [pullStart, pushEnd,
     rangeCheck lInc 0 (2 ^ 22 - 1), rangeCheck hInc 0 (2 ^ 16 - 1),
-    proveAccess]
+    proveAccess,
+    rangeCheck (distanceBase 0) 0 (2 ^ 16 - 1), rangeCheck (distanceBase 1) 0 (2 ^ 16 - 1),
+    rangeCheck (distanceEnd 0) 0 (2 ^ 16 - 1), rangeCheck (distanceEnd 1) 0 (2 ^ 16 - 1)]
 
 /-! ## Channels -/
 
@@ -265,24 +304,30 @@ open Mem in
 def MemBounds (N : ℕ) (inst : Instance (ZMod p)) : Prop :=
   ∀ i < N, (inst.witness 7 i).val < 2 ^ 22 ∧ (inst.witness 8 i).val < 2 ^ 16
 
+/-- What the region checks of a Mem instance with rows give: the segment starts at a word address
+below `2³²`, and ends at most `2³²` words below the region's last word, `INTERNAL_END_ADDR`. -/
+def MemRegion (N : ℕ) (inst : Instance (ZMod p)) : Prop :=
+  0 < N → ∃ b e : ℕ, b < 2 ^ 32 ∧ e < 2 ^ 32 ∧ inst.airval 5 = (b : ZMod p) ∧
+    (INTERNAL_END_ADDR : ZMod p) - inst.airval 9 = (e : ZMod p)
+
 open Mem in
 /-- Mem is sound in every system that gives its range buses their meanings, and its memory and
 continuation buses no predicate: its pushes there carry no requirement, and its spec is the bounds
 its range checks give. -/
-theorem memAir_soundness (N : ℕ) (channels : Channels (ZMod p))
+theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h22 : channels (rangeBusId 0 (2 ^ 22 - 1)) = (rangeChannel 0 (2 ^ 22 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) :
     (memAir N).Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
-      (MemBounds N) := by
+      (fun inst => MemBounds N inst ∧ MemRegion N inst) := by
   apply Air.soundness_of_rows
   · intro inst _ _ i _ x hx
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact rangeCheck_requirements h16 _ _ _
       | exact rangeCheck_requirements h22 _ _ _
@@ -292,19 +337,44 @@ theorem memAir_soundness (N : ℕ) (channels : Channels (ZMod p))
     simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact BusTerm.counted_requirements h_cont
       | simp [proveAccess] at hs
-  · intro inst _ hg i hi
+  · intro inst hc hg
+    have range (t : BusTerm) (ht : t ∈ (memAir N).rowTerms) := Air.guarantees_of_rowTerm hg ht
+    refine ⟨fun i hi => ?_, fun hN => ?_⟩
     · have hi' : i < (memAir N).N := hi
-      have range (t : BusTerm) (ht : t ∈ (memAir N).rowTerms) := Air.guarantees_of_rowTerm hg ht
       have g9 := rangeCheck_guarantees h22 (range (rangeCheck lInc 0 (2 ^ 22 - 1))
         (by simp [Air.rowTerms, memAir]) (by simp) hi')
       have g10 := rangeCheck_guarantees h16 (range (rangeCheck hInc 0 (2 ^ 16 - 1))
         (by simp [Air.rowTerms, memAir]) (by simp) hi')
       simp only [lInc, hInc, Air.eval_witness_cur _ _ hi'] at g9 g10
       omega
+    · -- the four 16-bit chunks of the distances, on the first row
+      have h0 : 0 < (memAir N).N := hN
+      have chunk (e : Expr) (ht : rangeCheck e 0 (2 ^ 16 - 1) ∈ (memAir N).rowTerms) :=
+        rangeCheck_guarantees h16 (range _ ht (by simp) h0)
+      have b0 := chunk (distanceBase 0) (by simp [Air.rowTerms, memAir])
+      have b1 := chunk (distanceBase 1) (by simp [Air.rowTerms, memAir])
+      have e0 := chunk (distanceEnd 0) (by simp [Air.rowTerms, memAir])
+      have e1 := chunk (distanceEnd 1) (by simp [Air.rowTerms, memAir])
+      simp only [distanceBase, distanceEnd, Expr.eval_airval, Air.env_airval, Nat.reduceAdd]
+        at b0 b1 e0 e1
+      have rb := hc regionBase (by simp [memAir]) 0 h0
+      have re := hc regionEnd (by simp [memAir]) 0 h0
+      simp only [regionBase, regionEnd, segmentPreviousAddr, segmentLastAddr, distanceBase,
+        distanceEnd, Expr.eval_sub', Expr.eval_add', Expr.eval_mul', Expr.eval_const,
+        Expr.eval_airval, Air.env_airval, Nat.reduceAdd, internal_addrs.1, Nat.cast_zero,
+        Int.cast_zero, sub_zero, sub_eq_zero] at rb re
+      -- a sum of two 16-bit chunks is a 32-bit number
+      have sum (a b : ZMod p) (ha : a.val ≤ 2 ^ 16 - 1) (hb : b.val ≤ 2 ^ 16 - 1) :
+          a + ((65536 : ℤ) : ZMod p) * b = ((a.val + 65536 * b.val : ℕ) : ZMod p) := by
+        rw [Nat.cast_add, Nat.cast_mul, ZMod.natCast_zmod_val, ZMod.natCast_zmod_val]
+        norm_num
+      rw [sum _ _ b0.2 b1.2] at rb
+      rw [sum _ _ e0.2 e1.2, Int.cast_natCast] at re
+      exact ⟨_, _, by omega, by omega, rb, re⟩
 
 section
 variable [Fact p.Prime]
@@ -602,6 +672,145 @@ theorem memAir_segment (hp : 2 ^ 39 < p) (hN : 0 < N) (hc : (memAir N).Constrain
   rw [la, ls, lv0, lv1] at hcar
   exact ⟨hlog, hcar⟩
 
+/-- **One row of addresses.** Each row's address is the address before it, the segment's on the
+first row, plus at most `2³⁸`: the log only goes up, by bounded increments. -/
+theorem addr_step (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) {i : ℕ}
+    (hi : i < N) : ∃ δ : ℕ, δ ≤ 2 ^ 38 ∧
+      inst.witness 0 i = (if i = 0 then inst.airval 5 else inst.witness 0 (i - 1)) + δ := by
+  have hi' : i < (memAir N).N := hi
+  have holds (e : Expr) (he : e ∈ (memAir N).constraints) :
+      e.eval ((memAir N).env inst) i = 0 := hc e he i hi'
+  have bool (x : Expr) (hx : boolean x ∈ (memAir N).constraints) :
+      x.eval ((memAir N).env inst) i = 0 ∨ x.eval ((memAir N).env inst) i = 1 := by
+    have e := holds _ hx
+    simp only [boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
+      Int.cast_zero, sub_zero] at e
+    rcases mul_eq_zero.1 e with h | h
+    · exact .inl h
+    · exact .inr (sub_eq_zero.1 h).symm
+  have hsel := bool isAccess (by simp [memAir])
+  have hac := bool addrChanges (by simp [memAir])
+  have hfirst : inst.airval 1 = 0 ∨ inst.airval 1 = 1 := by
+    have h0 := hc (boolean isFirst) (by simp [memAir]) i hi'
+    simp only [boolean, isFirst, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
+      Int.cast_zero, sub_zero, Expr.eval_airval, Air.env_airval] at h0
+    rcases mul_eq_zero.1 h0 with h | h
+    · exact .inl h
+    · exact .inr (sub_eq_zero.1 h).symm
+  simp only [isAccess, addrChanges, Air.eval_witness_cur _ _ hi'] at hsel hac
+  -- the address before: the previous row's, or the segment's
+  have hpad : paddingAddr.eval ((memAir N).env inst) i =
+      if i = 0 then inst.airval 5 else inst.witness 0 (i - 1) := by
+    split_ifs with h0
+    · subst h0; exact (eval_prev_zero hi).1
+    · obtain ⟨j, rfl⟩ : ∃ j, i = j + 1 := ⟨i - 1, by omega⟩
+      rw [(eval_prev_succ hi).1]
+      simp [addr, Air.eval_witness_cur _ _ (show j < (memAir N).N by simp [memAir]; omega)]
+  have ePA := eval_previousAddr (inst := inst) hi
+  rw [hpad] at ePA
+  have inc := holds increment (by simp [memAir])
+  have same := holds sameAddr (by simp [memAir])
+  have first := holds firstChanges (by simp [memAir])
+  have pa := holds padAddr (by simp [memAir])
+  simp only [increment, sameAddr, firstChanges, isPadding, padAddr, isAccess, addrChanges, addr,
+    lInc, hInc, isFirst, L1, Expr.eval_sub', Expr.eval_mul', Expr.eval_add', Expr.eval_const,
+    Expr.eval_airval, Air.env_airval, Int.cast_one, Int.cast_zero, sub_zero,
+    Air.eval_witness_cur _ _ hi', eval_firstRow hL1 hi'] at inc same first pa
+  rw [hpad] at pa
+  rw [ePA] at inc same
+  -- the increment, below `2³⁸`
+  obtain ⟨b7, b8⟩ := hb i hi
+  set d := (inst.witness 7 i).val + 2 ^ 22 * (inst.witness 8 i).val with hd
+  have eD : inst.witness 7 i + ((2 ^ 22 : ℤ) : ZMod p) * inst.witness 8 i = (d : ZMod p) := by
+    simp [hd]
+  rw [eD] at inc
+  rcases hsel with h0 | h1
+  · -- padding: the address repeats
+    simp only [h0, sub_zero, one_mul, sub_eq_zero] at pa
+    exact ⟨0, by norm_num, by rw [pa, Nat.cast_zero, add_zero]⟩
+  · simp only [h1, one_mul] at inc
+    rcases hac with ha0 | ha1
+    · -- the same address: on the first row of the first segment it must change
+      simp only [ha0, sub_zero, one_mul, mul_one, sub_eq_zero] at same first
+      refine ⟨0, by norm_num, ?_⟩
+      rw [same, Nat.cast_zero, add_zero]
+      split_ifs with hi0
+      · simp only [hi0, ite_true, mul_one] at first
+        rw [first, sub_zero]
+      · rw [sub_zero]
+    · -- a new address, `d + 1` above, or `d` above the start of the first segment
+      simp only [ha1, one_mul, sub_add_cancel] at inc
+      have e : inst.witness 0 i = (if i = 0 then inst.airval 5 else inst.witness 0 (i - 1)) -
+          (if i = 0 then inst.airval 1 else 0) + (d + 1 : ℕ) := by
+        push_cast; linear_combination inc
+      split_ifs at e with hi0
+      · rcases hfirst with hf | hf
+        · rw [hf, sub_zero] at e
+          exact ⟨d + 1, by omega, by simpa [hi0] using e⟩
+        · rw [hf] at e
+          refine ⟨d, by omega, ?_⟩
+          rw [e, hi0]; push_cast; ring
+      · rw [sub_zero] at e
+        exact ⟨d + 1, by omega, by simpa [hi0] using e⟩
+
+/-- **The addresses stay in the region.** With fewer than `(p - 2³⁴) / 2³⁸` rows, every row's
+address is at most the region's last word, `2²⁹ - 1`: it is the segment's start, below `2³²`,
+plus the increments so far, and the last row's, `segment_last_addr`, is at most `2²⁹ - 1` by the
+region check, without wrapping around the field. -/
+theorem addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
+    (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) (hr : MemRegion N inst) :
+    ∀ i < N, addrVal inst i ≤ 2 ^ 29 - 1 := by
+  obtain ⟨B, E, hB, hE, eB, eE⟩ := hr hN
+  -- row `i` is the start plus `s ≤ (i + 1) · 2³⁸`, and every row before it the start plus less
+  have mono : ∀ i < N, ∃ s : ℕ, s ≤ (i + 1) * 2 ^ 38 ∧ inst.witness 0 i = inst.airval 5 + s ∧
+      ∀ j ≤ i, ∃ s' ≤ s, inst.witness 0 j = inst.airval 5 + s' := by
+    intro i
+    induction i with
+    | zero =>
+      intro h0
+      obtain ⟨δ, hδ, e⟩ := addr_step hc hb h0
+      simp only [ite_true] at e
+      exact ⟨δ, by omega, e, fun j hj => ⟨δ, le_rfl, by rw [Nat.le_zero.1 hj, e]⟩⟩
+    | succ i ih =>
+      intro hi
+      obtain ⟨s, hs, e, hall⟩ := ih (by omega)
+      obtain ⟨δ, hδ, e'⟩ := addr_step hc hb hi
+      simp only [Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, e] at e'
+      refine ⟨s + δ, by nlinarith, by rw [e']; push_cast; ring, fun j hj => ?_⟩
+      rcases Nat.lt_or_ge j (i + 1) with hj' | hj'
+      · obtain ⟨s', hs', e''⟩ := hall j (by omega)
+        exact ⟨s', by omega, e''⟩
+      · rw [show j = i + 1 by omega, e']
+        exact ⟨s + δ, le_rfl, by push_cast; ring⟩
+  obtain ⟨s, hs, e, hall⟩ := mono (N - 1) (by omega)
+  -- the last row is `segment_last_addr`
+  have hl : N - 1 < (memAir N).N := by simp [memAir]; omega
+  have hLN : LN.eval ((memAir N).env inst) (N - 1) = 1 := by
+    rw [LN, eval_firstRow_next hL1 hl]
+    simp [memAir]
+  have la := hc lastAddrEq (by simp [memAir]) (N - 1) hl
+  simp only [lastAddrEq, segmentLastAddr, addr, hLN, Expr.eval_sub', Expr.eval_mul',
+    Expr.eval_const, Expr.eval_airval, Air.env_airval, Int.cast_zero, sub_zero, one_mul,
+    sub_eq_zero, Air.eval_witness_cur _ _ hl] at la
+  -- so start + s + distance_end = 2²⁹ - 1, as numbers
+  rw [← la, e, eB] at eE
+  have key : B + s + E = INTERNAL_END_ADDR := by
+    have hs' : s ≤ N * 2 ^ 38 := by
+      calc s ≤ (N - 1 + 1) * 2 ^ 38 := hs
+        _ = N * 2 ^ 38 := by rw [Nat.sub_add_cancel hN]
+    refine natCast_inj (p := p) (by omega) (by rw [internal_addrs.2]; omega) ?_
+    push_cast
+    linear_combination -eE
+  intro i hi
+  obtain ⟨s', hs', e'⟩ := hall i (by omega)
+  have hs' : s ≤ N * 2 ^ 38 := by
+    calc s ≤ (N - 1 + 1) * 2 ^ 38 := hs
+      _ = N * 2 ^ 38 := by rw [Nat.sub_add_cancel hN]
+  have : addrVal inst i = B + s' := by
+    rw [addrVal, e', eB, ← Nat.cast_add, ZMod.val_natCast_of_lt (by omega)]
+  rw [internal_addrs.2] at key
+  omega
+
 end Mem
 
 end
@@ -620,6 +829,15 @@ pushes where it ends. Its multiplicities there are its selectors, `0` or `1`, an
 def accessMsg (x : MemAccess (ZMod p × ZMod p)) : Array (ZMod p) :=
   #[if x.write then (MEMORY_STORE_OP : ZMod p) else (MEMORY_LOAD_OP : ZMod p), (x.addr : ZMod p),
     (x.step : ZMod p), 8, x.value.1, x.value.2]
+
+/-- An access of `w` bytes as its message on the memory bus: `[op, addr, step, w, ...value]`. -/
+def accessMsgW (x : MemAccess (ZMod p × ZMod p)) (w : ZMod p) : Array (ZMod p) :=
+  #[if x.write then (MEMORY_STORE_OP : ZMod p) else (MEMORY_LOAD_OP : ZMod p), (x.addr : ZMod p),
+    (x.step : ZMod p), w, x.value.1, x.value.2]
+
+/-- An access of 8 bytes is the message of a word access. -/
+@[simp] theorem accessMsgW_eight (x : MemAccess (ZMod p × ZMod p)) : accessMsgW x 8 = accessMsg x :=
+  rfl
 
 /-- An access to a word, at the byte address of the word: 8 times its word address. -/
 def toBytes {V : Type} (x : MemAccess V) : MemAccess V := { x with addr := 8 * x.addr }
@@ -646,7 +864,9 @@ variable {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
 /-- The row terms of Mem. -/
 theorem memAir_rowTerms :
     (memAir N).rowTerms = [rangeCheck Mem.lInc 0 (2 ^ 22 - 1), rangeCheck Mem.hInc 0 (2 ^ 16 - 1),
-      Mem.proveAccess] := by
+      Mem.proveAccess, rangeCheck (Mem.distanceBase 0) 0 (2 ^ 16 - 1),
+      rangeCheck (Mem.distanceBase 1) 0 (2 ^ 16 - 1), rangeCheck (Mem.distanceEnd 0) 0 (2 ^ 16 - 1),
+      rangeCheck (Mem.distanceEnd 1) 0 (2 ^ 16 - 1)] := by
   simp [Air.rowTerms, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd]
 
 /-- Every interaction of Mem on the memory bus is the access of a row. -/
@@ -655,14 +875,14 @@ theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions inst) (h_bus : x.b
   obtain ⟨t, ht, ⟨hscope, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · refine ⟨i, hi, ?_⟩
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact absurd h_bus (rangeBusId_ne_of_lt (busId := MEMORY_BUS_ID) (by decide) _ _)
       | rfl
       | simp [Mem.pullStart, Mem.pushEnd] at hscope
   · exfalso
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals simp [Mem.proveAccess, Mem.pullStart, Mem.pushEnd, MEMORY_BUS_ID,
       MEMORY_CONTINUATION_BUS_ID] at h_bus hscope
 
@@ -673,13 +893,13 @@ theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
   obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · exfalso
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     any_goals exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
     all_goals first
       | (simp [Mem.proveAccess, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at h_bus; done)
       | simp [Mem.pullStart, Mem.pushEnd] at hscope
   · simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first | exact .inl rfl | exact .inr rfl | simp [Mem.proveAccess] at hscope
 
 /-- A Mem instance adds two interactions to the memory continuation bus: its start pull and its
@@ -700,7 +920,7 @@ theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
       List.mem_map, List.mem_filter] at hx
     obtain ⟨_, _, t, ⟨ht, _⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     any_goals exact rangeBusId_ne_of_lt (by decide) _ _ hbus
     all_goals first
       | (simp [Mem.proveAccess, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at hbus; done)
@@ -882,14 +1102,14 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
       memoryContinuation.toRaw) (hp : 2 < p) :
     FormalAir (ZMod p) channels where
   air := memAir N
-  Spec := MemBounds N
+  Spec inst := MemBounds N inst ∧ MemRegion N inst
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
   soundness := memAir_soundness N channels h16 h22 h_mem h_cont
   requirementBuses := []
   requirementBuses_complete := Air.requirements_of_terms (by
     intro t ht _ inst _ i _
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact rangeCheck_requirements h16 _ _ _
       | exact rangeCheck_requirements h22 _ _ _

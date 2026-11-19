@@ -84,13 +84,36 @@ theorem mem_rowAccesses {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
     x ∈ rowAccesses N inst j ↔
       (aSrcMemVal inst j = 1 ∧
         x = ⟨false, (aOffsetVal inst j).val, memStepVal N inst j 0, (aVal inst j 0, aVal inst j 1)⟩) ∨
-      (bSrcMemVal inst j = 1 ∧
-        x = ⟨false, (bOffsetVal inst j).val, memStepVal N inst j 1, (bVal inst j 0, bVal inst j 1)⟩) ∨
-      (storeMemVal inst j = 1 ∧
-        x = ⟨true, (storeOffsetVal inst j).val, memStepVal N inst j 2,
+      (bSrcMemVal inst j + bSrcIndVal inst j = 1 ∧
+        x = ⟨false, (addr1Val inst j).val, memStepVal N inst j 1, (bVal inst j 0, bVal inst j 1)⟩) ∨
+      (storeMemVal inst j + storeIndVal inst j = 1 ∧
+        x = ⟨true, (addr2Val inst j).val, memStepVal N inst j 2,
           (cVal inst j 0, cVal inst j 1)⟩) := by
-  simp only [rowAccesses, List.mem_append]
+  simp only [rowAccesses, rowAccessesW, List.map_append, List.mem_append]
   split_ifs <;> simp_all [or_assoc]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- With every access of a row of 8 bytes, the load of `b` and the store of `c` are of 8 bytes. -/
+theorem bytes_eight {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
+    (hw : ∀ y ∈ rowAccessesW N inst j, y.2 = 8) :
+    (bSrcMemVal inst j + bSrcIndVal inst j = 1 → bytesBVal inst j = 8) ∧
+    (storeMemVal inst j + storeIndVal inst j = 1 → bytesCVal inst j = 8) := by
+  constructor
+  · intro h
+    exact hw (⟨false, (addr1Val inst j).val, memStepVal N inst j 1, (bVal inst j 0, bVal inst j 1)⟩,
+      bytesBVal inst j) (by simp [rowAccessesW, h])
+  · intro h
+    exact hw (⟨true, (addr2Val inst j).val, memStepVal N inst j 2, (cVal inst j 0, cVal inst j 1)⟩,
+      bytesCVal inst j) (by simp [rowAccessesW, h])
+
+omit [Fact (2 ^ 36 < p)] in
+/-- A flag of the instruction, read on a row, is 1 only if it is set. -/
+theorem flag_of_one (hp : 1 < p) {f : Bool} {x : ZMod p} (hx : x = 1)
+    (e : x = (f.toNat : ZMod p)) : f = true := by
+  have : Fact (1 < p) := ⟨hp⟩
+  cases f
+  · rw [e] at hx; simp at hx
+  · rfl
 
 /-- The Main segments of a proof, in order: `I 0, …, I (m - 1)`. Each establishes `MainSpec` with
 the public inputs `publics`, and is numbered by its place; the first starts at `BOOT_ADDR` with
@@ -121,16 +144,95 @@ def RowStarts (N : ℕ) (prog : Program) (I : ℕ → Instance (ZMod p)) (t : �
 section
 variable {N : ℕ} {prog : Program} {publics : ℕ → ZMod p} {m : ℕ} {I : ℕ → Instance (ZMod p)}
 
-/-- If a row's reads return the words of the memory at their byte addresses, its loads read them. -/
-theorem loadsFrom_of_reads {inst : Instance (ZMod p)} {j : ℕ} {mem : ℕ → ℕ}
-    (hmem : ∀ a, mem a < 256)
+/-- If a row's reads, all of 8 bytes at addresses below `2³²`, return the words of the memory at
+their byte addresses, its loads read them. -/
+theorem loadsFrom_of_reads {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} {mem : ℕ → ℕ}
+    (hr : RowReads prog inst j) (hmem : ∀ a, mem a < 256)
+    (hw : ∀ y ∈ rowAccessesW N inst j, y.2 = 8) (hb : ∀ x ∈ rowAccesses N inst j, x.addr < 2 ^ 32)
     (h : ∀ y ∈ rowAccesses N inst j, y.write = false → y.value = split (load8 mem y.addr)) :
     LoadsFrom mem inst j := by
-  constructor
-  · intro hA
-    exact limbs_of_split (load8_lt hmem _) (h _ (mem_rowAccesses.2 (.inl ⟨hA, rfl⟩)) rfl)
-  · intro hB
-    exact limbs_of_split (load8_lt hmem _) (h _ (mem_rowAccesses.2 (.inr (.inl ⟨hB, rfl⟩))) rfl)
+  have hp := (Fact.out : 2 ^ 36 < p)
+  obtain ⟨hv, -, -, -, hBM, -, -, -, -, hBI, -, hW, -⟩ := hr
+  refine ⟨fun hA => ?_, fun hB => ?_, fun hI => ?_⟩
+  · exact limbs_of_split (load8_lt hmem _) (h _ (mem_rowAccesses (N := N).2 (.inl ⟨hA, rfl⟩)) rfl)
+  · -- a direct load of `b`: not indirect, at `b_offset_imm0`
+    have hm := flag_of_one (by omega) hB hBM
+    have hind : (prog.at (pcVal inst j)).bSrcInd = false := by
+      cases h' : (prog.at (pcVal inst j)).bSrcInd
+      · rfl
+      · simp [(hv.bInd h').2] at hm
+    have hI0 : bSrcIndVal inst j = 0 := by rw [hBI, hind]; simp
+    have hs : bSrcMemVal inst j + bSrcIndVal inst j = 1 := by rw [hB, hI0, add_zero]
+    have e := h _ (mem_rowAccesses (N := N).2 (.inr (.inl ⟨hs, rfl⟩))) rfl
+    simp only [addr1Val, hI0, zero_mul, add_zero] at e
+    exact limbs_of_split (load8_lt hmem _) e
+  · -- an indirect load of `b`: of `ind_width = 8` bytes
+    have hi := flag_of_one (by omega) hI hBI
+    have hM0 : bSrcMemVal inst j = 0 := by rw [hBM, (hv.bInd hi).2]; simp
+    have hs : bSrcMemVal inst j + bSrcIndVal inst j = 1 := by rw [hI, hM0, zero_add]
+    have hx := mem_rowAccesses (N := N) |>.2 (.inr (.inl ⟨hs, rfl⟩))
+    have e := h _ hx rfl
+    have h8 := (bytes_eight hw).1 hs
+    simp only [bytesBVal, hI, one_mul, sub_add_cancel] at h8
+    obtain ⟨b0, b1, hb'⟩ := limbs_of_split (load8_lt hmem _) e
+    refine ⟨b0, b1, hb _ hx, ?_⟩
+    rw [hb', h8, show ((8 : ZMod p)).val = 8 from val_natCast_of_lt (n := 8) (by omega)]
+    rfl
+
+omit [Fact (2 ^ 36 < p)] in
+/-- **The store of a row**, of 8 bytes at an address below `2³²`: the word `c` at the address
+of its access, if it stores. -/
+theorem store_eq {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} (hp : 2 ^ 34 < p)
+    (hr : RowReads prog inst j) (ha0 : (aVal inst j 0).val < 2 ^ 32)
+    (hw : ∀ y ∈ rowAccessesW N inst j, y.2 = 8) (hb : ∀ x ∈ rowAccesses N inst j, x.addr < 2 ^ 32)
+    (mem : ℕ → ℕ) (c : ℕ) :
+    (prog.at (pcVal inst j)).store (limbs (aVal inst j 0) (aVal inst j 1)) mem c =
+      if storeMemVal inst j + storeIndVal inst j = 1 then store8 mem (addr2Val inst j).val c
+      else mem := by
+  obtain ⟨hv, -, -, -, -, hSM, -, -, hS, -, hSI, hW, ha1⟩ := hr
+  have hx : storeMemVal inst j + storeIndVal inst j = 1 →
+      (⟨true, (addr2Val inst j).val, memStepVal N inst j 2, (cVal inst j 0, cVal inst j 1)⟩ :
+        MemAccess (ZMod p × ZMod p)) ∈ rowAccesses N inst j :=
+    fun hs => mem_rowAccesses (N := N) |>.2 (.inr (.inr ⟨hs, rfl⟩))
+  cases hm : (prog.at (pcVal inst j)).storeMem
+  · cases hi : (prog.at (pcVal inst j)).storeInd
+    · -- no store
+      have : storeMemVal inst j + storeIndVal inst j = 0 := by rw [hSM, hSI, hm, hi]; simp
+      rw [this, ite_eq_right zero_ne_one]
+      simp [Instr.store, hm, hi]
+    · -- an indirect store, at `a + store_offset`, of `ind_width = 8` bytes
+      have hs : storeMemVal inst j + storeIndVal inst j = 1 := by rw [hSM, hSI, hm, hi]; simp
+      have h8 := (bytes_eight hw).2 hs
+      have hI1 : storeIndVal inst j = 1 := by rw [hSI, hi]; simp
+      simp only [bytesCVal, hI1, one_mul, sub_add_cancel] at h8
+      have hwidth : (prog.at (pcVal inst j)).indWidth = 8 := by
+        rw [hW] at h8
+        have := hv.indWidth
+        exact natCast_inj (p := p) (by omega) (by omega) (by simpa using h8)
+      have ha : limbs (aVal inst j 0) (aVal inst j 1) = (aVal inst j 0).val := by
+        simp [limbs, ha1 (.inr hi)]
+      have eaddr : indAddr (limbs (aVal inst j 0) (aVal inst j 1))
+          (prog.at (pcVal inst j)).storeIndOffset = (addr2Val inst j).val := by
+        rw [ha]
+        refine indAddr_of_field hp ha0 hv.storeIndOffset (hb _ (hx hs)) ?_
+        rw [ZMod.natCast_zmod_val, ZMod.natCast_zmod_val, addr2Val, hS, hI1, one_mul]
+        simp [Instr.storeOffset0, hi]
+      rw [ite_eq_left hs]
+      simp only [Instr.store, hm, hi, Bool.false_eq_true, ite_false, ite_true, eaddr, hwidth]
+      rfl
+  · -- a direct store, at `store_offset`
+    have hi : (prog.at (pcVal inst j)).storeInd = false := by
+      cases h' : (prog.at (pcVal inst j)).storeInd
+      · rfl
+      · simp [hv.storeKind h'] at hm
+    have hs : storeMemVal inst j + storeIndVal inst j = 1 := by rw [hSM, hSI, hm, hi]; simp
+    have hI0 : storeIndVal inst j = 0 := by rw [hSI, hi]; simp
+    have hoff : (addr2Val inst j).val = (prog.at (pcVal inst j)).storeOffset := by
+      rw [addr2Val, hS, hI0, zero_mul, add_zero]
+      simp only [Instr.storeOffset0, hi, Bool.false_eq_true, ite_false, Int.cast_natCast]
+      exact val_natCast_of_lt (by have := hv.storeOffset; omega)
+    rw [ite_eq_left hs, hoff]
+    simp [Instr.store, hm]
 
 omit [Fact (2 ^ 36 < p)] in
 /-- One row is one step: from step `t`, if its loads read the memory, the run moves to the row's
@@ -141,7 +243,9 @@ theorem rows_step (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
     (cVal (I (t / N)) (t % N) 0).val < 2 ^ 32 ∧ (cVal (I (t / N)) (t % N) 1).val < 2 ^ 32 ∧
       (State.step prog)^[t + 1] (State.boot : State p) =
         ⟨nextPcVal (I (t / N)) (t % N), limbs (cVal (I (t / N)) (t % N) 0) (cVal (I (t / N)) (t % N) 1),
-          (prog.at (pcVal (I (t / N)) (t % N))).store ((State.step prog)^[t] (State.boot : State p)).mem
+          (prog.at (pcVal (I (t / N)) (t % N))).store
+            (limbs (aVal (I (t / N)) (t % N) 0) (aVal (I (t / N)) (t % N) 1))
+            ((State.step prog)^[t] (State.boot : State p)).mem
             (limbs (cVal (I (t / N)) (t % N) 0) (cVal (I (t / N)) (t % N) 1))⟩ ∧
       (⟨pcVal (I (t / N)) (t % N),
           limbs (prevCVal (I (t / N)) (t % N) 0) (prevCVal (I (t / N)) (t % N) 1),
@@ -150,17 +254,21 @@ theorem rows_step (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
         (prog.at (pcVal (I (t / N)) (t % N))).srcA ((State.step prog)^[t] (State.boot : State p)).c
           ((State.step prog)^[t] (State.boot : State p)).mem ∧
       limbs (bVal (I (t / N)) (t % N) 0) (bVal (I (t / N)) (t % N) 1) =
-        (prog.at (pcVal (I (t / N)) (t % N))).srcB ((State.step prog)^[t] (State.boot : State p)).c
-          ((State.step prog)^[t] (State.boot : State p)).mem := by
+        (prog.at (pcVal (I (t / N)) (t % N))).srcB
+          (limbs (aVal (I (t / N)) (t % N) 0) (aVal (I (t / N)) (t % N) 1))
+          ((State.step prog)^[t] (State.boot : State p)).c
+          ((State.step prog)^[t] (State.boot : State p)).mem ∧
+      (aVal (I (t / N)) (t % N) 0).val < 2 ^ 32 ∧ (aVal (I (t / N)) (t % N) 1).val < 2 ^ 32 := by
   obtain ⟨hpc, h0, h1, hc, -⟩ := hs
   have hsm : t / N < m := Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht)
-  obtain ⟨c0, c1, e, out, ha, hb⟩ := (rows.spec _ hsm).step _ (Nat.mod_lt t hN) h0 h1 _ hload
+  obtain ⟨c0, c1, e, out, ha, hb, xa0, xa1⟩ :=
+    (rows.spec _ hsm).step _ (Nat.mod_lt t hN) h0 h1 _ hload
   have hσ : (State.step prog)^[t] (State.boot : State p) =
       ⟨pcVal (I (t / N)) (t % N),
         limbs (prevCVal (I (t / N)) (t % N) 0) (prevCVal (I (t / N)) (t % N) 1),
         ((State.step prog)^[t] (State.boot : State p)).mem⟩ := by
     ext <;> simp [hpc, hc]
-  refine ⟨c0, c1, ?_, ?_, ?_, ?_⟩
+  refine ⟨c0, c1, ?_, ?_, ?_, ?_, xa0, xa1⟩
   · rw [Function.iterate_succ_apply', hσ, e]
   · rw [← rows.publics _ hsm]; exact out
   · rw [ha, hc]
@@ -182,6 +290,7 @@ theorem rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
     simp only [Instr.store]
     split_ifs
     · exact store8_lt hmem _ _ a
+    · exact storeN_lt hmem _ _ _ a
     · exact hmem a
   rw [RowStarts, e]
   rcases succ_div_mod hN t with ⟨hj, hd, hm⟩ | ⟨hj, hd, hm⟩
@@ -208,15 +317,16 @@ theorem rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
     · rw [hprev 0 (by norm_num), hprev 1 (by norm_num)]
     · rw [← e]; exact hmem'
 
-/-- **The run.** If the Main segments of a proof, in order, are `rows`, their memory accesses are at
-byte addresses that are multiples of 8, and, at the words that hold them, they are those of a log
-from the start, then every row starts from the step of the run it is, and its loads read the
+/-- **The run.** If the Main segments of a proof, in order, are `rows`, their memory accesses are of
+8 bytes at byte addresses that are multiples of 8 below `2³²`, and, at the words that hold them,
+they are those of a log from the start, then every row starts from the step of the run it is, and its loads read the
 memory; and after its `m · N` steps the run is at `END_PC_ADDR` with `c = 0`. -/
 theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     {A R : List (MemAccess (ZMod p × ZMod p))}
     (hA : ∀ x, x ∈ A ↔ ∃ s < m, ∃ j < N, x ∈ (rowAccesses N (I s) j).map toWords)
     (hperm : A.Perm R) (hlog : LogFrom (0, 0) none R)
-    (halign : ∀ s < m, ∀ j < N, ∀ x ∈ rowAccesses N (I s) j, x.addr % 8 = 0) :
+    (halign : ∀ s < m, ∀ j < N, ∀ x ∈ rowAccesses N (I s) j, x.addr % 8 = 0 ∧ x.addr < 2 ^ 32)
+    (hwidth : ∀ s < m, ∀ j < N, ∀ y ∈ rowAccessesW N (I s) j, y.2 = 8) :
     (∀ t < m * N, RowStarts N prog I t ∧
       LoadsFrom ((State.step prog)^[t] (State.boot : State p)).mem (I (t / N)) (t % N)) ∧
     ((State.step prog)^[m * N] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
@@ -240,7 +350,13 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     · rintro ⟨t, ht, hx⟩
       exact ⟨t / N, hdiv t ht, t % N, Nat.mod_lt t hN, hx⟩
   have halign' (t : ℕ) (ht : t < m * N) : ∀ x ∈ rowAccesses N (I (t / N)) (t % N), x.addr % 8 = 0 :=
-    halign _ (hdiv t ht) _ (Nat.mod_lt t hN)
+    fun x hx => (halign _ (hdiv t ht) _ (Nat.mod_lt t hN) x hx).1
+  have hbound' (t : ℕ) (ht : t < m * N) : ∀ x ∈ rowAccesses N (I (t / N)) (t % N), x.addr < 2 ^ 32 :=
+    fun x hx => (halign _ (hdiv t ht) _ (Nat.mod_lt t hN) x hx).2
+  have hwidth' (t : ℕ) (ht : t < m * N) : ∀ y ∈ rowAccessesW N (I (t / N)) (t % N), y.2 = 8 :=
+    hwidth _ (hdiv t ht) _ (Nat.mod_lt t hN)
+  have hreads' (t : ℕ) (ht : t < m * N) : RowReads prog (I (t / N)) (t % N) :=
+    (rows.spec _ (hdiv t ht)).reads _ (Nat.mod_lt t hN)
   -- a read of the word that holds a byte address reads the word at that byte address
   have conv (t : ℕ) (ht : t < m * N)
       (h : ∀ y ∈ (rowAccesses N (I (t / N)) (t % N)).map toWords, y.write = false →
@@ -264,7 +380,8 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     | zero => exact start
     | succ t ih =>
       have hs := ih (by omega) fun t' ht' => hreads t' (by omega)
-      exact rows_next rows hN ht hs (loadsFrom_of_reads hs.2.2.2.2 (hreads t (by omega)))
+      exact rows_next rows hN ht hs (loadsFrom_of_reads (hreads' t (by omega)) hs.2.2.2.2
+        (hwidth' t (by omega)) (hbound' t (by omega)) (hreads t (by omega)))
   -- every load reads the memory, word by word
   have hloads := loads_of_log split (0, 0) 4 (m * N)
     (fun t a => load8 ((State.step prog)^[t] (State.boot : State p)).mem (8 * a))
@@ -281,33 +398,27 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
       rcases mem_rowAccesses.1 hx with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp [toWords] at hxw
       rcases mem_rowAccesses.1 hy with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp [toWords] at hyr <;>
         simp only [toWords, hstepVal t ht] <;> omega)
-    (by intro a; simp [split, State.boot, load8])
+    (by intro a; simp [split, State.boot, load8, loadN])
     (by
       intro t ht hreads
       have hs := starts t ht fun t' ht' => conv t' (by omega) (hreads t' (by omega))
-      obtain ⟨c0, c1, e, -⟩ := rows_step rows hN ht hs
-        (loadsFrom_of_reads hs.2.2.2.2 (conv t ht (hreads t le_rfl)))
-      -- what the row reads: whether it stores, and where
-      obtain ⟨hv, -, -, -, -, hsM, -, -, hsO⟩ :=
-        (rows.spec _ (hdiv t ht)).reads _ (Nat.mod_lt t hN)
-      have hoff : (storeOffsetVal (I (t / N)) (t % N)).val =
-          (prog.at (pcVal (I (t / N)) (t % N))).storeOffset := by
-        have := hv.storeOffset
-        have := (Fact.out : 2 ^ 36 < p)
-        rw [hsO, val_natCast_of_lt (by omega)]
+      obtain ⟨c0, c1, e, -, -, -, xa0, -⟩ := rows_step rows hN ht hs
+        (loadsFrom_of_reads (hreads' t ht) hs.2.2.2.2 (hwidth' t ht) (hbound' t ht)
+          (conv t ht (hreads t le_rfl)))
+      -- the row's store: the word `c` at its access's address, if it stores
+      rw [store_eq (lt_trans (by norm_num) (Fact.out : 2 ^ 36 < p)) (hreads' t ht) xa0
+        (hwidth' t ht) (hbound' t ht)] at e
       have hc : limbs (cVal (I (t / N)) (t % N) 0) (cVal (I (t / N)) (t % N) 1) < 2 ^ 64 := by
         unfold limbs; omega
       constructor
       · -- a word the row does not store to keeps its bytes
         intro a hno
-        simp only [e, Instr.store]
+        simp only [e]
         split_ifs with hst
-        · have hS : storeMemVal (I (t / N)) (t % N) = 1 := by rw [hsM, hst]; simp
-          have hmemS := (mem_rowAccesses (N := N)).2 (.inr (.inr ⟨hS, rfl⟩))
+        · have hmemS := (mem_rowAccesses (N := N)).2 (.inr (.inr ⟨hst, rfl⟩))
           have hx := hno _ (List.mem_map_of_mem hmemS) rfl
           have hal := halign' t ht _ hmemS
           simp only [toWords] at hx hal
-          rw [hoff] at hx hal
           exact load8_store8_of_disjoint _ _ (by omega)
         · rfl
       · -- the store puts the result at its word
@@ -317,21 +428,17 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
         rcases mem_rowAccesses.1 hx with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨hS, rfl⟩
         · simp [toWords] at hw
         · simp [toWords] at hw
-        · have hst : (prog.at (pcVal (I (t / N)) (t % N))).storeMem = true := by
-            by_contra h
-            simp only [Bool.not_eq_true] at h
-            rw [hsM, h] at hS
-            simp at hS
-          simp only [toWords] at hal ⊢
+        · simp only [toWords] at hal ⊢
           rw [Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hal)]
-          simp only [e, Instr.store, hst, ite_true, hoff, load8_store8_self _ _ hc]
+          simp only [e, hS, ite_true, load8_store8_self _ _ hc]
           exact split_limbs c0)
   -- so every row starts from its step, and reads the memory
   have all : ∀ t < m * N, RowStarts N prog I t ∧
       LoadsFrom ((State.step prog)^[t] (State.boot : State p)).mem (I (t / N)) (t % N) := by
     intro t ht
     have hs := starts t ht fun t' ht' => conv t' (by omega) (hloads t' (by omega))
-    exact ⟨hs, loadsFrom_of_reads hs.2.2.2.2 (conv t ht (hloads t ht))⟩
+    exact ⟨hs, loadsFrom_of_reads (hreads' t ht) hs.2.2.2.2 (hwidth' t ht) (hbound' t ht)
+      (conv t ht (hloads t ht))⟩
   refine ⟨all, ?_⟩
   -- the last row ends the run
   have hlast : m * N - 1 < m * N := by
@@ -355,13 +462,14 @@ end
 
 /-- **What an accepted proof shows.** If the verifier accepts the ZisK system of a valid program,
 with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem
-instance, over a field `p > 2³⁹`, then the run of the program from `BOOT_ADDR`, with `c = 0` and an
+instance, over a field `p > 2³⁹` with `M · 2³⁸ + 2³⁴ < p` (so that Mem's region checks bound its
+addresses), then the run of the program from `BOOT_ADDR`, with `c = 0` and an
 empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the
 way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
 public output is written, at some step before `n`. This holds however many segments the prover
 used. -/
 theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
-    (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
+    (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∃ n ≤ MAX_STEPS,
@@ -432,9 +540,9 @@ theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
   -- the memory: Main's accesses are those of the log
   obtain ⟨orderMem, hpermMem, hlog⟩ := ziskSystem_memLog N M hM prog hprog hp publics w accepts
     fun inst hinst i hi hs => by
-      have := ziskSystem_mem_accessBounds hp hN hN_max accepts inst hinst i hi hs
+      have := ziskSystem_mem_accessBounds hpM hN hN_max accepts inst hinst i hi hs
       exact ⟨by omega, this.2⟩
-  have hpermA := (ziskSystem_memPermWords hp hN hN_max accepts).trans (hpermMem.flatMap_right _)
+  have hpermA := (ziskSystem_memPermWords hpM hN hN_max accepts).trans (hpermMem.flatMap_right _)
   have hA : ∀ x, x ∈ (L.flatMap (Main.accesses N)).map toWords ↔
       ∃ s < m, ∃ j < N, x ∈ (rowAccesses N (I s) j).map toWords := by
     intro x
@@ -444,11 +552,13 @@ theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
       exact ⟨_, hlt inst hinst, j, hj, y, huniqI inst hinst ▸ hy, rfl⟩
     · rintro ⟨s, hs, j, hj, y, hy, rfl⟩
       exact ⟨y, ⟨I s, (hI s hs).1, j, hj, hy⟩, rfl⟩
-  -- Main's accesses are at byte addresses that are multiples of 8
-  have halign : ∀ s < m, ∀ j < N, ∀ x ∈ rowAccesses N (I s) j, x.addr % 8 = 0 :=
-    fun s hs j hj x hx => (ziskSystem_mainAccess_bounds hN hN_max accepts _ (hI s hs).1 x
-      (List.mem_flatMap.2 ⟨j, List.mem_range.2 hj, hx⟩)).2.1
-  obtain ⟨hrows, hpc, hc⟩ := run_of_rows rows hN hm hA hpermA hlog halign
+  -- Main's accesses are of 8 bytes, at byte addresses that are multiples of 8 below `2³²`
+  have halign : ∀ s < m, ∀ j < N, ∀ x ∈ rowAccesses N (I s) j, x.addr % 8 = 0 ∧ x.addr < 2 ^ 32 :=
+    fun s hs j hj x hx => ziskSystem_mainAccess_aligned hpM hN hN_max accepts _ (hI s hs).1 x
+      (List.mem_flatMap.2 ⟨j, List.mem_range.2 hj, hx⟩)
+  have hwidth : ∀ s < m, ∀ j < N, ∀ y ∈ rowAccessesW N (I s) j, y.2 = 8 :=
+    fun s hs j hj y hy => ziskSystem_mainWidths accepts _ (hI s hs).1 j hj y hy
+  obtain ⟨hrows, hpc, hc⟩ := run_of_rows rows hN hm hA hpermA hlog halign hwidth
   -- the state of step `t`, as row `t` reads it
   have hσ (t : ℕ) (ht : t < m * N) : (State.step prog)^[t] (State.boot : State p) =
       ⟨pcVal (I (t / N)) (t % N),
@@ -485,7 +595,7 @@ theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
         _ ≤ m * N := Nat.mul_le_mul_right N hs
     refine ⟨s * N + j, hk, _, rfl, ?_⟩
     obtain ⟨hst, hl⟩ := hrows _ hk
-    obtain ⟨-, -, -, -, hA', hB'⟩ := rows_step rows hN hk hst hl
+    obtain ⟨-, -, -, -, hA', hB', -, -⟩ := rows_step rows hN hk hst hl
     have hpcσ := hst.1
     simp only [e1, e2] at hA' hB' hpcσ
     rw [← e] at hA' hB' hpcσ
@@ -504,6 +614,6 @@ theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
       exact natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) hop
     refine ⟨hext', hop', ?_, ?_⟩
     · rw [← hA', ha]
-    · rw [← hB', hb]
+    · rw [← hA', ← hB', hb]
 
 end Zisk
