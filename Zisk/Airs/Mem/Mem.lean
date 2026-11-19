@@ -61,7 +61,8 @@ Where it deviates from ZisK:
     Our proof uses only the first, which we prove anyway (`ziskSystem_mem_accessBounds`), so the second
     would be extra. We could add it as defence in depth, but the proof wouldn't use it.
   - The no-wrap argument. Addresses are bounded by the region checks, as in ZisK. Steps are bounded
-    through the bus: every access Mem holds is one Main makes, at a step of the run, below `2³⁸`.
+    through the bus: every access Mem holds is one Main or MemAlignByte makes, at a step of the
+    run or one after it, below `2³⁹`.
 -/
 
 namespace Zisk
@@ -405,11 +406,11 @@ def accesses (N : ℕ) (inst : Instance (ZMod p)) : List (MemAccess (ZMod p × Z
   ((List.range N).filter fun i => inst.witness 6 i = 1).map (access inst)
 
 /-- Mem carries where the log stands, `x`, as the address, step and value `a`, `s`, `v0`, `v1`:
-the start as 0, and an access as its own, which are below `2³²` and `2³⁸`. -/
+the start as 0, and an access as its own, which are below `2³²` and `2³⁹`. -/
 def Carries : Option (MemAccess (ZMod p × ZMod p)) → ZMod p → ZMod p → ZMod p → ZMod p → Prop
   | none, a, s, v0, v1 => a = 0 ∧ s = 0 ∧ v0 = 0 ∧ v1 = 0
   | some x, a, s, v0, v1 =>
-    x.addr < 2 ^ 32 ∧ x.step < 2 ^ 38 ∧ a = x.addr ∧ s = x.step ∧ (v0, v1) = x.value
+    x.addr < 2 ^ 32 ∧ x.step < 2 ^ 39 ∧ a = x.addr ∧ s = x.step ∧ (v0, v1) = x.value
 
 variable {N : ℕ} {inst : Instance (ZMod p)}
 
@@ -463,10 +464,10 @@ theorem eval_stepExpr {i : ℕ} (hi : i < N) :
 
 /-- One row of the log: if it is selected, its access follows on from where the log stands, `x`;
 either way it carries where the log stands after it. A selected row's address and step are below
-`2³²` and `2³⁸`, which the memory bus gives. -/
-theorem row_follows (hp : 2 ^ 39 < p) (hc : (memAir N).ConstraintsHold inst)
+`2³²` and `2³⁹`, which the memory bus gives. -/
+theorem row_follows (hp : 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold inst)
     (hb : MemBounds N inst) {i : ℕ} (hi : i < N)
-    (hbound : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32 ∧ stepVal inst i < 2 ^ 38)
+    (hbound : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32 ∧ stepVal inst i < 2 ^ 39)
     {x : Option (MemAccess (ZMod p × ZMod p))}
     (hx : Carries x (paddingAddr.eval ((memAir N).env inst) i)
       (previousStep.eval ((memAir N).env inst) i) ((previousValue 0).eval ((memAir N).env inst) i)
@@ -491,7 +492,7 @@ theorem row_follows (hp : 2 ^ 39 < p) (hc : (memAir N).ConstraintsHold inst)
   have hac := bool addrChanges (by simp [memAir])
   have hwr := bool wr (by simp [memAir])
   simp only [isAccess, addrChanges, wr, Air.eval_witness_cur _ _ hi'] at hsel hac hwr
-  -- the row's address and step, below `2³²` and `2³⁸`
+  -- the row's address and step, below `2³²` and `2³⁹`
   obtain ⟨b9, b10⟩ := hb i hi
   have eA := eval_addr (inst := inst) hi
   have eS := eval_stepExpr (inst := inst) hi
@@ -518,7 +519,7 @@ theorem row_follows (hp : 2 ^ 39 < p) (hc : (memAir N).ConstraintsHold inst)
     simp [hd]
   rw [eD] at inc
   -- a sum below `p` is read back from the field
-  have back {m n : ℕ} (hm : m < 2 ^ 38) (hn : n < 2 ^ 38) (h : (m : ZMod p) = n + d + 1) :
+  have back {m n : ℕ} (hm : m < 2 ^ 39) (hn : n < 2 ^ 39) (h : (m : ZMod p) = n + d + 1) :
       m = n + d + 1 :=
     natCast_inj (p := p) (by omega) (by omega) (by push_cast; exact h)
   rcases hsel with h0 | h1
@@ -602,11 +603,11 @@ theorem accesses_succ (inst : Instance (ZMod p)) (j : ℕ) :
 
 /-- **A segment of the log.** If a Mem instance starts where the log stands, `x`, and at the start
 if it is the first segment, then its accesses follow on from `x`, and it ends carrying where the log
-stands after them. Its selected rows' addresses and steps are below `2³²` and `2³⁸`, which the
+stands after them. Its selected rows' addresses and steps are below `2³²` and `2³⁹`, which the
 memory bus gives. -/
-theorem memAir_segment (hp : 2 ^ 39 < p) (hN : 0 < N) (hc : (memAir N).ConstraintsHold inst)
+theorem memAir_segment (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).ConstraintsHold inst)
     (hb : MemBounds N inst)
-    (hbound : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32 ∧ stepVal inst i < 2 ^ 38)
+    (hbound : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32 ∧ stepVal inst i < 2 ^ 39)
     {x : Option (MemAccess (ZMod p × ZMod p))}
     (hx : Carries x (inst.airval 5) (inst.airval 6) (inst.airval 3) (inst.airval 4))
     (hf : inst.airval 1 = 1 → x = none) :

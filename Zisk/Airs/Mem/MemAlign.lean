@@ -177,10 +177,10 @@ def access : BusTerm :=
 end MemAlign
 
 open MemAlign in
-/-- ZisK's MemAlign, with `N` rows. -/
-def memAlignAir (N : ℕ) : Air where
+/-- ZisK's MemAlign, with its default `2¹⁰` rows. -/
+def memAlignAir : Air where
   name := "MemAlign"
-  N := N
+  N := 2 ^ 10
   witness := ["addr", "offset", "width", "wr", "pc", "reset", "sel_up_to_down", "sel_down_to_up",
     "is_non_aligned_op", "sel_w_lt8", "sel_w_lt4", "sel_w_lt2"] ++
     (List.range 8).map (s!"reg[{·}]") ++ (List.range 8).map (s!"sel[{·}]") ++
@@ -351,10 +351,10 @@ variable {p : ℕ} [Fact p.Prime]
 
 /-- Row `i` is line `ℓ` of the ROM: its program counter, the step to the next row's, its address
 step, offset and width, and its selectors are the line's, and its registers are bytes. -/
-structure RowLine (N : ℕ) (inst : Instance (ZMod p)) (i ℓ : ℕ) : Prop where
+structure RowLine (inst : Instance (ZMod p)) (i ℓ : ℕ) : Prop where
   line : ℓ < MEM_ALIGN_ROM_SIZE
   pc : inst.witness 4 i = (PC ℓ : ZMod p)
-  pcNext : inst.witness 4 (rowAt N i 1) - inst.witness 4 i = (DELTA_PC ℓ : ZMod p)
+  pcNext : inst.witness 4 (rowAt memAlignAir.N i 1) - inst.witness 4 i = (DELTA_PC ℓ : ZMod p)
   deltaAddr : inst.witness 29 i = (DELTA_ADDR ℓ : ZMod p)
   offset : inst.witness 1 i = (OFFSET ℓ : ZMod p)
   width : inst.witness 2 i = (WIDTH ℓ : ZMod p)
@@ -378,15 +378,15 @@ theorem bit_cast {x : ZMod p} (h : x = 0 ∨ x = 1) (hp : 1 < p) :
 open MemAlign in
 /-- **A row is a line of the ROM.** On every row of a MemAlign instance whose constraints hold and
 whose lookups of the ROM and of bytes get their guarantees, the columns hold a line of the ROM. -/
-theorem memAlignAir_rowLine {N : ℕ} {channels : Channels (ZMod p)}
+theorem memAlignAir_rowLine {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p)
-    {inst : Instance (ZMod p)} {buses : List ℕ} (hc : (memAlignAir N).ConstraintsHold inst)
-    (hg : (memAlignAir N).Guarantees channels buses inst)
+    {inst : Instance (ZMod p)} {buses : List ℕ} (hc : memAlignAir.ConstraintsHold inst)
+    (hg : memAlignAir.Guarantees channels buses inst)
     (hrom : MEMORY_ALIGN_ROM_BUS_ID ∈ buses) (hbyte : DUAL_RANGE_BYTE_BUS_ID ∈ buses)
-    {i : ℕ} (hi : i < N) : ∃ ℓ, RowLine N inst i ℓ := by
-  have hi' : i < (memAlignAir N).N := hi
-  have ev (c : ℕ) : (Expr.witness c 0).eval ((memAlignAir N).env inst) i = inst.witness c i :=
+    {i : ℕ} (hi : i < memAlignAir.N) : ∃ ℓ, RowLine inst i ℓ := by
+  have hi' : i < memAlignAir.N := hi
+  have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignAir.env inst) i = inst.witness c i :=
     Air.eval_witness_cur _ _ hi'
   -- the line the row looks up
   obtain ⟨ℓ, hℓ, epc, edpc, eda, eoff, ewid, efl⟩ := memAlignRomLookup_guarantees h_rom
@@ -394,7 +394,7 @@ theorem memAlignAir_rowLine {N : ℕ} {channels : Channels (ZMod p)}
       (by simpa [readRom] using hrom) hi')
   simp only [pc, deltaAddr, offset, width, Expr.eval_sub, ev] at epc edpc eda eoff ewid
   -- the selectors are bits
-  have bool (c : ℕ) (hm : boolean (.witness c 0) ∈ (memAlignAir N).constraints) :
+  have bool (c : ℕ) (hm : boolean (.witness c 0) ∈ memAlignAir.constraints) :
       inst.witness c i = 0 ∨ inst.witness c i = 1 := by
     have h := hc _ hm i hi'
     simp only [boolean, Expr.eval_mul, Expr.eval_sub, Expr.eval_one, ev, mul_eq_zero,
@@ -404,7 +404,7 @@ theorem memAlignAir_rowLine {N : ℕ} {channels : Channels (ZMod p)}
     (List.mem_append_right _ (List.mem_map.2 ⟨j, List.mem_range.2 hj, rfl⟩)))
   have last (x : Expr) (hx : x ∈ [boolean wr, boolean reset, boolean upToDown, boolean downToUp,
       boolean nonAligned, boolean wlt8, boolean wlt4, boolean wlt2]) :
-      x ∈ (memAlignAir N).constraints :=
+      x ∈ memAlignAir.constraints :=
     List.mem_append_right _ (by simp only [List.mem_cons] at hx ⊢; tauto)
   have b3 := bool 3 (last _ (by simp [wr]))
   have b5 := bool 5 (last _ (by simp [reset]))
@@ -488,22 +488,26 @@ theorem memAlignAir_rowLine {N : ℕ} {channels : Channels (ZMod p)}
 
 /-! ## How the rows chain -/
 
-/-- The rows of an instance and their lines: row `i` is line `L i`. -/
-structure Lines (N : ℕ) (inst : Instance (ZMod p)) (L : ℕ → ℕ) : Prop where
-  pos : 0 < N
-  row : ∀ i < N, RowLine N inst i (L i)
-  constraints : (memAlignAir N).ConstraintsHold inst
+omit [Fact p.Prime] in
+/-- MemAlign has rows. -/
+theorem memAlignAir_pos : 0 < memAlignAir.N := Nat.two_pow_pos 10
 
-variable {N : ℕ} {inst : Instance (ZMod p)} {L : ℕ → ℕ}
+/-- The rows of an instance and their lines: row `i` is line `L i`. -/
+structure Lines (inst : Instance (ZMod p)) (L : ℕ → ℕ) : Prop where
+  row : ∀ i < memAlignAir.N, RowLine inst i (L i)
+  constraints : memAlignAir.ConstraintsHold inst
+
+variable {inst : Instance (ZMod p)} {L : ℕ → ℕ}
 
 /-- The program counter goes from row to row: the next row's line has the `PC` this row's jumps
 to. -/
-theorem Lines.pc_next (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N) :
-    (PC (L (rowAt N i 1)) : ℤ) = PC (L i) + DELTA_PC (L i) := by
-  have hr : rowAt N i 1 < N := by
+theorem Lines.pc_next (hL : Lines inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < memAlignAir.N) :
+    (PC (L (rowAt memAlignAir.N i 1)) : ℤ) = PC (L i) + DELTA_PC (L i) := by
+  have hr : rowAt memAlignAir.N i 1 < memAlignAir.N := by
     simp only [rowAt]
-    have := Int.emod_lt_of_pos ((i : ℤ) + 1) (show (0 : ℤ) < N by have := hL.pos; omega)
-    have := Int.emod_nonneg ((i : ℤ) + 1) (show (N : ℤ) ≠ 0 by have := hL.pos; omega)
+    have := memAlignAir_pos
+    have := Int.emod_lt_of_pos ((i : ℤ) + 1) (show (0 : ℤ) < memAlignAir.N by omega)
+    have := Int.emod_nonneg ((i : ℤ) + 1) (show (memAlignAir.N : ℤ) ≠ 0 by omega)
     omega
   have a := hL.row i hi
   have b := hL.row _ hr
@@ -520,13 +524,13 @@ theorem Lines.pc_next (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i 
     constructor <;> omega
 
 /-- The trace starts with a program: row 0 has `PC = 0`. -/
-theorem Lines.pc_zero (hL : Lines N inst L) (hp : 2 ^ 16 < p) : PC (L 0) = 0 := by
-  have a := hL.row 0 hL.pos
-  have h := hL.constraints MemAlign.firstPc (by simp [memAlignAir]) 0 hL.pos
-  have h1 : MemAlign.L1.eval ((memAlignAir N).env inst) 0 = 1 := by
-    simp [MemAlign.L1, Air.env, memAlignAir, firstRow, rowAt_zero hL.pos]
-  have hw : (Expr.witness 4 0).eval ((memAlignAir N).env inst) 0 = inst.witness 4 0 :=
-    Air.eval_witness_cur _ _ (show 0 < (memAlignAir N).N from hL.pos)
+theorem Lines.pc_zero (hL : Lines inst L) (hp : 2 ^ 16 < p) : PC (L 0) = 0 := by
+  have a := hL.row 0 memAlignAir_pos
+  have h := hL.constraints MemAlign.firstPc (by simp [memAlignAir]) 0 memAlignAir_pos
+  have h1 : MemAlign.L1.eval (memAlignAir.env inst) 0 = 1 := by
+    simp [MemAlign.L1, Air.env, memAlignAir, firstRow]
+  have hw : (Expr.witness 4 0).eval (memAlignAir.env inst) 0 = inst.witness 4 0 :=
+    Air.eval_witness_cur _ _ (show 0 < memAlignAir.N from memAlignAir_pos)
   simp only [MemAlign.firstPc, MemAlign.pc, Expr.eval_mul, h1, one_mul, hw, a.pc] at h
   have := (memAlignLine_bounds _ a.line).1
   exact natCast_inj (p := p) (by simp only [MEM_ALIGN_ROM_SIZE] at this; omega) (by omega)
@@ -534,15 +538,15 @@ theorem Lines.pc_zero (hL : Lines N inst L) (hp : 2 ^ 16 < p) : PC (L 0) = 0 := 
 
 /-- **The next line.** A row whose line goes on to the next line is not the last row, and the
 next row is that line. -/
-theorem Lines.next (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N)
+theorem Lines.next (hL : Lines inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < memAlignAir.N)
     (h : (PC (L i) : ℤ) + DELTA_PC (L i) = L i) (h1 : 1 ≤ L i) :
-    i + 1 < N ∧ L (i + 1) = L i + 1 := by
+    i + 1 < memAlignAir.N ∧ L (i + 1) = L i + 1 := by
   have e := hL.pc_next hp hi
-  have hi1 : i + 1 < N := by
+  have hi1 : i + 1 < memAlignAir.N := by
     by_contra hn
-    have : i = N - 1 := by omega
+    have : i = memAlignAir.N - 1 := by omega
     subst this
-    rw [rowAt_last_one hL.pos, hL.pc_zero hp] at e
+    rw [rowAt_last_one memAlignAir_pos, hL.pc_zero hp] at e
     omega
   rw [rowAt_one hi1, h] at e
   refine ⟨hi1, ?_⟩
@@ -550,7 +554,7 @@ theorem Lines.next (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N
 
 /-- **The line before.** A row whose line is not a program's first line is not the first row, and
 the row before is the line before. -/
-theorem Lines.prev (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N)
+theorem Lines.prev (hL : Lines inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < memAlignAir.N)
     (h : 1 ≤ PC (L i)) : 1 ≤ i ∧ L (i - 1) = L i - 1 := by
   have hi1 : 1 ≤ i := by
     by_contra h0
@@ -572,8 +576,8 @@ theorem Lines.prev (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N
 def rb (inst : Instance (ZMod p)) (i j : ℕ) : ℕ := (inst.witness (12 + j) i).val
 
 /-- A constraint of MemAlign, on row `i`. -/
-theorem Lines.cst (hL : Lines N inst L) {i : ℕ} (hi : i < N) {e : Expr}
-    (he : e ∈ (memAlignAir N).constraints) : e.eval ((memAlignAir N).env inst) i = 0 :=
+theorem Lines.cst (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N) {e : Expr}
+    (he : e ∈ memAlignAir.constraints) : e.eval (memAlignAir.env inst) i = 0 :=
   hL.constraints e he i hi
 
 /-- Four bytes in the field, as the number they make. -/
@@ -594,17 +598,19 @@ theorem limbsOf_bytesN {f : ℕ → ℕ} (hf : ∀ t < 8, f t < 256) :
   congr 2 <;> omega
 
 /-- The register bytes of a row are bytes. -/
-theorem Lines.rb_lt (hL : Lines N inst L) {i : ℕ} (hi : i < N) : ∀ j < 8, rb inst i j < 256 :=
+theorem Lines.rb_lt (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N) :
+    ∀ j < 8, rb inst i j < 256 :=
   fun j hj => (hL.row i hi).regs j hj
 
 /-- The row's constraint `value[k] === …`, with the row's selectors. -/
-theorem Lines.valueDef (hL : Lines N inst L) {i : ℕ} (hi : i < N) (k : ℕ) (hk : k < 2) :
+theorem Lines.valueDef (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N) (k : ℕ)
+    (hk : k < 2) :
     inst.witness (30 + k) i =
       ((memAlignLine (L i)).nonAligned : ZMod p) *
-        (MemAlign.nonAlignedVal k).eval ((memAlignAir N).env inst) i +
+        (MemAlign.nonAlignedVal k).eval (memAlignAir.env inst) i +
       (((memAlignLine (L i)).upToDown : ZMod p) + ((memAlignLine (L i)).downToUp : ZMod p)) *
-        (MemAlign.alignedVal k).eval ((memAlignAir N).env inst) i := by
-  have hi' : i < (memAlignAir N).N := hi
+        (MemAlign.alignedVal k).eval (memAlignAir.env inst) i := by
+  have hi' : i < memAlignAir.N := hi
   have a := hL.row i hi
   have h := hL.cst hi (e := MemAlign.valueDef k) (by
     interval_cases k <;> simp [memAlignAir])
@@ -614,10 +620,10 @@ theorem Lines.valueDef (hL : Lines N inst L) {i : ℕ} (hi : i < N) (k : ℕ) (h
   exact h
 
 /-- **An aligned row sends its word**: its value is its register bytes. -/
-theorem Lines.aligned_value (hL : Lines N inst L) {i : ℕ} (hi : i < N)
+theorem Lines.aligned_value (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N)
     (ha : (memAlignLine (L i)).upToDown = 1 ∨ (memAlignLine (L i)).downToUp = 1) :
     (inst.witness 30 i, inst.witness 31 i) = AlignOp.limbsOf (bytesN (rb inst i) 8) := by
-  have hi' : i < (memAlignAir N).N := hi
+  have hi' : i < memAlignAir.N := hi
   obtain ⟨-, -, hn, hs⟩ := line_aligned _ (hL.row i hi).line ha
   have e0 := hL.valueDef hi 0 (by norm_num)
   have e1 := hL.valueDef hi 1 (by norm_num)
@@ -630,7 +636,7 @@ theorem Lines.aligned_value (hL : Lines N inst L) {i : ℕ} (hi : i < N)
   rfl
 
 /-- The selectors of a value line: one-hot at its offset. -/
-theorem Lines.value_sel (hL : Lines N inst L) {i : ℕ} (hi : i < N)
+theorem Lines.value_sel (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N)
     (hv : (memAlignLine (L i)).nonAligned = 1) :
     ∀ j < 8, inst.witness (20 + j) i = if j = OFFSET (L i) then 1 else 0 := by
   intro j hj
@@ -640,11 +646,11 @@ theorem Lines.value_sel (hL : Lines N inst L) {i : ℕ} (hi : i < N)
   split_ifs <;> simp
 
 /-- **The value line sends the access**: its value is its registers, read from its offset. -/
-theorem Lines.value_value (hL : Lines N inst L) {i : ℕ} (hi : i < N)
+theorem Lines.value_value (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N)
     (hv : (memAlignLine (L i)).nonAligned = 1) :
     (inst.witness 30 i, inst.witness 31 i) =
       AlignOp.limbsOf (bytesN (fun t => rb inst i ((OFFSET (L i) + t) % 8)) 8) := by
-  have hi' : i < (memAlignAir N).N := hi
+  have hi' : i < memAlignAir.N := hi
   have a := hL.row i hi
   obtain ⟨hu, hd, -, -, -⟩ := line_value _ a.line hv
   have ho : OFFSET (L i) < 8 := (memAlignLine_bounds _ a.line).2.2.2.2.1
@@ -675,10 +681,10 @@ theorem bytes4_zero {a b c d : ℕ} (ha : a < 256) (hb : b < 256) (hc : c < 256)
 
 /-- **A read's value is 0 past its width.** On a read's value line, the bytes of the registers
 from the offset, past the width, are 0: `sel_w_lt8`, `sel_w_lt4` and `sel_w_lt2` zero them. -/
-theorem Lines.value_zeros (hL : Lines N inst L) (hp : 2 ^ 32 < p) {i : ℕ} (hi : i < N)
+theorem Lines.value_zeros (hL : Lines inst L) (hp : 2 ^ 32 < p) {i : ℕ} (hi : i < memAlignAir.N)
     (hv : (memAlignLine (L i)).nonAligned = 1) (hw : (memAlignLine (L i)).wr = 0) :
     ∀ t, WIDTH (L i) ≤ t → t < 8 → rb inst i ((OFFSET (L i) + t) % 8) = 0 := by
-  have hi' : i < (memAlignAir N).N := hi
+  have hi' : i < memAlignAir.N := hi
   have a := hL.row i hi
   have hwid := (memAlignLine_bounds _ a.line).2.2.2.2.2.1
   have hpos := (line_value _ a.line hv).2.2.2.2.1
@@ -686,15 +692,16 @@ theorem Lines.value_zeros (hL : Lines N inst L) (hp : 2 ^ 32 < p) {i : ℕ} (hi 
   have hb := hL.rb_lt hi
   have hs := hL.value_sel hi hv
   -- the constraints that zero the value's bytes, with the row's selectors
-  have wlt (k : ℕ) (e : Expr) (c : ℕ) (hc : (.witness c 0 : Expr) * e ∈ (memAlignAir N).constraints)
+  have wlt (k : ℕ) (e : Expr) (c : ℕ)
+      (hc : (.witness c 0 : Expr) * e ∈ memAlignAir.constraints)
       (hwc : inst.witness c i = (wltOf (memAlignLine (L i)) (WIDTH (L i)) k : ZMod p))
-      (hk : WIDTH (L i) < k) : e.eval ((memAlignAir N).env inst) i = 0 := by
+      (hk : WIDTH (L i) < k) : e.eval (memAlignAir.env inst) i = 0 := by
     have h := hL.cst hi hc
     simp only [Expr.eval_mul, Air.eval_witness_cur _ _ hi', hwc, wltOf, hv, hw, hk, and_self,
       ite_true, Nat.cast_one, one_mul] at h
     exact h
   -- byte `k` of the value: the register at the offset plus `k`
-  have hvb (k : ℕ) : (MemAlign.vbyte k).eval ((memAlignAir N).env inst) i =
+  have hvb (k : ℕ) : (MemAlign.vbyte k).eval (memAlignAir.env inst) i =
       inst.witness (12 + (OFFSET (L i) + k) % 8) i := by
     have s0 := hs 0 (by norm_num); have s1 := hs 1 (by norm_num); have s2 := hs 2 (by norm_num)
     have s3 := hs 3 (by norm_num); have s4 := hs 4 (by norm_num); have s5 := hs 5 (by norm_num)
@@ -752,12 +759,12 @@ def alignedWrOf (ℓ : ℕ) : ℕ :=
   (memAlignLine ℓ).wr * ((memAlignLine ℓ).upToDown + (memAlignLine ℓ).downToUp)
 
 /-- **Copying down.** A row of the first word passes its selected bytes on to the next row. -/
-theorem Lines.copy_down (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
+theorem Lines.copy_down (hL : Lines inst L) {i : ℕ} (hi1 : i + 1 < memAlignAir.N)
     (hu : (memAlignLine (L i)).upToDown = 1) {j : ℕ} (hj : j < 8)
     (hs : selBit (memAlignLine (L i)) j = 1) : rb inst (i + 1) j = rb inst i j := by
-  have hi : i < N := by omega
-  have hi' : i < (memAlignAir N).N := hi
-  have hi1' : i + 1 < (memAlignAir N).N := hi1
+  have hi : i < memAlignAir.N := by omega
+  have hi' : i < memAlignAir.N := hi
+  have hi1' : i + 1 < memAlignAir.N := hi1
   have a := hL.row i hi
   have h := hL.cst hi (e := MemAlign.copyDown j) (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_append_left _
@@ -768,10 +775,10 @@ theorem Lines.copy_down (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
   simp only [rb, h]
 
 /-- **Copying up.** A row of the second word takes its selected bytes from the row before. -/
-theorem Lines.copy_up (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
+theorem Lines.copy_up (hL : Lines inst L) {i : ℕ} (hi1 : i + 1 < memAlignAir.N)
     (hd : (memAlignLine (L (i + 1))).downToUp = 1) {j : ℕ} (hj : j < 8)
     (hs : selBit (memAlignLine (L (i + 1))) j = 1) : rb inst (i + 1) j = rb inst i j := by
-  have hi1' : i + 1 < (memAlignAir N).N := hi1
+  have hi1' : i + 1 < memAlignAir.N := hi1
   have a := hL.row (i + 1) hi1
   have h := hL.cst hi1 (e := MemAlign.copyUp j) (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_append_right _
@@ -783,13 +790,13 @@ theorem Lines.copy_up (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
 
 /-- **The step.** Within a program, the step less `aligned_wr` stays the same from row to row: a
 write is one step after the reads. -/
-theorem Lines.step (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
+theorem Lines.step (hL : Lines inst L) {i : ℕ} (hi1 : i + 1 < memAlignAir.N)
     (hr : (memAlignLine (L (i + 1))).reset = 0) :
     inst.witness 28 (i + 1) - (alignedWrOf (L (i + 1)) : ZMod p) =
       inst.witness 28 i - (alignedWrOf (L i) : ZMod p) := by
-  have hi : i < N := by omega
-  have hi' : i < (memAlignAir N).N := hi
-  have hi1' : i + 1 < (memAlignAir N).N := hi1
+  have hi : i < memAlignAir.N := by omega
+  have hi' : i < memAlignAir.N := hi
+  have hi1' : i + 1 < memAlignAir.N := hi1
   have a := hL.row i hi
   have b := hL.row (i + 1) hi1
   have h := hL.cst hi1 (e := MemAlign.stepConst) (by simp [memAlignAir])
@@ -802,10 +809,10 @@ theorem Lines.step (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
   exact h
 
 /-- **The address.** Within a program, the address steps by the line's `DELTA_ADDR`. -/
-theorem Lines.addr (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
+theorem Lines.addr (hL : Lines inst L) {i : ℕ} (hi1 : i + 1 < memAlignAir.N)
     (hr : (memAlignLine (L (i + 1))).reset = 0) :
     inst.witness 0 (i + 1) = inst.witness 0 i + (DELTA_ADDR (L (i + 1)) : ZMod p) := by
-  have hi1' : i + 1 < (memAlignAir N).N := hi1
+  have hi1' : i + 1 < memAlignAir.N := hi1
   have b := hL.row (i + 1) hi1
   have h := hL.cst hi1 (e := MemAlign.deltaAddrDef) (by simp [memAlignAir])
   simp only [MemAlign.deltaAddrDef, MemAlign.deltaAddr, MemAlign.addr, MemAlign.reset,
@@ -817,15 +824,15 @@ theorem Lines.addr (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
 
 /-- **What a row sends on the memory bus**: `[op, addr * 8 + offset, step, width, ...value]`, with
 multiplicity `is_non_aligned_op - is_aligned_op`. -/
-theorem Lines.access (hL : Lines N inst L) {i : ℕ} (hi : i < N) :
-    MemAlign.access.eval ((memAlignAir N).env inst) i =
+theorem Lines.access (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N) :
+    MemAlign.access.eval (memAlignAir.env inst) i =
       { busId := MEMORY_BUS_ID
         mult := ((memAlignLine (L i)).nonAligned : ZMod p) -
           (((memAlignLine (L i)).upToDown : ZMod p) + ((memAlignLine (L i)).downToUp : ZMod p))
         msg := #[AlignOp.opCode (decide ((memAlignLine (L i)).wr = 1)),
           inst.witness 0 i * 8 + (OFFSET (L i) : ZMod p), inst.witness 28 i,
           (WIDTH (L i) : ZMod p), inst.witness 30 i, inst.witness 31 i] } := by
-  have hi' : i < (memAlignAir N).N := hi
+  have hi' : i < memAlignAir.N := hi
   have a := hL.row i hi
   have hw := (memAlignLine_bits _ a.line).1
   simp only [MemAlign.access, permutationProves, BusTerm.eval, BusKind.sign, Int.cast_one,
@@ -842,8 +849,8 @@ theorem Lines.access (hL : Lines N inst L) {i : ℕ} (hi : i < N) :
 
 /-- A row whose line does not end its program is not the last row, and the next row is the next
 line. -/
-theorem Lines.fwd (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N)
-    (h : ¬ LineLast (L i)) : i + 1 < N ∧ L (i + 1) = L i + 1 := by
+theorem Lines.fwd (hL : Lines inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < memAlignAir.N)
+    (h : ¬ LineLast (L i)) : i + 1 < memAlignAir.N ∧ L (i + 1) = L i + 1 := by
   rcases line_next _ (hL.row i hi).line with h0 | ⟨h1, h2, -⟩
   · exact absurd h0 h
   · exact hL.next hp hi h1 h2
@@ -854,9 +861,9 @@ def Aligned (L : ℕ → ℕ) (i : ℕ) : Prop :=
 
 /-- **The rows of a program.** Around a value row `v`, the rows at the offsets of its line's program
 are rows of the trace, on the lines at those offsets, and aligned. -/
-theorem Lines.member (hL : Lines N inst L) (hp : 2 ^ 16 < p) {v : ℕ} (hv : v < N)
+theorem Lines.member (hL : Lines inst L) (hp : 2 ^ 16 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) :
-    ∀ δ ∈ progOffs (L v), 0 ≤ (v : ℤ) + δ ∧ ((v : ℤ) + δ).toNat < N ∧
+    ∀ δ ∈ progOffs (L v), 0 ≤ (v : ℤ) + δ ∧ ((v : ℤ) + δ).toNat < memAlignAir.N ∧
       (L ((v : ℤ) + δ).toNat : ℤ) = L v + δ ∧ Aligned L ((v : ℤ) + δ).toNat := by
   have hℓ := (hL.row v hv).line
   intro δ hδ
@@ -935,8 +942,8 @@ theorem progOffs_bound {ℓ : ℕ} : ∀ δ ∈ progOffs ℓ, -2 ≤ δ ∧ δ �
   split_ifs <;> simp
 
 /-- **Every aligned row has a value row**: it is in the program of a value row. -/
-theorem Lines.owner (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < N)
-    (ha : Aligned L i) : ∃ v < N, (memAlignLine (L v)).nonAligned = 1 ∧
+theorem Lines.owner (hL : Lines inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < memAlignAir.N)
+    (ha : Aligned L i) : ∃ v < memAlignAir.N, (memAlignLine (L v)).nonAligned = 1 ∧
       ∃ δ ∈ progOffs (L v), (i : ℤ) = v + δ := by
   have hℓ := (hL.row i hi).line
   rcases line_owner _ hℓ ha with ⟨hv, hl, hδ⟩ | ⟨hv, hl, hl1, hδ⟩ | ⟨hv, hpc, hδ⟩ |
@@ -955,8 +962,8 @@ theorem Lines.owner (hL : Lines N inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i < 
     exact ⟨i - 1 - 1, by omega, hp2 ▸ hv, 2, hp2 ▸ hδ, by omega⟩
 
 /-- Two value rows, the first before the second, have no row of their programs in common. -/
-theorem Lines.owner_unique_of_lt (hL : Lines N inst L) (hp : 2 ^ 16 < p) {v v' : ℕ}
-    (hv : v < N) (hv' : v' < N) (hna : (memAlignLine (L v)).nonAligned = 1)
+theorem Lines.owner_unique_of_lt (hL : Lines inst L) (hp : 2 ^ 16 < p) {v v' : ℕ}
+    (hv : v < memAlignAir.N) (hv' : v' < memAlignAir.N) (hna : (memAlignLine (L v)).nonAligned = 1)
     (hna' : (memAlignLine (L v')).nonAligned = 1) (hlt : v < v') {δ δ' : ℤ}
     (hδ : δ ∈ progOffs (L v)) (hδ' : δ' ∈ progOffs (L v')) (h : (v : ℤ) + δ = v' + δ') : False := by
   have b := progOffs_bound δ hδ
@@ -974,8 +981,8 @@ theorem Lines.owner_unique_of_lt (hL : Lines N inst L) (hp : 2 ^ 16 < p) {v v' :
 
 /-- **An aligned row has one value row.** Two value rows whose programs share a row are the same
 row. -/
-theorem Lines.owner_unique (hL : Lines N inst L) (hp : 2 ^ 16 < p) {v v' : ℕ}
-    (hv : v < N) (hv' : v' < N) (hna : (memAlignLine (L v)).nonAligned = 1)
+theorem Lines.owner_unique (hL : Lines inst L) (hp : 2 ^ 16 < p) {v v' : ℕ}
+    (hv : v < memAlignAir.N) (hv' : v' < memAlignAir.N) (hna : (memAlignLine (L v)).nonAligned = 1)
     (hna' : (memAlignLine (L v')).nonAligned = 1) {δ δ' : ℤ}
     (hδ : δ ∈ progOffs (L v)) (hδ' : δ' ∈ progOffs (L v')) (h : (v : ℤ) + δ = v' + δ') :
     v = v' := by
@@ -987,8 +994,8 @@ theorem Lines.owner_unique (hL : Lines N inst L) (hp : 2 ^ 16 < p) {v v' : ℕ}
 /-! ## The access of a program -/
 
 /-- The message row `i` sends on the memory bus. -/
-def rowMsg (N : ℕ) (inst : Instance (ZMod p)) (i : ℕ) : Array (ZMod p) :=
-  (MemAlign.access.eval ((memAlignAir N).env inst) i).msg
+def rowMsg (inst : Instance (ZMod p)) (i : ℕ) : Array (ZMod p) :=
+  (MemAlign.access.eval (memAlignAir.env inst) i).msg
 
 omit [Fact p.Prime] in
 /-- A number below `2⁶⁴`, in two limbs, is itself. -/
@@ -1002,8 +1009,9 @@ theorem limbs_limbsOf (hp : 2 ^ 32 < p) {V : ℕ} (hV : V < 2 ^ 64) :
   omega
 
 /-- **An aligned row pulls its word**: `[op, addr * 8, step, 8, ...word]`. -/
-theorem Lines.aligned_msg (hL : Lines N inst L) {i : ℕ} (hi : i < N) (ha : Aligned L i) :
-    rowMsg N inst i = AlignOp.wordMsg (decide ((memAlignLine (L i)).wr = 1)) (inst.witness 0 i)
+theorem Lines.aligned_msg (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N)
+    (ha : Aligned L i) :
+    rowMsg inst i = AlignOp.wordMsg (decide ((memAlignLine (L i)).wr = 1)) (inst.witness 0 i)
       (inst.witness 28 i) (bytesN (rb inst i) 8) := by
   obtain ⟨ho, hw, -, -⟩ := line_aligned _ (hL.row i hi).line ha
   have e := hL.aligned_value hi ha
@@ -1016,7 +1024,7 @@ def vbytes (inst : Instance (ZMod p)) (L : ℕ → ℕ) (v t : ℕ) : ℕ :=
   rb inst v ((OFFSET (L v) + t) % 8)
 
 /-- The value of a value row is its bytes from the offset, below `2⁶⁴`. -/
-theorem Lines.value_limbs (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
+theorem Lines.value_limbs (hL : Lines inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) :
     limbs (inst.witness 30 v) (inst.witness 31 v) = bytesN (vbytes inst L v) 8 ∧
       (inst.witness 30 v).val < 2 ^ 32 ∧ (inst.witness 31 v).val < 2 ^ 32 := by
@@ -1028,19 +1036,19 @@ theorem Lines.value_limbs (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv 
   exact limbs_limbsOf hp (by simpa using hlt)
 
 /-- The value row's bytes are bytes. -/
-theorem Lines.vbytes_lt (hL : Lines N inst L) {v : ℕ} (hv : v < N) :
+theorem Lines.vbytes_lt (hL : Lines inst L) {v : ℕ} (hv : v < memAlignAir.N) :
     ∀ t < 8, vbytes inst L v t < 256 :=
   fun _ _ => hL.rb_lt hv _ (Nat.mod_lt _ (by norm_num))
 
 /-- On two rows of a program, the second not resetting and not stepping the address, the address is
 the same. -/
-theorem Lines.addr_same (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
+theorem Lines.addr_same (hL : Lines inst L) {i : ℕ} (hi1 : i + 1 < memAlignAir.N)
     (hr : (memAlignLine (L (i + 1))).reset = 0) (hd : DELTA_ADDR (L (i + 1)) = 0) :
     inst.witness 0 (i + 1) = inst.witness 0 i := by
   rw [hL.addr hi1 hr, hd, Nat.cast_zero, add_zero]
 
 /-- On two rows of a program, the second stepping the address, it is the next word. -/
-theorem Lines.addr_succ (hL : Lines N inst L) {i : ℕ} (hi1 : i + 1 < N)
+theorem Lines.addr_succ (hL : Lines inst L) {i : ℕ} (hi1 : i + 1 < memAlignAir.N)
     (hr : (memAlignLine (L (i + 1))).reset = 0) (hd : DELTA_ADDR (L (i + 1)) = 1) :
     inst.witness 0 (i + 1) = inst.witness 0 i + 1 := by
   rw [hL.addr hi1 hr, hd, Nat.cast_one]
@@ -1056,11 +1064,11 @@ theorem alignedWrOf_eq {ℓ : ℕ} :
     fun h1 h2 => by simp [alignedWrOf, h1, h2]⟩
 
 /-- **`RV`.** A value row whose program reads one word proves a valid access. -/
-theorem Lines.op_rv (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
+theorem Lines.op_rv (hL : Lines inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) (hw0 : (memAlignLine (L v)).wr = 0)
     (hlast : LineLast (L v)) :
-    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg N inst v ∧
-      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg N inst ((v : ℤ) + δ).toNat) := by
+    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg inst v ∧
+      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg inst ((v : ℤ) + δ).toNat) := by
   have hp16 : 2 ^ 16 < p := by omega
   have hℓ := (hL.row v hv).line
   obtain ⟨hu, hd, hres, -, -, -⟩ := line_value _ hℓ hna
@@ -1073,7 +1081,7 @@ theorem Lines.op_rv (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < 
   set r := v - 1 with hr
   have hrv : r + 1 = v := by omega
   rw [← hprev] at hw1 hu1 hs1
-  have hr1 : r + 1 < N := by omega
+  have hr1 : r + 1 < memAlignAir.N := by omega
   obtain ⟨hval, hv1, hv2⟩ := hL.value_limbs hp hv hna
   have htwo : ¬ 8 < o + w := by omega
   refine ⟨⟨false, inst.witness 0 v, o, w, inst.witness 28 v,
@@ -1101,11 +1109,11 @@ theorem Lines.op_rv (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < 
     rfl
 
 /-- **`RWV`.** A value row whose program writes one word proves a valid access. -/
-theorem Lines.op_rwv (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
+theorem Lines.op_rwv (hL : Lines inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) (hw0 : (memAlignLine (L v)).wr = 1)
     (hlast : LineLast (L v)) :
-    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg N inst v ∧
-      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg N inst ((v : ℤ) + δ).toNat) := by
+    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg inst v ∧
+      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg inst ((v : ℤ) + δ).toNat) := by
   have hp16 : 2 ^ 16 < p := by omega
   have hℓ := (hL.row v hv).line
   obtain ⟨hu, hd, hres, -, -, -⟩ := line_value _ hℓ hna
@@ -1190,11 +1198,11 @@ theorem bytes16_lt {f g : ℕ → ℕ} (hf : ∀ k < 8, f k < 256) (hg : ∀ k <
   · exact hg _ (by omega)
 
 /-- **`RVR`.** A value row whose program reads two words proves a valid access. -/
-theorem Lines.op_rvr (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
+theorem Lines.op_rvr (hL : Lines inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) (hw0 : (memAlignLine (L v)).wr = 0)
     (hlast : ¬ LineLast (L v)) :
-    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg N inst v ∧
-      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg N inst ((v : ℤ) + δ).toNat) := by
+    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg inst v ∧
+      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg inst ((v : ℤ) + δ).toNat) := by
   have hp16 : 2 ^ 16 < p := by omega
   have hℓ := (hL.row v hv).line
   obtain ⟨hu, hd, hres, -, -, -⟩ := line_value _ hℓ hna
@@ -1253,11 +1261,11 @@ theorem Lines.op_rvr (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v <
     rfl
 
 /-- **`RWVWR`.** A value row whose program writes two words proves a valid access. -/
-theorem Lines.op_rwvwr (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
+theorem Lines.op_rwvwr (hL : Lines inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) (hw0 : (memAlignLine (L v)).wr = 1)
     (hlast : ¬ LineLast (L v)) :
-    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg N inst v ∧
-      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg N inst ((v : ℤ) + δ).toNat) := by
+    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg inst v ∧
+      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg inst ((v : ℤ) + δ).toNat) := by
   have hp16 : 2 ^ 16 < p := by omega
   have hℓ := (hL.row v hv).line
   obtain ⟨hu, hd, hres, -, -, -⟩ := line_value _ hℓ hna
@@ -1359,10 +1367,10 @@ theorem Lines.op_rwvwr (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v
 
 /-- **A value row proves a valid access**, from the aligned rows of its program: the access it
 pushes is the access's message, and the words its program pulls are the access's word messages. -/
-theorem Lines.op (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
+theorem Lines.op (hL : Lines inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < memAlignAir.N)
     (hna : (memAlignLine (L v)).nonAligned = 1) :
-    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg N inst v ∧
-      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg N inst ((v : ℤ) + δ).toNat) := by
+    ∃ op : AlignOp p, op.Valid ∧ op.msg = rowMsg inst v ∧
+      op.wordMsgs = (progOffs (L v)).map (fun δ => rowMsg inst ((v : ℤ) + δ).toNat) := by
   rcases (memAlignLine_bits _ (hL.row v hv).line).1.lt_or_eq with hw | hw
   · have hw0 : (memAlignLine (L v)).wr = 0 := by omega
     by_cases hl : LineLast (L v)
@@ -1374,12 +1382,12 @@ theorem Lines.op (hL : Lines N inst L) (hp : 2 ^ 32 < p) {v : ℕ} (hv : v < N)
 
 /-- The multiplicity of a row on the memory bus: 1 on the value row, -1 on an aligned row, 0 on
 padding. -/
-theorem Lines.mult_cases (hL : Lines N inst L) {i : ℕ} (hi : i < N) :
+theorem Lines.mult_cases (hL : Lines inst L) {i : ℕ} (hi : i < memAlignAir.N) :
     ((memAlignLine (L i)).nonAligned = 1 ∧
-        (MemAlign.access.eval ((memAlignAir N).env inst) i).mult = 1) ∨
-      (Aligned L i ∧ (MemAlign.access.eval ((memAlignAir N).env inst) i).mult = -1) ∨
+        (MemAlign.access.eval (memAlignAir.env inst) i).mult = 1) ∨
+      (Aligned L i ∧ (MemAlign.access.eval (memAlignAir.env inst) i).mult = -1) ∨
       ((memAlignLine (L i)).nonAligned = 0 ∧ ¬ Aligned L i ∧
-        (MemAlign.access.eval ((memAlignAir N).env inst) i).mult = 0) := by
+        (MemAlign.access.eval (memAlignAir.env inst) i).mult = 0) := by
   have hℓ := (hL.row i hi).line
   have bits := memAlignLine_bits _ hℓ
   rw [hL.access hi]
@@ -1403,25 +1411,25 @@ theorem Lines.mult_cases (hL : Lines N inst L) {i : ℕ} (hi : i < N) :
 end
 
 section
-variable {p : ℕ} {N : ℕ} {inst : Instance (ZMod p)}
+variable {p : ℕ} {inst : Instance (ZMod p)}
 
 /-- MemAlign's bus terms are all on rows. -/
-theorem memAlignAir_rowTerms : (memAlignAir N).rowTerms =
+theorem memAlignAir_rowTerms : memAlignAir.rowTerms =
     [MemAlign.rangeRegs 0, MemAlign.rangeRegs 2, MemAlign.rangeRegs 4, MemAlign.rangeRegs 6,
       MemAlign.readRom, MemAlign.access] := by
   simp [Air.rowTerms, memAlignAir, MemAlign.rangeRegs, MemAlign.readRom, MemAlign.access]
 
 /-- MemAlign has no bus term for the instance. -/
-theorem memAlignAir_instanceInteractions : (memAlignAir N).instanceInteractions inst = [] := by
+theorem memAlignAir_instanceInteractions : memAlignAir.instanceInteractions inst = [] := by
   simp [Air.instanceInteractions, Air.instanceTerms, memAlignAir, MemAlign.rangeRegs,
     MemAlign.readRom, MemAlign.access]
 
 /-- On one row, MemAlign sends `m` on the memory bus with multiplicity `s` once if its access term
 does, and otherwise not. -/
 theorem memAlignAir_countP_row (i : ℕ) (m : Array (ZMod p)) (s : ZMod p) :
-    ((memAlignAir N).rowInteractions inst i).countP
+    (memAlignAir.rowInteractions inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = s) =
-      if (MemAlign.access.eval ((memAlignAir N).env inst) i).mult = s ∧ rowMsg N inst i = m
+      if (MemAlign.access.eval (memAlignAir.env inst) i).mult = s ∧ rowMsg inst i = m
       then 1 else 0 := by
   rw [Air.rowInteractions, memAlignAir_rowTerms]
   have hr (j : ℕ) : (MemAlign.rangeRegs j).busId ≠ MEMORY_BUS_ID := by
@@ -1431,37 +1439,36 @@ theorem memAlignAir_countP_row (i : ℕ) (m : Array (ZMod p)) (s : ZMod p) :
   have hacc : MemAlign.access.busId = MEMORY_BUS_ID := rfl
   simp only [List.map_cons, List.map_nil, List.countP_cons, List.countP_nil, BusTerm.eval_busId,
     hr, hrom, hacc, false_and, true_and, decide_false, decide_eq_true_eq, rowMsg]
-  by_cases h1 : (MemAlign.access.eval ((memAlignAir N).env inst) i).mult = s <;>
-    by_cases h2 : (MemAlign.access.eval ((memAlignAir N).env inst) i).msg = m <;> simp [h1, h2]
+  by_cases h1 : (MemAlign.access.eval (memAlignAir.env inst) i).mult = s <;>
+    by_cases h2 : (MemAlign.access.eval (memAlignAir.env inst) i).msg = m <;> simp [h1, h2]
 
 /-- The rows whose access term has multiplicity `s`. -/
-def multRows (N : ℕ) (inst : Instance (ZMod p)) (s : ZMod p) : List ℕ :=
-  (List.range N).filter fun i => (MemAlign.access.eval ((memAlignAir N).env inst) i).mult = s
+def multRows (inst : Instance (ZMod p)) (s : ZMod p) : List ℕ :=
+  (List.range memAlignAir.N).filter fun i =>
+    (MemAlign.access.eval (memAlignAir.env inst) i).mult = s
 
 /-- An instance of MemAlign sends `m` on the memory bus with multiplicity `s` as many times as its
 rows of multiplicity `s` send it. -/
 theorem memAlignAir_countP (m : Array (ZMod p)) (s : ZMod p) :
-    ((memAlignAir N).interactions inst).countP
+    (memAlignAir.interactions inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = s) =
-      ((multRows N inst s).map (rowMsg N inst)).count m := by
+      ((multRows inst s).map (rowMsg inst)).count m := by
   rw [Air.interactions, List.countP_append, memAlignAir_instanceInteractions, List.countP_nil,
     add_zero, List.countP_flatMap, multRows, List.count_eq_countP, List.countP_map,
     List.countP_filter, ← sum_map_ite_eq_countP]
-  congr 1
-  apply List.map_congr_left
-  intro i _
+  refine congrArg List.sum (List.map_congr_left fun i _ => ?_)
   rw [Function.comp_apply, memAlignAir_countP_row]
   simp [and_comm]
 
 namespace MemAlign
 
 /-- What a MemAlign instance pushes on the memory bus: the accesses of its value rows. -/
-def pushes (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
-  if bus = MEMORY_BUS_ID then (multRows N inst 1).map (rowMsg N inst) else []
+def pushes (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  if bus = MEMORY_BUS_ID then (multRows inst 1).map (rowMsg inst) else []
 
 /-- What a MemAlign instance pulls from the memory bus: the words of its aligned rows. -/
-def pulls (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
-  if bus = MEMORY_BUS_ID then (multRows N inst (-1)).map (rowMsg N inst) else []
+def pulls (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  if bus = MEMORY_BUS_ID then (multRows inst (-1)).map (rowMsg inst) else []
 
 end MemAlign
 
@@ -1470,14 +1477,14 @@ end
 /-! ## What an instance proves -/
 
 section
-variable {p : ℕ} [Fact p.Prime] {N : ℕ} {inst : Instance (ZMod p)} {L : ℕ → ℕ}
+variable {p : ℕ} [Fact p.Prime] {inst : Instance (ZMod p)} {L : ℕ → ℕ}
 
 /-- The aligned rows of the program of value row `v`, in order. -/
 def progRows (L : ℕ → ℕ) (v : ℕ) : List ℕ := (progOffs (L v)).map fun δ => ((v : ℤ) + δ).toNat
 
 /-- The rows that push are the value rows. -/
-theorem Lines.mem_multRows_one (hL : Lines N inst L) (hp : 2 < p) {i : ℕ} :
-    i ∈ multRows N inst 1 ↔ i < N ∧ (memAlignLine (L i)).nonAligned = 1 := by
+theorem Lines.mem_multRows_one (hL : Lines inst L) (hp : 2 < p) {i : ℕ} :
+    i ∈ multRows inst 1 ↔ i < memAlignAir.N ∧ (memAlignLine (L i)).nonAligned = 1 := by
   have one_ne := one_ne_neg_one (p := p) hp
   simp only [multRows, List.mem_filter, List.mem_range, decide_eq_true_eq]
   constructor
@@ -1496,8 +1503,8 @@ theorem Lines.mem_multRows_one (hL : Lines N inst L) (hp : 2 < p) {i : ℕ} :
     · omega
 
 /-- The rows that pull are the aligned rows. -/
-theorem Lines.mem_multRows_neg (hL : Lines N inst L) (hp : 2 < p) {i : ℕ} :
-    i ∈ multRows N inst (-1) ↔ i < N ∧ Aligned L i := by
+theorem Lines.mem_multRows_neg (hL : Lines inst L) (hp : 2 < p) {i : ℕ} :
+    i ∈ multRows inst (-1) ↔ i < memAlignAir.N ∧ Aligned L i := by
   have one_ne := one_ne_neg_one (p := p) hp
   simp only [multRows, List.mem_filter, List.mem_range, decide_eq_true_eq]
   constructor
@@ -1517,11 +1524,11 @@ theorem Lines.mem_multRows_neg (hL : Lines N inst L) (hp : 2 < p) {i : ℕ} :
 
 /-- **The accesses of value rows.** Value rows prove valid accesses: their messages are the
 accesses', and the words their programs pull are the accesses' words. -/
-theorem Lines.ops (hL : Lines N inst L) (hp : 2 ^ 32 < p) : ∀ l : List ℕ,
-    (∀ v ∈ l, v < N ∧ (memAlignLine (L v)).nonAligned = 1) →
+theorem Lines.ops (hL : Lines inst L) (hp : 2 ^ 32 < p) : ∀ l : List ℕ,
+    (∀ v ∈ l, v < memAlignAir.N ∧ (memAlignLine (L v)).nonAligned = 1) →
     ∃ ops : List (AlignOp p), (∀ op ∈ ops, op.Valid) ∧
-      ops.map AlignOp.msg = l.map (rowMsg N inst) ∧
-      ops.flatMap AlignOp.wordMsgs = (l.flatMap (progRows L)).map (rowMsg N inst)
+      ops.map AlignOp.msg = l.map (rowMsg inst) ∧
+      ops.flatMap AlignOp.wordMsgs = (l.flatMap (progRows L)).map (rowMsg inst)
   | [], _ => ⟨[], by simp, rfl, rfl⟩
   | v :: l, h => by
     obtain ⟨hv, hna⟩ := h v (by simp)
@@ -1538,20 +1545,21 @@ theorem Lines.ops (hL : Lines N inst L) (hp : 2 ^ 32 < p) : ∀ l : List ℕ,
 
 /-- **The pulls are the programs' words.** The aligned rows are the rows of the value rows'
 programs, each once. -/
-theorem Lines.aligned_perm (hL : Lines N inst L) (hp : 2 ^ 16 < p) :
-    (multRows N inst (-1)).Perm ((multRows N inst 1).flatMap (progRows L)) := by
+theorem Lines.aligned_perm (hL : Lines inst L) (hp : 2 ^ 16 < p) :
+    (multRows inst (-1)).Perm ((multRows inst 1).flatMap (progRows L)) := by
   have hp2 : 2 < p := by omega
   have hV := fun {i : ℕ} => hL.mem_multRows_one hp2 (i := i)
   have hA := fun {i : ℕ} => hL.mem_multRows_neg hp2 (i := i)
   -- a row of a program, as an offset from its value row
-  have mem_prog {v i : ℕ} (hv : v ∈ multRows N inst 1) (hi : i ∈ progRows L v) :
-      ∃ δ ∈ progOffs (L v), (i : ℤ) = v + δ ∧ i < N ∧ Aligned L i := by
+  have mem_prog {v i : ℕ} (hv : v ∈ multRows inst 1) (hi : i ∈ progRows L v) :
+      ∃ δ ∈ progOffs (L v), (i : ℤ) = v + δ ∧ i < memAlignAir.N ∧ Aligned L i := by
     obtain ⟨hv, hna⟩ := hV.1 hv
     obtain ⟨δ, hδ, rfl⟩ := List.mem_map.1 hi
     obtain ⟨h0, hlt, -, ha⟩ := hL.member hp hv hna δ hδ
     exact ⟨δ, hδ, by omega, hlt, ha⟩
-  have nodupV : (multRows N inst 1).Nodup := List.nodup_range.filter _
-  rw [List.perm_ext_iff_of_nodup (l₁ := multRows N inst (-1)) (List.nodup_range.filter _)]
+  have nodupV : (multRows inst 1).Nodup := List.nodup_range.filter _
+  have nodupA : (multRows inst (-1)).Nodup := List.nodup_range.filter _
+  rw [List.perm_ext_iff_of_nodup nodupA]
   · intro i
     rw [hA, List.mem_flatMap]
     constructor
@@ -1583,14 +1591,14 @@ theorem Lines.aligned_perm (hL : Lines N inst L) (hp : 2 ^ 16 < p) :
 
 /-- **What MemAlign proves.** An instance is a list of valid accesses: it pushes their messages,
 and pulls the words they read and write, up to order. -/
-def MemAlignSpec (N : ℕ) (inst : Instance (ZMod p)) : Prop :=
+def MemAlignSpec (inst : Instance (ZMod p)) : Prop :=
   ∃ ops : List (AlignOp p), (∀ op ∈ ops, op.Valid) ∧
-    (MemAlign.pushes N MEMORY_BUS_ID inst).Perm (ops.map AlignOp.msg) ∧
-    (MemAlign.pulls N MEMORY_BUS_ID inst).Perm (ops.flatMap AlignOp.wordMsgs)
+    (MemAlign.pushes MEMORY_BUS_ID inst).Perm (ops.map AlignOp.msg) ∧
+    (MemAlign.pulls MEMORY_BUS_ID inst).Perm (ops.flatMap AlignOp.wordMsgs)
 
 /-- An instance whose rows are lines of the ROM proves its accesses. -/
-theorem Lines.spec (hL : Lines N inst L) (hp : 2 ^ 32 < p) : MemAlignSpec N inst := by
-  obtain ⟨ops, hv, hm, hw⟩ := hL.ops hp (multRows N inst 1)
+theorem Lines.spec (hL : Lines inst L) (hp : 2 ^ 32 < p) : MemAlignSpec inst := by
+  obtain ⟨ops, hv, hm, hw⟩ := hL.ops hp (multRows inst 1)
     (fun v hv => (hL.mem_multRows_one (by omega)).1 hv)
   refine ⟨ops, hv, ?_, ?_⟩
   · simp [MemAlign.pushes, hm]
@@ -1601,14 +1609,14 @@ theorem Lines.spec (hL : Lines N inst L) (hp : 2 ^ 32 < p) : MemAlignSpec N inst
 the ROM and of bytes get their guarantees, each row is a line of the ROM. -/
 theorem memAlignAir_lines {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
-    (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p) (hN : 0 < N)
-    {buses : List ℕ} (hc : (memAlignAir N).ConstraintsHold inst)
-    (hg : (memAlignAir N).Guarantees channels buses inst)
+    (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p)
+    {buses : List ℕ} (hc : memAlignAir.ConstraintsHold inst)
+    (hg : memAlignAir.Guarantees channels buses inst)
     (hrom : MEMORY_ALIGN_ROM_BUS_ID ∈ buses) (hbyte : DUAL_RANGE_BYTE_BUS_ID ∈ buses) :
-    ∃ L, Lines N inst L := by
+    ∃ L, Lines inst L := by
   classical
-  refine ⟨fun i => if h : i < N then
-    (memAlignAir_rowLine h_rom h_byte hp hc hg hrom hbyte h).choose else 0, hN, fun i hi => ?_, hc⟩
+  refine ⟨fun i => if h : i < memAlignAir.N then
+    (memAlignAir_rowLine h_rom h_byte hp hc hg hrom hbyte h).choose else 0, fun i hi => ?_, hc⟩
   simp only [hi, ↓reduceDIte]
   exact (memAlignAir_rowLine h_rom h_byte hp hc hg hrom hbyte hi).choose_spec
 
@@ -1616,20 +1624,18 @@ theorem memAlignAir_lines {channels : Channels (ZMod p)}
 theorem memAlignAir_spec {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 32 < p)
-    {buses : List ℕ} (hc : (memAlignAir N).ConstraintsHold inst)
-    (hg : (memAlignAir N).Guarantees channels buses inst)
+    {buses : List ℕ} (hc : memAlignAir.ConstraintsHold inst)
+    (hg : memAlignAir.Guarantees channels buses inst)
     (hrom : MEMORY_ALIGN_ROM_BUS_ID ∈ buses) (hbyte : DUAL_RANGE_BYTE_BUS_ID ∈ buses) :
-    MemAlignSpec N inst := by
-  rcases Nat.eq_zero_or_pos N with rfl | hN
-  · exact ⟨[], by simp, by simp [MemAlign.pushes, multRows], by simp [MemAlign.pulls, multRows]⟩
-  · obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte (by omega) hN hc hg hrom hbyte
-    exact hL.spec hp
+    MemAlignSpec inst := by
+  obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte (by omega) hc hg hrom hbyte
+  exact hL.spec hp
 
 omit [Fact p.Prime] in
 /-- Every interaction of MemAlign on the memory bus is the access term of a row. -/
 theorem memAlignAir_mem_memory {x : Interaction (ZMod p)}
-    (hx : x ∈ (memAlignAir N).interactions inst) (h_bus : x.busId = MEMORY_BUS_ID) :
-    ∃ i < N, x = MemAlign.access.eval ((memAlignAir N).env inst) i := by
+    (hx : x ∈ memAlignAir.interactions inst) (h_bus : x.busId = MEMORY_BUS_ID) :
+    ∃ i < memAlignAir.N, x = MemAlign.access.eval (memAlignAir.env inst) i := by
   obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · refine ⟨i, hi, ?_⟩
     simp only [memAlignAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -1649,18 +1655,18 @@ row is not both a value and an aligned row, and so not of multiplicity 0 - 1 + �
 theorem memAlignAir_ledger {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p) {bus : ℕ}
-    (hbus : bus ∈ [MEMORY_BUS_ID]) (hc : (memAlignAir N).ConstraintsHold inst)
-    (hg : (memAlignAir N).Guarantees channels [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
+    (hbus : bus ∈ [MEMORY_BUS_ID]) (hc : memAlignAir.ConstraintsHold inst)
+    (hg : memAlignAir.Guarantees channels [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
       inst) :
-    UnitMultsOn bus ((memAlignAir N).interactions inst) ∧
-    (pushesOn bus ((memAlignAir N).interactions inst)).Perm (MemAlign.pushes N bus inst) ∧
-    (pullsOn bus ((memAlignAir N).interactions inst)).Perm (MemAlign.pulls N bus inst) := by
+    UnitMultsOn bus (memAlignAir.interactions inst) ∧
+    (pushesOn bus (memAlignAir.interactions inst)).Perm (MemAlign.pushes bus inst) ∧
+    (pullsOn bus (memAlignAir.interactions inst)).Perm (MemAlign.pulls bus inst) := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hbus
   subst hbus
   refine ⟨?_, ?_, ?_⟩
   · intro x hx hxb
     obtain ⟨i, hi, rfl⟩ := memAlignAir_mem_memory hx hxb
-    obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte hp (by omega) hc hg (by simp) (by simp)
+    obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte hp hc hg (by simp) (by simp)
     rcases hL.mult_cases hi with ⟨-, h⟩ | ⟨-, h⟩ | ⟨-, -, h⟩
     · exact .inr (.inl h)
     · exact .inr (.inr h)
@@ -1676,11 +1682,11 @@ theorem memAlignAir_ledger {channels : Channels (ZMod p)}
 
 /-- MemAlign meets its requirements by its constraints alone: its lookups ask nothing of the
 tables, and its pushes and pulls on the memory bus, a counted bus, carry no requirement. -/
-theorem memAlignAir_requirements (N : ℕ) (channels : Channels (ZMod p))
+theorem memAlignAir_requirements (channels : Channels (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (inst : Instance (ZMod p))
-    (hc : (memAlignAir N).ConstraintsHold inst) : (memAlignAir N).Requirements channels inst := by
+    (hc : memAlignAir.ConstraintsHold inst) : memAlignAir.Requirements channels inst := by
   intro x hx
   refine Air.requirements_of_terms (Q := []) (fun t ht _ inst _ i _ => ?_) inst hc x hx (by simp)
   simp only [memAlignAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -1691,33 +1697,33 @@ theorem memAlignAir_requirements (N : ℕ) (channels : Channels (ZMod p))
     | exact BusTerm.counted_requirements h_mem
 
 /-- **MemAlign is sound**: it meets its requirements, and proves its accesses. -/
-theorem memAlignAir_soundness (N : ℕ) (channels : Channels (ZMod p))
+theorem memAlignAir_soundness (channels : Channels (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
-    (memAlignAir N).Soundness channels [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
-      (MemAlignSpec N) := fun inst hc hg =>
-  ⟨memAlignAir_requirements N channels h_rom h_byte h_mem inst hc,
+    memAlignAir.Soundness channels [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
+      (MemAlignSpec) := fun inst hc hg =>
+  ⟨memAlignAir_requirements channels h_rom h_byte h_mem inst hc,
     memAlignAir_spec h_rom h_byte hp hc hg (by simp) (by simp)⟩
 
 /-- MemAlign as a formal AIR: it relies on the ROM and on the byte table, both grounded, adds no
 requirement that needs a guarantee, and counts the memory bus, where its ledger needs the ROM. -/
-def memAlignFormal (N : ℕ) (channels : Channels (ZMod p))
+def memAlignFormal (channels : Channels (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
     FormalAir (ZMod p) channels where
-  air := memAlignAir N
-  Spec := MemAlignSpec N
+  air := memAlignAir
+  Spec := MemAlignSpec
   guaranteeBuses := [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
-  soundness := memAlignAir_soundness N channels h_rom h_byte h_mem hp
+  soundness := memAlignAir_soundness channels h_rom h_byte h_mem hp
   requirementBuses := []
   requirementBuses_complete inst hc x hx _ :=
-    memAlignAir_requirements N channels h_rom h_byte h_mem inst hc x hx
+    memAlignAir_requirements channels h_rom h_byte h_mem inst hc x hx
   groundBuses := [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
   countedBuses := [MEMORY_BUS_ID]
-  pushes := MemAlign.pushes N
-  pulls := MemAlign.pulls N
+  pushes := MemAlign.pushes
+  pulls := MemAlign.pulls
   ledger _ hbus _ hc hg := memAlignAir_ledger h_rom h_byte (by omega) hbus hc hg
 
 end

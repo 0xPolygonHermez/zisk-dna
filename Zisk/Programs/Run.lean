@@ -170,7 +170,7 @@ variable [Fact p.Prime] [Fact (2 ^ 36 < p)]
 /-- What every accepted proof of a program shows: if its run over the naturals stays in range for
 `n` steps and then stops, and every `PUBOUT` on the way writes `out i` to index `i`, then the
 public output `i` is `out i`. -/
-theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
+theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 40 < p)
     (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32) {n : ℕ} (out : ℕ → ℕ)
     (hrange : InRange prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot)

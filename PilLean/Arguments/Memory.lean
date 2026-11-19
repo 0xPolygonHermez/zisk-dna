@@ -197,7 +197,7 @@ theorem reads_of_logFrom (v0 : V) {A R : List (MemAccess V)} (hperm : A.Perm R)
   | cons y l => exact hlog.1
 
 /-- **What a machine reads.** A machine runs `T` rows; row `t` makes the accesses `acc t`, at steps
-in `[B·t, B·t + B)`, its reads before its writes, and `A` holds the accesses of all rows. Its
+in `[B·t + c, B·t + B + c)`, its reads before its writes, and `A` holds the accesses of all rows. Its
 memory before row `t` is `mem t`, whose words `f` turns into values, `v0` at the start. Suppose
 that, once its reads up to row `t` return its memory, row `t` writes to its memory what it says,
 and leaves every other address alone. If the log `R` of `A` is from the start, then every read
@@ -207,8 +207,8 @@ theorem loads_of_log
     (f : ℕ → V)
     -- `v0` is the initial value of every word in memory
     (v0 : V)
-    -- `B` is the block size, `T` is the number of rows
-    (B T : ℕ)
+    -- `B` is the block size, `c` the first step, `T` is the number of rows
+    (B c T : ℕ)
     -- `mem t a` is the memory at the start of row `t` for address `a`
     (mem : ℕ → ℕ → ℕ)
     -- `acc` gives the accesses of each row of the machine
@@ -219,8 +219,8 @@ theorem loads_of_log
     (hA : ∀ x, x ∈ A ↔ ∃ t < T, x ∈ acc t)
     -- `A` is a permutation of a log from the start
     (hperm : A.Perm R) (hlog : LogFrom v0 none R)
-    -- row `t`'s steps are in the range `[B·t, B·t + B)`
-    (hrange : ∀ t < T, ∀ x ∈ acc t, B * t ≤ x.step ∧ x.step < B * t + B)
+    -- row `t`'s steps are in the range `[B·t + c, B·t + B + c)`
+    (hrange : ∀ t < T, ∀ x ∈ acc t, B * t + c ≤ x.step ∧ x.step < B * t + B + c)
     -- row `t`'s writes come after its reads
     (horder : ∀ t < T, ∀ x ∈ acc t, ∀ y ∈ acc t, y.write = false → x.write = true → y.step < x.step)
     -- at the start every word is `v0`

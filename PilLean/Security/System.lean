@@ -27,6 +27,34 @@ theorem flatMap_finRange_of_eq_nil {α : Type} {n : ℕ} (f : Fin n → List α)
     List.flatMap_eq_nil_iff.2 fun j hj => hne j (List.mem_append_right _ hj)]
   simp
 
+/-- A flat map of two lists at each place is, up to order, the two flat maps. -/
+theorem flatMap_append_perm {α β : Type} (l : List β) (g h : β → List α) :
+    (l.flatMap fun j => g j ++ h j).Perm (l.flatMap g ++ l.flatMap h) := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    simp only [List.flatMap_cons, List.append_assoc]
+    refine List.Perm.append_left (g a) ?_
+    refine (List.Perm.append_left (h a) ih).trans ?_
+    rw [← List.append_assoc, ← List.append_assoc]
+    exact List.Perm.append_right _ List.perm_append_comm
+
+/-- A flat map that is empty but at two places is, up to order, those two lists. -/
+theorem flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α) {k k' : Fin n}
+    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → f j = []) :
+    ((List.finRange n).flatMap f).Perm (f k ++ f k') := by
+  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
+      (if j = k' then [] else f j) ++ (if j = k' then f k' else []) := by
+    congr 1; funext j; split_ifs with hj <;> simp [hj]
+  rw [e]
+  refine (flatMap_append_perm _ _ _).trans ?_
+  rw [flatMap_finRange_of_eq_nil _ k fun j hj => by
+      split_ifs with hj'
+      · rfl
+      · exact h j hj hj',
+    flatMap_finRange_of_eq_nil _ k' fun j hj => by simp [hj]]
+  simp [hkk]
+
 namespace System
 
 namespace Witness
@@ -62,6 +90,24 @@ theorem pulled_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     w.pulled publics bus pulls =
       pullsOn bus (sys.globalInteractions publics) ++ (w.instances k).flatMap (pulls k) := by
   rw [pulled, flatMap_finRange_of_eq_nil _ k fun j hj => by simp [h j hj]]
+
+/-- If only the instances of AIRs `k` and `k'` push on `bus`, the witness pushes, up to order, what
+the global terms push, then what they push. -/
+theorem pushed_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pushes : Fin sys.airs.length → Instance F → List (Array F)) {k k' : Fin sys.airs.length}
+    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → ∀ inst, pushes j inst = []) :
+    (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pushes k) ++ (w.instances k').flatMap (pushes k'))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_pair _ hkk fun j hj hj' => by simp [h j hj hj'])
+
+/-- If only the instances of AIRs `k` and `k'` pull from `bus`, the witness pulls, up to order, what
+the global terms pull, then what they pull. -/
+theorem pulled_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pulls : Fin sys.airs.length → Instance F → List (Array F)) {k k' : Fin sys.airs.length}
+    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → ∀ inst, pulls j inst = []) :
+    (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pulls k) ++ (w.instances k').flatMap (pulls k'))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_pair _ hkk fun j hj hj' => by simp [h j hj hj'])
 
 end Witness
 

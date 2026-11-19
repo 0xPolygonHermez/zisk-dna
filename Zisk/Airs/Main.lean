@@ -239,6 +239,42 @@ theorem load8_store8_of_disjoint (mem : ℕ → ℕ) {a b : ℕ} (v : ℕ) (h : 
   have := Finset.mem_range.1 hk
   rw [store8, storeN, ite_eq_right (show ¬ (a ≤ b + k ∧ b + k < a + 8) by omega)]
 
+/-- A value stored elsewhere leaves the word at `b` alone. -/
+theorem load8_storeN_of_disjoint (mem : ℕ → ℕ) {a b w : ℕ} (v : ℕ) (h : a + w ≤ b ∨ b + 8 ≤ a) :
+    load8 (storeN mem a v w) b = load8 mem b := by
+  unfold load8 loadN
+  refine Finset.sum_congr rfl fun k hk => ?_
+  have := Finset.mem_range.1 hk
+  rw [storeN, ite_eq_right (show ¬ (a ≤ b + k ∧ b + k < a + w) by omega)]
+
+/-- The word of bytes from `a` as `bytesN`. -/
+theorem load8_eq_bytesN (mem : ℕ → ℕ) (a : ℕ) : load8 mem a = bytesN (fun k => mem (a + k)) 8 := by
+  rw [load8, loadN, bytesN_eq_sum]
+
+/-- Byte `o` of the word from `a` is the byte at `a + o`. -/
+theorem load8_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o : ℕ} (ho : o < 8) :
+    load8 mem a / 256 ^ o % 256 = mem (a + o) := by
+  rw [load8_eq_bytesN]
+  have := bytesN_window (x := fun k => mem (a + k)) (n := 8) (o := o) (w := 1)
+    (fun k _ => h _) (by omega)
+  simpa [bytesN, Nat.add_assoc] using this
+
+/-- Storing the byte `c` at `a + o` changes the word from `a` by its byte `o`. -/
+theorem load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o c : ℕ} (ho : o < 8)
+    (hc : c < 256) :
+    load8 (storeN mem (a + o) c 1) a + load8 mem a / 256 ^ o % 256 * 256 ^ o =
+      load8 mem a + c * 256 ^ o := by
+  rw [load8_eq_bytesN, load8_eq_bytesN]
+  have := bytesN_replace (x := fun k => mem (a + k)) (y := fun k => storeN mem (a + o) c 1 (a + k))
+    (n := 8) (o := o) (w := 1) (fun k _ => h _) (by omega) (by
+      intro k _ hk
+      simp only [storeN]
+      rw [ite_eq_right (show ¬ (a + o ≤ a + k ∧ a + k < a + o + 1) by omega)])
+  rw [pow_one] at this
+  rw [this]
+  congr 2
+  simp [bytesN, storeN, Nat.mod_eq_of_lt hc]
+
 /-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
 def State.boot : State p := ⟨(BOOT_ADDR : ZMod p), 0, fun _ => 0⟩
 

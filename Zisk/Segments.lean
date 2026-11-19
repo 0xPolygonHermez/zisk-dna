@@ -106,6 +106,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MAIN_CONTINUATION_BUS_ID inst = [] ∧
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_BUS_ID inst = [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide) (absurd · hj)
+      (fun _ => by decide)
   have epush : w.pushed publics MAIN_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MAIN_CONTINUATION_BUS_ID) =
       segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) ::
@@ -255,6 +256,7 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID inst =
         [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
+      (fun _ => by decide)
   have epush : w.pushed publics MEMORY_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MEMORY_CONTINUATION_BUS_ID) =
       memStartMsg 0 (1, 0, 0, 0, 0) :: L.flatMap fun inst =>
@@ -350,17 +352,17 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   · simpa [Prod.ext_iff] using h0 inst hinst hs
   · simpa [Prod.ext_iff] using (hlink i hi j hj hs).2
 
-/-- **The log.** In an accepted proof, over a field `p > 2³⁹`, if the selected rows of its Mem
-instances have addresses below `2³²` and steps below `2³⁸`, which the memory bus gives
+/-- **The log.** In an accepted proof, over a field `p > 2⁴⁰`, if the selected rows of its Mem
+instances have addresses below `2³²` and steps below `2³⁹`, which the memory bus gives
 (`ziskSystem_mem_accessBounds`), the Mem segments can be put in order, and their accesses, in that
 order, form one log from the start: sorted by address and step, each read returning the value of the
 access before it at its address, or 0. -/
-theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
+theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 40 < p)
     (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
     (hbound : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
-      Mem.addrVal inst i < 2 ^ 32 ∧ Mem.stepVal inst i < 2 ^ 38) :
+      Mem.addrVal inst i < 2 ^ 32 ∧ Mem.stepVal inst i < 2 ^ 39) :
     ∃ order : List (Instance (ZMod p)), (w.instances (memIndex N M hM prog hprog)).Perm order ∧
       LogFrom (0, 0) none (order.flatMap (Mem.accesses M)) := by
   obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
