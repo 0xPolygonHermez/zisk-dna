@@ -187,7 +187,7 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
   intro i hi
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
   -- some step of the run writes the public output `i` to index `i`
-  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hM prog hprog hpM hN hN_max publics w accepts
+  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
   -- that step is a step of the natural run
   rw [run_eq (by omega) haddr hrange hfix k] at hs
