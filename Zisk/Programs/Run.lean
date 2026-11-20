@@ -60,8 +60,12 @@ theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.add
 /-- A state of the machine over the naturals: the program counter, the last result, and the
 memory, as the values written to it at their byte addresses, with their widths, latest first. -/
 structure NState where
+  /-- The program counter: the address of the next instruction to run. -/
   pc : ℕ
+  /-- The result of the last instruction run. -/
   c : ℕ
+  /-- The writes to memory, latest first: each its byte address, its value and its width in bytes.
+  -/
   mem : List (ℕ × ℕ × ℕ)
 deriving DecidableEq
 
@@ -170,7 +174,7 @@ variable [Fact p.Prime] [Fact (2 ^ 36 < p)]
 /-- What every accepted proof of a program shows: if its run over the naturals stays in range for
 `n` steps and then stops, and every `PUBOUT` on the way writes `out i` to index `i`, then the
 public output `i` is `out i`. -/
-theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 40 < p)
+theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
     (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32) {n : ℕ} (out : ℕ → ℕ)
     (hrange : InRange prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot)
@@ -181,8 +185,9 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 40 < p)
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = out i := by
   intro i hi
+  have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
   -- some step of the run writes the public output `i` to index `i`
-  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hM prog hprog hp hpM hN hN_max publics w accepts
+  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hM prog hprog hpM hN hN_max publics w accepts
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
   -- that step is a step of the natural run
   rw [run_eq (by omega) haddr hrange hfix k] at hs

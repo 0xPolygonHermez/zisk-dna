@@ -118,14 +118,23 @@ the public inputs `publics`, and is numbered by its place; the first starts at `
 `c = 0`. -/
 structure Rows (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (m : ℕ)
     (I : ℕ → Instance (ZMod p)) : Prop where
+  /-- Every segment establishes `MainSpec`. -/
   spec : ∀ s < m, MainSpec N prog (I s)
+  /-- Every segment sees the public inputs `publics`. -/
   publics : ∀ s < m, (I s).publics = publics
+  /-- Segment `s` has segment number `s`. -/
   seg : ∀ s < m, ((I s).airval 1).val = s
+  /-- The first segment starts at `BOOT_ADDR`. -/
   startPc : pcVal (I 0) 0 = (BOOT_ADDR : ZMod p)
+  /-- The first segment starts with `c = 0`. -/
   startC : ∀ k < 2, prevCVal (I 0) 0 k = 0
+  /-- Each other segment starts at the program counter the one before it ends at. -/
   linkPc : ∀ s, s + 1 < m → pcVal (I (s + 1)) 0 = nextPcVal (I s) (N - 1)
+  /-- Each other segment starts with the result `c` the one before it ends with. -/
   linkC : ∀ s, s + 1 < m → ∀ k < 2, prevCVal (I (s + 1)) 0 k = cVal (I s) (N - 1) k
+  /-- The last segment ends at `END_PC_ADDR`. -/
   endPc : nextPcVal (I (m - 1)) (N - 1) = (END_PC_ADDR : ZMod p)
+  /-- The last segment ends with `c = 0`. -/
   endC : ∀ k < 2, cVal (I (m - 1)) (N - 1) k = 0
 
 /-- Row `t` of the run starts from step `t` of the run: its program counter and its previous
@@ -1091,14 +1100,13 @@ end
 
 /-- **What an accepted proof shows.** If the verifier accepts the ZisK system of a valid program,
 with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem
-instance, over a field `p > 2⁴⁰` with `M · 2³⁹ + 2⁴⁰ < p` (so that Mem's region checks bound its
-addresses, and its segments, ending below step `2³⁸`, cannot repeat a step), then the run of the program from `BOOT_ADDR`, with `c = 0` and an
-empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the
+instance, over a field with `M · 2³⁹ + 2⁴⁰ < p`, then the run of the program from `BOOT_ADDR`,
+with `c = 0` and an empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the
 way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
 public output is written, at some step before `n`. This holds however many segments the prover
 used. -/
-theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 40 < p)
-    (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
+theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
+    (hpM : M * 2 ^ 39 + 2 ^ 40 < p)  (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∃ n ≤ MAX_STEPS,
@@ -1106,6 +1114,7 @@ theorem ziskSystem_run (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
       ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput (p := p) prog k i (publicOutput publics i) := by
   have hp36 := (Fact.out : 2 ^ 36 < p)
+  have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
   set L := w.instances (mainIndex N M hM prog hprog) with hL
   -- the Main segments, in order
   obtain ⟨m, hm, hlt, hex, huniq, h0, hlink, hlastIff, hfin⟩ :=

@@ -34,7 +34,10 @@ variable {Msg Op : Type} [DecidableEq Msg]
 resolved down to lists whose concatenation is `L`. -/
 inductive Resolves (push : Op → Msg) (pulls : Op → List Msg) (ok : Op → Prop) :
     Msg → List Msg → Prop
+  /-- Any message is resolved down to itself. -/
   | leaf (m : Msg) : Resolves push pulls ok m [m]
+  /-- The push of an op satisfying `ok` is resolved down to the concatenation of the lists its pulls
+  are resolved down to. -/
   | node (o : Op) (ho : ok o) (C : List (Msg × List Msg)) (hC : C.map Prod.fst = pulls o)
       (hres : ∀ x ∈ C, Resolves push pulls ok x.1 x.2) :
       Resolves push pulls ok (push o) (C.flatMap Prod.snd)

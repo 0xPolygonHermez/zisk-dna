@@ -1,0 +1,113 @@
+# Memory, end to end
+
+Main reads and writes memory through the memory bus. Mem holds the memory as a log of aligned 8-byte words. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to Mem.
+
+## Mem: the memory as a log
+
+[[Zisk.memAir]] is a cut-down version of ZisK's `mem.pil`: one mutable region of 64-bit words, at word addresses from 0 to `2²⁹ - 1`. Its rows are the accesses of the run, sorted by address and then by step. Each read returns the value of the access before it at the same address, or 0 at an address's first access. On the memory bus it pushes each access at the byte address of its word, `addr · 8`, with width 8.
+
+Mem runs in segments, like Main. A segment pulls where the log stands when it starts and pushes where it stands when it ends, on its continuation bus. One instance establishes that its rows follow on from where the log stood ([[Zisk.Mem.memAir_segment]]), and chained, the segments form one log ([[Zisk.ziskSystem_memLog]]).
+
+{{decl Zisk.ziskSystem_memLog}}
+
+Three checks keep the log honest. They are ZisK's, with ZisK's parameters:
+
+- **Increments.** Each row's increment of address or step is a 22-bit and a 16-bit chunk, range-checked, so it is below `2³⁸` ([[Zisk.MemBounds]]).
+- **Region.** Each segment starts at a word address below `2³²` and ends at most at the region's last word ([[Zisk.MemRegion]]). Addresses only go up within a segment, so every address is in the region.
+- **Last step.** The step a segment hands on to the next is below `2³⁸` ([[Zisk.MemLastStep]]). With [[PilLean.steps_distinct]] this keeps any address from repeating a step.
+
+Mem's soundness theorem states all three as its spec ([[Zisk.memAir_soundness]]).
+
+### Reads the log drops
+
+Steps are field elements. Main's accesses are all below `2³⁹`, but MemAlign's ops can pull words at any step, as the next sections show. So the proof keeps only the accesses below step `2³⁹` ([[Zisk.Mem.Kept]], [[Zisk.Mem.keptAccesses]]). Every write is kept, because the memory bus ties every write to one of Main's stores. A run of reads past `2³⁹` at one address either comes first at its address and reads 0, or comes after the accesses kept there with none kept after it ([[Zisk.Mem.Mode]]). It cannot reach the next segment, which starts below `2³⁸`.
+
+## MemAlignByte: one byte
+
+A byte op reads the word that holds its byte at its step. If it writes, it writes the word back one step later with the byte replaced ([[Zisk.ByteOp.Valid]]). On the memory bus it pulls the word, or the word and its new value, and pushes the access of one byte.
+
+{{decl Zisk.ByteOp.Valid}}
+
+## MemAlign: anything else
+
+MemAlign proves an access of width 1, 2, 4 or 8 at any byte of a word, from the one or two words it touches. It runs one of four short programs from its ROM, one line per row:
+
+| Program | Lines | Used for |
+|---|---|---|
+| `RV` | read the word, give the value | a read within one word |
+| `RWV` | read, write it back with the value in it, give the value | a write within one word |
+| `RVR` | read the first word, give the value, read the second | a read across two words |
+| `RWVWR` | read and write the first, give the value, write and read the second | a write across two words |
+
+<figure class="fig">
+<svg viewBox="0 0 760 170" role="img" aria-label="A 4-byte read at offset 6 of word a takes bytes 6 and 7 of word a and bytes 0 and 1 of word a+1">
+<text x="10" y="34" class="code">word a</text>
+<text x="10" y="94" class="code">word a + 1</text>
+<g>
+<rect class="box" x="100" y="14" width="56" height="32"/><rect class="box" x="156" y="14" width="56" height="32"/><rect class="box" x="212" y="14" width="56" height="32"/><rect class="box" x="268" y="14" width="56" height="32"/><rect class="box" x="324" y="14" width="56" height="32"/><rect class="box" x="380" y="14" width="56" height="32"/><rect class="accent" x="436" y="14" width="56" height="32"/><rect class="accent" x="492" y="14" width="56" height="32"/>
+<text x="128" y="35" text-anchor="middle" class="code">0</text><text x="184" y="35" text-anchor="middle" class="code">1</text><text x="240" y="35" text-anchor="middle" class="code">2</text><text x="296" y="35" text-anchor="middle" class="code">3</text><text x="352" y="35" text-anchor="middle" class="code">4</text><text x="408" y="35" text-anchor="middle" class="code">5</text><text x="464" y="35" text-anchor="middle" class="code">6</text><text x="520" y="35" text-anchor="middle" class="code">7</text>
+</g>
+<g>
+<rect class="accent" x="100" y="74" width="56" height="32"/><rect class="accent" x="156" y="74" width="56" height="32"/><rect class="box" x="212" y="74" width="56" height="32"/><rect class="box" x="268" y="74" width="56" height="32"/><rect class="box" x="324" y="74" width="56" height="32"/><rect class="box" x="380" y="74" width="56" height="32"/><rect class="box" x="436" y="74" width="56" height="32"/><rect class="box" x="492" y="74" width="56" height="32"/>
+<text x="128" y="95" text-anchor="middle" class="code">0</text><text x="184" y="95" text-anchor="middle" class="code">1</text><text x="240" y="95" text-anchor="middle" class="code">2</text><text x="296" y="95" text-anchor="middle" class="code">3</text><text x="352" y="95" text-anchor="middle" class="code">4</text><text x="408" y="95" text-anchor="middle" class="code">5</text><text x="464" y="95" text-anchor="middle" class="code">6</text><text x="520" y="95" text-anchor="middle" class="code">7</text>
+</g>
+<text x="572" y="30" class="sub">R: pulls word a at step s</text>
+<text x="572" y="90" class="sub">R: pulls word a + 1 at step s</text>
+<text x="572" y="60" class="sub">V: pushes 4 bytes at 8a + 6</text>
+<text x="100" y="140" class="sub">The value is bytes 6, 7 of word a, then bytes 0, 1 of word a + 1, little-endian. A write (RWVWR)</text>
+<text x="100" y="158" class="sub">also pulls both words one step later, s + 1, with those bytes replaced and the others unchanged.</text>
+</svg>
+<figcaption>An RVR program: a 4-byte read at offset 6 spans two words.</figcaption>
+</figure>
+
+A row holds the 8 bytes of a word. The ROM's selectors say which bytes each line passes to its neighbour, so the value line sees exactly the bytes of the access. What an instance proves is a list of valid accesses ([[Zisk.AlignOp.Valid]], [[Zisk.MemAlignSpec]]). It pushes their messages and pulls the words they read and write. A read's value is the bytes of the words from its offset, zero past its width. A write leaves its bytes in place of those it found and the others as they were.
+
+{{decl Zisk.AlignOp.Valid}}
+
+MemAlign has no deviation from ZisK in its constraints. In particular its word address is not range-checked, as in ZisK, and that is what makes it a relay.
+
+## Ops as relays: trees
+
+MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pushed by another op instead. [[PilLean.resolve]] turns each access Main pulls into a finite tree of ops whose leaves are messages Mem pushes ([[Zisk.Tree]]). What such a tree means is in `Zisk/MemoryRelays.lean`:
+
+- **A load is a tree of reads at its step.** Every byte it returns is a byte of a leaf read, at the same address ([[Zisk.load_tree]]).
+- **A store is a leaf, or one or two writes.** Its leaves are reads at its step (and maybe the next) and writes one or two steps later, holding what the store writes ([[Zisk.store_tree]], [[Zisk.Written]]). A write lands two steps later when the word an op writes is itself unaligned and another op writes it in turn.
+- **Never three.** Two unaligned words side by side cannot both be written: the ops that would write them write a common word at the same step, which Mem cannot hold twice ([[Zisk.pair_absurd]]).
+
+{{decl Zisk.store_tree}}
+
+The bytes of a write follow it through the chain of ops. If a word holds what a store writes, and another word holds what that word writes, the second holds what the store writes ([[Zisk.WordFacts.compose]]).
+
+## The memory bus, resolved
+
+For the ZisK system, the pieces combine as follows:
+
+- What Main and the relays pull is what Mem and the relays push, up to order, and fewer than `p` messages ([[Zisk.ziskSystem_memMsgPerm]]).
+- Each op of MemAlign and MemAlignByte means what its spec says ([[Zisk.ziskSystem_ops]]).
+- So each access Main pulls resolves to a tree whose leaves are Mem's messages, each used once. Mem's other messages are pulled by ops that only feed each other, and none of them is a write ([[Zisk.ziskSystem_resolve]], by [[PilLean.closed_pulls_no_store]]).
+- Mem's messages are word accesses at byte addresses `8n` with `n < 2²⁹` ([[Zisk.ziskSystem_memLeaf]]), and no two share an address and a step ([[Zisk.ziskSystem_memKeys]]).
+
+{{decl Zisk.ziskSystem_resolve}}
+
+The shapes of the trees do not depend on their values. A load's leaves are reads at its step ([[Zisk.load_shape]]), and a store's leaves are reads at its step and writes one or two steps later ([[Zisk.store_shape]]). That is what places every access of row `t` in the step window `[4t + 1, 4t + 5]` that [[PilLean.reads_of_rows]] needs. [From rows to a run](#run) uses it.
+
+## Check yourself
+
+<details class="qa"><summary>Why can MemAlign pull a word that Mem never holds?</summary>
+
+Its word address and step are not range-checked, as in ZisK. Another MemAlign op can push the word instead of Mem, so ops can feed each other. The proof handles this with trees ([[PilLean.resolve]]) instead of adding a range check.
+
+</details>
+
+<details class="qa"><summary>Why does the proof drop Mem's reads above step `2³⁹`?</summary>
+
+Ops that only feed each other can make Mem push reads at any step, and those reads have nothing to do with the run. Every write is at a step of Main's, below `2³⁹`, so the dropped reads change nothing. They only return what is already there, and the log of what remains is still a valid log ([[Zisk.Mem.keptAccesses]]).
+
+</details>
+
+<details class="qa"><summary>Why can a store's writes land at most two steps after it?</summary>
+
+A third step would need two unaligned 8-byte words, side by side, both written by ops. Those ops would write a common aligned word at the same step, and Mem holds at most one access per address and step ([[Zisk.pair_absurd]]).
+
+</details>
+

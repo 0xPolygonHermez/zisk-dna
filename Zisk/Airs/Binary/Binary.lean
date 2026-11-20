@@ -221,16 +221,31 @@ namespace Binary
 `carry` (25–32), `mode32` (33), `result_is_a` (34), `use_first_byte` (35), `c_is_signed` (36),
 `b_op_or_sext` (37), `mode32_and_c_is_signed` (38). -/
 
+/-- Witness column `b_op`: the op code of the operation, without its 32-bit marker. -/
 def bOp : Expr := .witness 0 0
+/-- Witness column `free_in_a[i]`: byte `i` of the first operand `a`. -/
 def freeA (i : ℕ) : Expr := .witness (1 + i) 0
+/-- Witness column `free_in_b[i]`: byte `i` of the second operand `b`. -/
 def freeB (i : ℕ) : Expr := .witness (9 + i) 0
+/-- Witness column `free_in_c[i]`: byte `i` of the result `c`. -/
 def freeC (i : ℕ) : Expr := .witness (17 + i) 0
+/-- Witness column `carry[i]`: the carry out of byte `i`, the carry into byte `i + 1`; `carry[7]` is
+`cout`, the flag of the operation. -/
 def carry (i : ℕ) : Expr := .witness (25 + i) 0
+/-- Witness column `mode32`: `1` for a 32-bit operation, `0` for a 64-bit one. -/
 def mode32 : Expr := .witness 33 0
+/-- Witness column `result_is_a`: `1` when the result is `a`, in the `MIN` and `MAX` family. -/
 def resultIsA : Expr := .witness 34 0
+/-- Witness column `use_first_byte`: `1` when the operation uses the first byte, as `LT_ABS_NP` and
+`LT_ABS_PN` do. -/
 def useFirstByte : Expr := .witness 35 0
+/-- Witness column `c_is_signed`: the sign bit of the result `c`, as the table gives it on the last
+byte. -/
 def cIsSigned : Expr := .witness 36 0
+/-- Witness column `b_op_or_sext`: the operation of the high four bytes: `b_op` in 64-bit mode, and
+in 32-bit mode `OP_SEXT_FF` or `OP_SEXT_00`, as `c_is_signed` says. -/
 def bOpOrSext : Expr := .witness 37 0
+/-- Witness column `mode32_and_c_is_signed`: `mode32 * c_is_signed`. -/
 def mode32AndCIsSigned : Expr := .witness 38 0
 
 /-- `mode64 = 1 - mode32` -/
@@ -296,6 +311,8 @@ def padding : BusTerm :=
 end Binary
 
 open Binary in
+/-- Binary, as data: its 39 witness columns, its air value `padding_size`, its constraints and its
+bus terms, transcribed from ZisK's PIL in `pil/binary.pil`. -/
 def binaryAir : Air where
   name := "Binary"
   N := 2 ^ 21

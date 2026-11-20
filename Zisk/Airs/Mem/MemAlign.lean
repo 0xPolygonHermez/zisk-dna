@@ -222,6 +222,7 @@ namespace AlignOp
 /-- Whether the access reaches the second word. -/
 def twoWords (op : AlignOp p) : Prop := 8 < op.offset + op.width
 
+/-- Whether an access reaches the second word is decidable. -/
 instance (op : AlignOp p) : Decidable op.twoWords := by unfold twoWords; infer_instance
 
 /-- A word in two 32-bit limbs. -/
@@ -254,16 +255,26 @@ def wordMsgs (op : AlignOp p) : List (Array (ZMod p)) :=
 an aligned word; it touches the bytes of one or two words; and its value is the bytes it reads, or
 the bytes it writes in place of those it found. -/
 structure Valid (op : AlignOp p) : Prop where
+  /-- The offset is a byte of the word. -/
   offset : op.offset < 8
+  /-- The width is 1, 2, 4 or 8 bytes. -/
   width : op.width = 1 ∨ op.width = 2 ∨ op.width = 4 ∨ op.width = 8
+  /-- The access is not an aligned word. -/
   nonAligned : op.width < 8 ∨ op.offset ≠ 0
+  /-- The access ends within the second word. -/
   reach : op.offset + op.width ≤ 16
+  /-- Both limbs of the value are below `2³²`. -/
   value : op.value.1.val < 2 ^ 32 ∧ op.value.2.val < 2 ^ 32
+  /-- The bytes before the access fit in the one or two words it touches. -/
   before : op.before < 2 ^ (if op.twoWords then 128 else 64)
+  /-- The same for the bytes after it. -/
   after : op.after < 2 ^ (if op.twoWords then 128 else 64)
+  /-- A read returns the `width` bytes from the offset, and leaves the words as they were. -/
   read : op.write = false →
     limbs op.value.1 op.value.2 = op.before / 256 ^ op.offset % 256 ^ op.width ∧
       op.after = op.before
+  /-- A write replaces the `width` bytes from the offset with the low bytes of its value, and leaves
+  the others as they were. -/
   written : op.write = true →
     op.after + op.before / 256 ^ op.offset % 256 ^ op.width * 256 ^ op.offset =
       op.before + limbs op.value.1 op.value.2 % 256 ^ op.width * 256 ^ op.offset
@@ -345,21 +356,37 @@ variable {p : ℕ} [Fact p.Prime]
 /-- Row `i` is line `ℓ` of the ROM: its program counter, the step to the next row's, its address
 step, offset and width, and its selectors are the line's, and its registers are bytes. -/
 structure RowLine (inst : Instance (ZMod p)) (i ℓ : ℕ) : Prop where
+  /-- `ℓ` is a line of the ROM. -/
   line : ℓ < MEM_ALIGN_ROM_SIZE
+  /-- The row's `pc` is the line's. -/
   pc : inst.witness 4 i = (PC ℓ : ZMod p)
+  /-- The next row's `pc` is the line's step `DELTA_PC` away. -/
   pcNext : inst.witness 4 (rowAt memAlignAir.N i 1) - inst.witness 4 i = (DELTA_PC ℓ : ZMod p)
+  /-- The row's `delta_addr` is the line's. -/
   deltaAddr : inst.witness 29 i = (DELTA_ADDR ℓ : ZMod p)
+  /-- The row's `offset` is the line's. -/
   offset : inst.witness 1 i = (OFFSET ℓ : ZMod p)
+  /-- The row's `width` is the line's. -/
   width : inst.witness 2 i = (WIDTH ℓ : ZMod p)
+  /-- The row's byte selectors `sel[j]` are the line's. -/
   sel : ∀ j < 8, inst.witness (20 + j) i = (selBit (memAlignLine ℓ) j : ZMod p)
+  /-- The row's `wr` is the line's. -/
   wr : inst.witness 3 i = ((memAlignLine ℓ).wr : ZMod p)
+  /-- The row's `reset` is the line's. -/
   reset : inst.witness 5 i = ((memAlignLine ℓ).reset : ZMod p)
+  /-- The row's `sel_up_to_down` is the line's. -/
   upToDown : inst.witness 6 i = ((memAlignLine ℓ).upToDown : ZMod p)
+  /-- The row's `sel_down_to_up` is the line's. -/
   downToUp : inst.witness 7 i = ((memAlignLine ℓ).downToUp : ZMod p)
+  /-- The row's `is_non_aligned_op` is the line's. -/
   nonAligned : inst.witness 8 i = ((memAlignLine ℓ).nonAligned : ZMod p)
+  /-- The row's `sel_w_lt8` is the line's. -/
   wlt8 : inst.witness 9 i = (wltOf (memAlignLine ℓ) (WIDTH ℓ) 8 : ZMod p)
+  /-- The row's `sel_w_lt4` is the line's. -/
   wlt4 : inst.witness 10 i = (wltOf (memAlignLine ℓ) (WIDTH ℓ) 4 : ZMod p)
+  /-- The row's `sel_w_lt2` is the line's. -/
   wlt2 : inst.witness 11 i = (wltOf (memAlignLine ℓ) (WIDTH ℓ) 2 : ZMod p)
+  /-- The row's registers `reg[j]` are bytes. -/
   regs : ∀ j < 8, (inst.witness (12 + j) i).val < 2 ^ 8
 
 /-- A bit of the field is the cast of its value, 0 or 1. -/
@@ -487,7 +514,9 @@ theorem memAlignAir_pos : 0 < memAlignAir.N := Nat.two_pow_pos 10
 
 /-- The rows of an instance and their lines: row `i` is line `L i`. -/
 structure Lines (inst : Instance (ZMod p)) (L : ℕ → ℕ) : Prop where
+  /-- Every row `i` is line `L i` of the ROM. -/
   row : ∀ i < memAlignAir.N, RowLine inst i (L i)
+  /-- The constraints of the instance hold. -/
   constraints : memAlignAir.ConstraintsHold inst
 
 variable {inst : Instance (ZMod p)} {L : ℕ → ℕ}

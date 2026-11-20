@@ -1,3 +1,11 @@
+/-!
+# PIL Lean
+
+The framework, in one import: AIRs as data (`IR`), what the verifier checks (`Semantics`), what a
+proof adds (`Security`), proof arguments on lists (`Arguments`), the PIL std library with its
+range tables (`Std`), and arithmetic lemmas (`Utils`).
+-/
+
 -- IR: an AIR as data (expressions, columns, constraints, bus terms)
 import PilLean.IR.Expr
 import PilLean.IR.Air

@@ -384,32 +384,74 @@ theorem rowSpec_of_mem {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows)
 /-! Witness columns: `carry` (0–6), `a` (7–10), `b` (11–14), `c` (15–18), `d` (19–22), then the
 flags, `op`, `bus_res1`, `range_ab`, `range_cd`, the flags of divisions and `inv_sum_all_bs`. -/
 
+/-- Witness column `carry[j]`: the signed carry from chunk equation `j` into equation `j + 1`. -/
 def carry (j : ℕ) : Expr := .witness j 0
+/-- Witness column `a[k]`: the `k`-th 16-bit chunk of `a`, the first operand of a multiplication or
+the quotient of a division. -/
 def a (k : ℕ) : Expr := .witness (7 + k) 0
+/-- Witness column `b[k]`: the `k`-th 16-bit chunk of `b`, the second operand of a multiplication or
+the divisor of a division. -/
 def b (k : ℕ) : Expr := .witness (11 + k) 0
+/-- Witness column `c[k]`: the `k`-th 16-bit chunk of `c`, the low half of the product of a
+multiplication or the dividend of a division. -/
 def c (k : ℕ) : Expr := .witness (15 + k) 0
+/-- Witness column `d[k]`: the `k`-th 16-bit chunk of `d`, the high half of the product of a
+multiplication or the remainder of a division. -/
 def d (k : ℕ) : Expr := .witness (19 + k) 0
+/-- Witness column `na`: `1` when `a` is negative, read as signed. -/
 def na : Expr := .witness 23 0
+/-- Witness column `nb`: `1` when `b` is negative, read as signed. -/
 def nb : Expr := .witness 24 0
+/-- Witness column `np`: `1` when the product of a multiplication is negative, or the dividend `c`
+of a division is. -/
 def np : Expr := .witness 25 0
+/-- Witness column `sext`: `1` when a 32-bit result is sign-extended to 64 bits with ones. -/
 def sext : Expr := .witness 26 0
+/-- Witness column `m32`: `1` for a 32-bit operation. -/
 def m32 : Expr := .witness 27 0
+/-- Witness column `fab = (1 - 2·na)·(1 - 2·nb)`: `1` when `a` and `b` have the same sign, `-1`
+otherwise. -/
 def fab : Expr := .witness 28 0
+/-- Witness column `na_fb = na·(1 - 2·nb)`: `1` when only `a` is negative, `-1` when both are, `0`
+otherwise. -/
 def naFb : Expr := .witness 29 0
+/-- Witness column `nb_fa = nb·(1 - 2·na)`: `1` when only `b` is negative, `-1` when both are, `0`
+otherwise. -/
 def nbFa : Expr := .witness 30 0
+/-- Witness column `main_mul`: `1` when the operation returns the low half `c` of a product. -/
 def mainMul : Expr := .witness 31 0
+/-- Witness column `signed`: `1` when `a` or `b` is signed. -/
 def signed : Expr := .witness 32 0
+/-- Witness column `result_is_zero`: `1` when the product, or the quotient, is 0, and so has no
+sign. -/
 def resultIsZero : Expr := .witness 33 0
+/-- Witness column `op`: the op code of the operation. -/
 def op : Expr := .witness 34 0
+/-- Witness column `bus_res1`: the high 32-bit limb of the result on the bus: its sign extension,
+all ones or all zeros, for a 32-bit operation, and the high limb of what is returned otherwise. -/
 def busRes1 : Expr := .witness 35 0
+/-- Witness column `range_ab`: the first of the four slots of the range table that `a[3]`, `a[1]`,
+`b[3]` and `b[1]` are checked against. -/
 def rangeAB : Expr := .witness 36 0
+/-- Witness column `range_cd`: the first of the four slots of the range table that `c[3]`, `c[1]`,
+`d[3]` and `d[1]` are checked against. -/
 def rangeCD : Expr := .witness 37 0
+/-- Witness column `nr`: `1` when the remainder `d` of a division is negative. -/
 def nr : Expr := .witness 38 0
+/-- Witness column `div`: `1` for a division. -/
 def div : Expr := .witness 39 0
+/-- Witness column `main_div`: `1` when the operation returns the quotient `a`, not the remainder
+`d`. -/
 def mainDiv : Expr := .witness 40 0
+/-- Witness column `div_by_zero`: `1` for a division by 0. -/
 def divByZero : Expr := .witness 41 0
+/-- Witness column `div_overflow`: `1` for the signed division `-2⁶³ / -1`, or `-2³¹ / -1`, whose
+quotient overflows. -/
 def divOverflow : Expr := .witness 42 0
+/-- Witness column `remainder_is_zero`: `1` when the remainder is 0, and so has no sign. -/
 def remainderIsZero : Expr := .witness 43 0
+/-- Witness column `inv_sum_all_bs`: the inverse of the sum of the chunks of `b`, which shows a
+divisor is not 0. -/
 def invSumBs : Expr := .witness 44 0
 
 /-- `x * (1 - x) === 0` -/

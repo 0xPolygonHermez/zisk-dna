@@ -39,6 +39,7 @@ def globalInteractions (sys : System) (publics : ℕ → F) : List (Interaction 
 
 /-- What the prover commits to: a list of instances for each AIR of the system. -/
 structure Witness (sys : System) (F : Type) where
+  /-- The instances of each AIR of the system. -/
   instances : Fin sys.airs.length → List (Instance F)
 
 variable {sys : System}
@@ -54,6 +55,8 @@ def interactions (w : sys.Witness F) (publics : ℕ → F) : List (Interaction F
   sys.globalInteractions publics ++ w.airInteractions
 
 omit [DecidableEq F] in
+/-- An interaction is on the buses exactly when a global term adds it or an instance of some AIR of
+the system does. -/
 theorem mem_interactions {w : sys.Witness F} {publics : ℕ → F} {x : Interaction F} :
     x ∈ w.interactions publics ↔ x ∈ sys.globalInteractions publics ∨
       ∃ k, ∃ inst ∈ w.instances k, x ∈ sys.airs[k].interactions inst := by

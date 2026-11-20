@@ -14,6 +14,9 @@ lake build --wfail   # warnings fail, including `sorry`
   theorem there starts to depend on `sorryAx` or a new axiom, the build fails: fix the proof,
   never the expected message. ZisK and the examples rely on `--wfail` to catch a `sorry`.
 - A statement may be left as `sorry` while work is in progress, but not on `main`.
+- CI also extracts the declarations for the website and runs `docs/site/check.py`, which fails if
+  a page of `docs/site/pages/` cites a declaration that no longer exists. When you rename or delete
+  a declaration, fix the pages that cite it (see `docs/site/README.md`).
 - To try a statement without touching the repo, write a scratch file outside it and run
   `lake env lean <file>`.
 

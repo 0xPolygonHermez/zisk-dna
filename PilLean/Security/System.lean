@@ -212,6 +212,8 @@ structure FormalSystem (F : Type) [Field F] [DecidableEq F] where
 
 namespace FormalSystem
 
+/-- The system the verifier sees: the AIRs of the formal system and its global terms, without the
+proofs. -/
 def system (fs : FormalSystem F) : System where
   airs := fs.airs.map (·.air)
   globalTerms := fs.globalTerms
@@ -224,6 +226,7 @@ def countedBuses (fs : FormalSystem F) : List ℕ :=
 def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F fs.channels :=
   fs.airs[k.val]'(by simpa [system] using k.2)
 
+/-- The AIR of the formal AIR at position `k` is the AIR of the system at position `k`. -/
 @[simp] theorem formal_air (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
     (fs.formal k).air = fs.system.airs[k] := by
   exact (List.getElem_map (f := (·.air)) (l := fs.airs) (h := k.2)).symm

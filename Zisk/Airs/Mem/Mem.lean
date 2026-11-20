@@ -112,13 +112,23 @@ theorem internal_addrs : INTERNAL_BASE_ADDR = 0 ∧ INTERNAL_END_ADDR = 2 ^ 29 -
 namespace Mem
 
 /-! AIR elements -/
+/-- Witness column `addr`: the word address of the access. -/
 def addr : Expr := .witness 0 0
+/-- Witness column `step`: the memory step of the access. -/
 def step : Expr := .witness 1 0
+/-- Witness column `addr_changes`: `1` when the access is at a new address, higher than that of the
+access before it; `0` when it is at the same address. -/
 def addrChanges : Expr := .witness 2 0
+/-- Witness column `value[k]`: the `k`-th limb of the word the access writes or reads. -/
 def value (k : ℕ) : Expr := .witness (3 + k) 0
+/-- Witness column `wr`: `1` when the access is a write, `0` when it is a read. -/
 def wr : Expr := .witness 5 0
+/-- Witness column `is_access`: `1` on a row that holds a memory access, `0` on a padding row. -/
 def isAccess : Expr := .witness 6 0
+/-- Witness column `l_increment`: the low 22-bit chunk of the increment from the access before, less
+one: of the address on a new address, of the step otherwise. -/
 def lInc : Expr := .witness 7 0
+/-- Witness column `h_increment`: the high 16-bit chunk of the same increment. -/
 def hInc : Expr := .witness 8 0
 
 /-- `'addr`: the previous row's address. -/
@@ -135,17 +145,34 @@ def L1 : Expr := .fixed 0 0
 /-- `SEGMENT_LAST = SEGMENT_L1'` -/
 def LN : Expr := .fixed 0 1
 
+/-- Air value `segment_number`: the number of this segment. -/
 def segmentNumber : Expr := .airval 0
+/-- Air value `is_first_segment`: `1` on the first segment. -/
 def isFirst : Expr := .airval 1
+/-- Air value `is_last_segment`: `1` on the last segment. -/
 def isLast : Expr := .airval 2
+/-- Air value `segment_previous_addr`: the address of the last access of the previous segment. -/
 def segmentPreviousAddr : Expr := .airval 5
+/-- Air value `segment_previous_step`: the step of the last access of the previous segment. -/
 def segmentPreviousStep : Expr := .airval 6
+/-- Air value `segment_previous_value[k]`: the `k`-th limb of the value of the last access of the
+previous segment. -/
 def segmentPreviousValue (k : ℕ) : Expr := .airval (3 + k)
+/-- Air value `segment_last_addr`: the address of the last access of this segment. -/
 def segmentLastAddr : Expr := .airval 9
+/-- Air value `segment_last_step`: the step of the last access of this segment. -/
 def segmentLastStep : Expr := .airval 10
+/-- Air value `segment_last_value[k]`: the `k`-th limb of the value of the last access of this
+segment. -/
 def segmentLastValue (k : ℕ) : Expr := .airval (7 + k)
+/-- Air value `distance_base[k]`: the `k`-th 16-bit chunk of the distance from the first word of the
+region to `segment_previous_addr`. -/
 def distanceBase (k : ℕ) : Expr := .airval (11 + k)
+/-- Air value `distance_end[k]`: the `k`-th 16-bit chunk of the distance from `segment_last_addr` to
+the last word of the region. -/
 def distanceEnd (k : ℕ) : Expr := .airval (13 + k)
+/-- Air value `last_step_chunks[k]`: `segment_last_step` in a 22-bit chunk (`k = 0`) and a 16-bit
+chunk (`k = 1`). -/
 def lastStepChunk (k : ℕ) : Expr := .airval (15 + k)
 
 /-- `previous_addr = SEGMENT_L1 * (segment_previous_addr - is_first_segment - 'addr) + 'addr` -/
@@ -267,6 +294,8 @@ def mainStepToMemStep (mainStep : Expr) (k : ℕ) : Expr :=
 end Mem
 
 open Mem in
+/-- Mem on `N` rows, as data: its 9 witness columns, its fixed column `SEGMENT_L1`, its 17 air
+values, its constraints and its bus terms, transcribed from the PIL in `pil/mem.pil`. -/
 def memAir (N : ℕ) : Air where
   name := "Mem"
   N := N
@@ -442,6 +471,7 @@ def Carries : Option (MemAccess (ZMod p × ZMod p)) → ZMod p → ZMod p → ZM
 
 variable {N : ℕ} {inst : Instance (ZMod p)}
 
+/-- The first fixed column of Mem is `SEGMENT_L1`, `1` on the first row only. -/
 theorem hL1 : (memAir N).fixed[0]? = some firstRow := rfl
 
 /-- `previous_addr` is `padding_addr`, less `is_first_segment` on the first row. -/
@@ -494,6 +524,7 @@ theorem eval_stepExpr {i : ℕ} (hi : i < N) :
 are dropped: no access of the run is there. -/
 def Kept (inst : Instance (ZMod p)) (i : ℕ) : Prop := inst.witness 6 i = 1 ∧ stepVal inst i < 2 ^ 39
 
+/-- Whether the log keeps the access of a row is decidable. -/
 instance (inst : Instance (ZMod p)) (i : ℕ) : Decidable (Kept inst i) := by
   unfold Kept; infer_instance
 

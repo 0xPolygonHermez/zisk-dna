@@ -34,8 +34,10 @@ theorem bytesN_lt {x : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k < 256) → 
 byte `k - 1` into the others. -/
 def cinAt (carry : ℕ → ℕ) (c0 k : ℕ) : ℕ := if k = 0 then c0 else carry (k - 1)
 
+/-- The carry into the lowest byte is `c0`. -/
 @[simp] theorem cinAt_zero (carry : ℕ → ℕ) (c0 : ℕ) : cinAt carry c0 0 = c0 := rfl
 
+/-- The carry into byte `k + 1` is the carry out of byte `k`. -/
 @[simp] theorem cinAt_succ (carry : ℕ → ℕ) (c0 k : ℕ) : cinAt carry c0 (k + 1) = carry k := rfl
 
 /-! ## Comparisons -/

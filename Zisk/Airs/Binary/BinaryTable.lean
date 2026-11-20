@@ -65,11 +65,13 @@ def usesFirstByte (op : ℕ) : ℕ := if op = OP_LT_ABS_NP ∨ op = OP_LT_ABS_PN
 /-- Whether `op` is one of `MINU`, `MIN`, `MAXU`, `MAX`, whose result is one of the operands. -/
 def isMinMax (op : ℕ) : Prop := op = OP_MINU ∨ op = OP_MIN ∨ op = OP_MAXU ∨ op = OP_MAX
 
+/-- Whether an operation is one of `MINU`, `MIN`, `MAXU`, `MAX` is decidable. -/
 instance (op : ℕ) : Decidable (isMinMax op) := by unfold isMinMax; infer_instance
 
 /-- Whether `op` is one of the sign extensions. -/
 def isSext (op : ℕ) : Prop := op = OP_SEXT_00 ∨ op = OP_SEXT_FF
 
+/-- Whether an operation is a sign extension is decidable. -/
 instance (op : ℕ) : Decidable (isSext op) := by unfold isSext; infer_instance
 
 /-- The largest position indicator of an operation's rows: 0 for the sign extensions, 2 (the first
@@ -341,6 +343,9 @@ def tableR (i : ℕ) : ℕ :=
 def tableOut (i : ℕ) : ByteOut :=
   rowOut (tableOp i) (lastPos (tablePos i)) (tableA i) (tableB i) (tableCin i) (tableR i)
 
+/-- The binary table, as data: one witness column, `multiplicity`, and the fixed columns `POS_IND`,
+`OP`, `A`, `B`, `CIN`, `C` and `FLAGS` that it proves on the binary table bus, row `i` once per
+lookup of it. -/
 def binaryTableAir : Air where
   name := "BinaryTable"
   N := 2 ^ 28

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ZisK in Lean</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <button class="menu-btn" id="menu-btn" type="button" aria-label="Show the pages">Pages</button>
+  <a class="brand" href="#overview"><b>ZisK in Lean</b><span>A formal verification of ZisK</span></a>
+  <div class="search">
+    <input id="search" type="search" placeholder="Search theorems and definitions" autocomplete="off" aria-label="Search theorems and definitions">
+    <div class="search-results" id="search-results" hidden></div>
+  </div>
+</header>
+<div class="layout">
+  <nav class="pages" id="nav" data-open="false" aria-label="Pages"></nav>
+  <main id="main"><div class="prose"><p class="empty">Loading the declarations…</p></div></main>
+</div>
+<aside class="drawer" id="drawer" hidden aria-label="Declaration"></aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

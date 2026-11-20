@@ -276,6 +276,7 @@ word) or goes on (two words). Each lemma gives the lines around `v`, for the acc
 /-- Line `ℓ` jumps back to a program's start: the program ends with it. -/
 def LineLast (ℓ : ℕ) : Prop := (PC ℓ : ℤ) + DELTA_PC ℓ = 0
 
+/-- Whether line `ℓ` ends its program is decidable. -/
 instance (ℓ : ℕ) : Decidable (LineLast ℓ) := by unfold LineLast; infer_instance
 
 set_option synthInstance.maxSize 2048 in

@@ -37,10 +37,12 @@ def withRanges (other : ℕ → Channel (ZMod p)) (busId : ℕ) : Channel (ZMod 
   if RANGE_BUS_ID_BASE ≤ busId then rangeChannel (rangeOf busId).1 (rangeOf busId).2
   else other busId
 
+/-- `withRanges` gives the bus ID of `[min, max]` the range channel of `[min, max]`. -/
 @[simp] theorem withRanges_rangeBusId (other : ℕ → Channel (ZMod p)) (min max : ℕ) :
     withRanges other (rangeBusId min max) = rangeChannel min max := by
   simp [withRanges, le_rangeBusId]
 
+/-- `withRanges` gives a bus ID below `RANGE_BUS_ID_BASE` the channel `other` gives it. -/
 theorem withRanges_of_lt (other : ℕ → Channel (ZMod p)) {busId : ℕ}
     (h : busId < RANGE_BUS_ID_BASE) : withRanges other busId = other busId := by
   simp [withRanges, Nat.not_le.2 h]
@@ -84,6 +86,7 @@ theorem rangeCheck_requirements_sel {min max : ℕ} {channels : Channels (ZMod p
 /-- The value of `RANGE` on row `i`: `min, …, max`, then `max` on every remaining row. -/
 def rangeValue (min max i : ℕ) : ℕ := min + Min.min i (max - min)
 
+/-- When `min ≤ max`, the value of `RANGE` on every row is in `[min, max]`. -/
 theorem rangeValue_mem {min max : ℕ} (h : min ≤ max) (i : ℕ) :
     min ≤ rangeValue min max i ∧ rangeValue min max i ≤ max := by
   simp only [rangeValue]

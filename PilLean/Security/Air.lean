@@ -85,6 +85,7 @@ theorem exists_busTerm_of_mem_interactions {air : Air} {inst : Instance F} {x : 
     List.mem_append, List.mem_flatMap, List.mem_map, List.mem_filter] at hx
   rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl⟩
 
+/-- Every interaction of an instance is on one of the AIR's buses. -/
 theorem bus_mem_buses {air : Air} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions inst) : x.busId ∈ air.buses := by
   obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx

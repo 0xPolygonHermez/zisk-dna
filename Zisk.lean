@@ -1,3 +1,10 @@
+/-!
+# ZisK
+
+ZisK in one import: its buses and their channels, its AIRs transcribed from its PIL, the system
+they form with its soundness and correctness, the memory relays, and example programs.
+-/
+
 -- ZisK: its buses, its AIRs and the system they form, proved sound with PilLean
 import Zisk.System
 import Zisk.Segments
