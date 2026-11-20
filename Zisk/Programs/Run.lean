@@ -176,7 +176,7 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p) (hp : 2 ^ 40 < p)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot)
     (hout : ∀ k ≤ n, PuboutOk prog out ((stepNat prog)^[k] boot))
     (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M)
-    (hpM : M * 2 ^ 38 + 2 ^ 34 < p) (publics : ℕ → ZMod p)
+    (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = out i := by

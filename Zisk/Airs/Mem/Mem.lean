@@ -6,6 +6,7 @@ import PilLean.Std.Permutation
 import PilLean.Std.Direct
 import PilLean.Std.Fixed
 import PilLean.Arguments.Memory
+import PilLean.Arguments.Clock
 import PilLean.Utils.ZMod
 import Zisk.Operations
 
@@ -55,14 +56,15 @@ Where it deviates from ZisK:
     its own step (1 + 4·STEP + k), so we lose nothing, and the proof's order on the log (MemAccess.Before)
     stays strict. Adopting ZisK's version would let reads tie in the order, which I expect still works,
     but it's an extra case to prove.
-  - No `segment_last_step` range check. ZisK keeps two independent reasons the step can't wrap around,
-    and its source says "either fact suffices". The first is that every emitted row's step is a step Main
-    used. The second is the 38-bit check on `segment_last_step` together with the segment-length bound.
-    Our proof uses only the first, which we prove anyway (`ziskSystem_mem_accessBounds`), so the second
-    would be extra. We could add it as defence in depth, but the proof wouldn't use it.
   - The no-wrap argument. Addresses are bounded by the region checks, as in ZisK. Steps are bounded
-    through the bus: every access Mem holds is one Main or MemAlignByte makes, at a step of the
-    run or one after it, below `2³⁹`.
+    by ZisK's check on `segment_last_step` (`MemLastStep`): every segment starts below `2³⁸`, and its
+    `M` rows climb less than `p` from there when `M · 2³⁸ + 2⁴⁰ < p`. ZisK's source gives a second
+    reason, that every emitted row's step is a step Main used, and says either suffices. That one
+    does not hold: MemAlign's reads that only feed each other (`PilLean.resolve`) pull words at any
+    step. So the log keeps only the accesses below `2³⁹` (`Mem.keptAccesses`): every write is one
+    (the memory bus gives it), and a run of reads past `2³⁹` at one address is either at its start,
+    reading 0, or after the accesses kept there, with none kept after it (`Mem.Mode`). It cannot
+    reach the next segment, which starts below `2³⁸`.
 -/
 
 namespace Zisk
@@ -144,6 +146,7 @@ def segmentLastStep : Expr := .airval 10
 def segmentLastValue (k : ℕ) : Expr := .airval (7 + k)
 def distanceBase (k : ℕ) : Expr := .airval (11 + k)
 def distanceEnd (k : ℕ) : Expr := .airval (13 + k)
+def lastStepChunk (k : ℕ) : Expr := .airval (15 + k)
 
 /-- `previous_addr = SEGMENT_L1 * (segment_previous_addr - is_first_segment - 'addr) + 'addr` -/
 def previousAddr : Expr :=
@@ -207,6 +210,11 @@ def regionEnd : Expr :=
   .sub (.sub (.const INTERNAL_END_ADDR) segmentLastAddr)
     (.add (distanceEnd 0) (.mul (.const 65536) (distanceEnd 1)))
 
+/-- `segment_last_step === last_step_chunks[0] + 2**22 * last_step_chunks[1]`: the step the
+segment hands on, in a 22-bit and a 16-bit chunk. -/
+def lastStepBound : Expr :=
+  .sub segmentLastStep (.add (lastStepChunk 0) (.mul (.const (2 ^ 22)) (lastStepChunk 1)))
+
 /-- `mem_op = wr * (MEMORY_STORE_OP - MEMORY_LOAD_OP) + MEMORY_LOAD_OP` -/
 def memOp : Expr :=
   .add (.mul wr (.const ((MEMORY_STORE_OP : ℤ) - MEMORY_LOAD_OP))) (.const MEMORY_LOAD_OP)
@@ -269,19 +277,20 @@ def memAir (N : ℕ) : Air where
     "segment_previous_value[0]", "segment_previous_value[1]", "segment_previous_addr",
     "segment_previous_step", "segment_last_value[0]", "segment_last_value[1]", "segment_last_addr",
     "segment_last_step", "distance_base[0]", "distance_base[1]", "distance_end[0]",
-    "distance_end[1]"]
+    "distance_end[1]", "last_step_chunks[0]", "last_step_chunks[1]"]
   constraints := [boolean isFirst, boolean isLast, firstIsZero, boolean addrChanges, boolean wr,
     boolean isAccess,
     lastValueEq 0, lastValueEq 1, lastAddrEq, lastStepEq,
     increment, sameAddr, firstChanges,
     read 0, read 1,
     padEnd, padAddr, padStep, padValue 0, padValue 1,
-    regionBase, regionEnd]
+    regionBase, regionEnd, lastStepBound]
   busTerms := [pullStart, pushEnd,
     rangeCheck lInc 0 (2 ^ 22 - 1), rangeCheck hInc 0 (2 ^ 16 - 1),
     proveAccess,
     rangeCheck (distanceBase 0) 0 (2 ^ 16 - 1), rangeCheck (distanceBase 1) 0 (2 ^ 16 - 1),
-    rangeCheck (distanceEnd 0) 0 (2 ^ 16 - 1), rangeCheck (distanceEnd 1) 0 (2 ^ 16 - 1)]
+    rangeCheck (distanceEnd 0) 0 (2 ^ 16 - 1), rangeCheck (distanceEnd 1) 0 (2 ^ 16 - 1),
+    rangeCheck (lastStepChunk 0) 0 (2 ^ 22 - 1), rangeCheck (lastStepChunk 1) 0 (2 ^ 16 - 1)]
 
 /-! ## Channels -/
 
@@ -311,6 +320,10 @@ def MemRegion (N : ℕ) (inst : Instance (ZMod p)) : Prop :=
   0 < N → ∃ b e : ℕ, b < 2 ^ 32 ∧ e < 2 ^ 32 ∧ inst.airval 5 = (b : ZMod p) ∧
     (INTERNAL_END_ADDR : ZMod p) - inst.airval 9 = (e : ZMod p)
 
+/-- What the last-step check of a Mem instance with rows gives: the step it hands on to the next
+segment is below `2³⁸`. -/
+def MemLastStep (N : ℕ) (inst : Instance (ZMod p)) : Prop := 0 < N → (inst.airval 10).val < 2 ^ 38
+
 open Mem in
 /-- Mem is sound in every system that gives its range buses their meanings, and its memory and
 continuation buses no predicate: its pushes there carry no requirement, and its spec is the bounds
@@ -322,13 +335,13 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
     (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) :
     (memAir N).Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
-      (fun inst => MemBounds N inst ∧ MemRegion N inst) := by
+      (fun inst => MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst) := by
   apply Air.soundness_of_rows
   · intro inst _ _ i _ x hx
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact rangeCheck_requirements h16 _ _ _
       | exact rangeCheck_requirements h22 _ _ _
@@ -338,13 +351,13 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
     simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact BusTerm.counted_requirements h_cont
       | simp [proveAccess] at hs
   · intro inst hc hg
     have range (t : BusTerm) (ht : t ∈ (memAir N).rowTerms) := Air.guarantees_of_rowTerm hg ht
-    refine ⟨fun i hi => ?_, fun hN => ?_⟩
+    refine ⟨fun i hi => ?_, fun hN => ?_, fun hN => ?_⟩
     · have hi' : i < (memAir N).N := hi
       have g9 := rangeCheck_guarantees h22 (range (rangeCheck lInc 0 (2 ^ 22 - 1))
         (by simp [Air.rowTerms, memAir]) (by simp) hi')
@@ -376,6 +389,21 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
       rw [sum _ _ b0.2 b1.2] at rb
       rw [sum _ _ e0.2 e1.2, Int.cast_natCast] at re
       exact ⟨_, _, by omega, by omega, rb, re⟩
+    · -- the two chunks of the last step, on the first row
+      have h0 : 0 < (memAir N).N := hN
+      have c0 := rangeCheck_guarantees h22 (range (rangeCheck (lastStepChunk 0) 0 (2 ^ 22 - 1))
+        (by simp [Air.rowTerms, memAir]) (by simp) h0)
+      have c1 := rangeCheck_guarantees h16 (range (rangeCheck (lastStepChunk 1) 0 (2 ^ 16 - 1))
+        (by simp [Air.rowTerms, memAir]) (by simp) h0)
+      simp only [lastStepChunk, Expr.eval_airval, Air.env_airval, Nat.reduceAdd] at c0 c1
+      have e := hc lastStepBound (by simp [memAir]) 0 h0
+      simp only [lastStepBound, segmentLastStep, lastStepChunk, Expr.eval_sub', Expr.eval_add',
+        Expr.eval_mul', Expr.eval_const, Expr.eval_airval, Air.env_airval, Nat.reduceAdd,
+        sub_eq_zero] at e
+      have : inst.airval 10 = (((inst.airval 15).val + 2 ^ 22 * (inst.airval 16).val : ℕ) : ZMod p) := by
+        rw [e]; push_cast; simp
+      rw [this, ZMod.val_natCast]
+      exact (Nat.mod_le _ _).trans_lt (by omega)
 
 section
 variable [Fact p.Prime]
@@ -462,21 +490,50 @@ theorem eval_stepExpr {i : ℕ} (hi : i < N) :
   have hi' : i < (memAir N).N := hi
   simp [step, stepVal, Air.eval_witness_cur _ _ hi']
 
-/-- One row of the log: if it is selected, its access follows on from where the log stands, `x`;
-either way it carries where the log stands after it. A selected row's address and step are below
-`2³²` and `2³⁹`, which the memory bus gives. -/
-theorem row_follows (hp : 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold inst)
+/-- A row whose access the log keeps: a selected row at a step below `2³⁹`. Reads at higher steps
+are dropped: no access of the run is there. -/
+def Kept (inst : Instance (ZMod p)) (i : ℕ) : Prop := inst.witness 6 i = 1 ∧ stepVal inst i < 2 ^ 39
+
+instance (inst : Instance (ZMod p)) (i : ℕ) : Decidable (Kept inst i) := by
+  unfold Kept; infer_instance
+
+/-- The accesses of an instance the log keeps, in order. -/
+def keptAccesses (N : ℕ) (inst : Instance (ZMod p)) : List (MemAccess (ZMod p × ZMod p)) :=
+  ((List.range N).filter fun i => decide (Kept inst i)).map (access inst)
+
+/-- Where the log stands after a row, `a`, `s`, `v0`, `v1`, with `x` the last access it keeps:
+either the row is `x` (`Carries`); or it is a read past `2³⁹` at the address of `x`, which the
+steps reach going up from `x` and cannot pass `bound` within the segment; or it is a read of 0 past
+`2³⁹`, at an address above every access kept so far, which no access kept so far shares. -/
+def Mode (x : Option (MemAccess (ZMod p × ZMod p))) (a s v0 v1 : ZMod p) (bound : ℕ) : Prop :=
+  Carries x a s v0 v1 ∨
+  (∃ y, x = some y ∧ y.addr < 2 ^ 32 ∧ a = y.addr ∧ 2 ^ 39 ≤ s.val ∧ s.val < bound) ∨
+  (2 ^ 39 ≤ s.val ∧ v0 = 0 ∧ v1 = 0 ∧ ∃ n : ℕ, n < 2 ^ 32 ∧ a = n ∧ ∀ y, x = some y → y.addr < n)
+
+/-- Where the log stands under a bound stands under a larger one. -/
+theorem Mode.mono {x : Option (MemAccess (ZMod p × ZMod p))} {a s v0 v1 : ZMod p} {b b' : ℕ}
+    (h : Mode x a s v0 v1 b) (hb : b ≤ b') : Mode x a s v0 v1 b' := by
+  rcases h with h | ⟨y, h1, h2, h3, h4, h5⟩ | h
+  · exact .inl h
+  · exact .inr (.inl ⟨y, h1, h2, h3, h4, by omega⟩)
+  · exact .inr (.inr h)
+
+/-- One row of the log: if the log keeps it, its access follows on from `x`, the last access kept;
+either way it carries where the log stands after it. A selected row's address is below `2³²`, and
+a write's step below `2³⁹`, which the region checks and the memory bus give. -/
+theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold inst)
     (hb : MemBounds N inst) {i : ℕ} (hi : i < N)
-    (hbound : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32 ∧ stepVal inst i < 2 ^ 39)
+    (haddr : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32)
+    (hwrite : inst.witness 6 i = 1 → inst.witness 5 i = 1 → stepVal inst i < 2 ^ 39)
     {x : Option (MemAccess (ZMod p × ZMod p))}
-    (hx : Carries x (paddingAddr.eval ((memAir N).env inst) i)
+    (hx : Mode x (paddingAddr.eval ((memAir N).env inst) i)
       (previousStep.eval ((memAir N).env inst) i) ((previousValue 0).eval ((memAir N).env inst) i)
-      ((previousValue 1).eval ((memAir N).env inst) i))
+      ((previousValue 1).eval ((memAir N).env inst) i) (2 ^ 39 + i * 2 ^ 38))
     (hf : i = 0 → inst.airval 1 = 1 → x = none) :
-    (inst.witness 6 i = 1 → MemAccess.Follows (0, 0) x (access inst i)) ∧
-      Carries (if inst.witness 6 i = 1 then some (access inst i) else x)
+    (Kept inst i → MemAccess.Follows (0, 0) x (access inst i)) ∧
+      Mode (if Kept inst i then some (access inst i) else x)
         (addr.eval ((memAir N).env inst) i) (step.eval ((memAir N).env inst) i)
-        (inst.witness 3 i) (inst.witness 4 i) := by
+        (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) := by
   have hi' : i < (memAir N).N := hi
   have holds (e : Expr) (he : e ∈ (memAir N).constraints) :
       e.eval ((memAir N).env inst) i = 0 := hc e he i hi'
@@ -491,8 +548,9 @@ theorem row_follows (hp : 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold inst)
   have hsel := bool isAccess (by simp [memAir])
   have hac := bool addrChanges (by simp [memAir])
   have hwr := bool wr (by simp [memAir])
+  have hfirst : inst.airval 1 = 0 ∨ inst.airval 1 = 1 := by
+    simpa [isFirst] using bool isFirst (by simp [memAir])
   simp only [isAccess, addrChanges, wr, Air.eval_witness_cur _ _ hi'] at hsel hac hwr
-  -- the row's address and step, below `2³²` and `2³⁹`
   obtain ⟨b9, b10⟩ := hb i hi
   have eA := eval_addr (inst := inst) hi
   have eS := eval_stepExpr (inst := inst) hi
@@ -518,135 +576,244 @@ theorem row_follows (hp : 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold inst)
   have eD : inst.witness 7 i + ((2 ^ 22 : ℤ) : ZMod p) * inst.witness 8 i = (d : ZMod p) := by
     simp [hd]
   rw [eD] at inc
-  -- a sum below `p` is read back from the field
-  have back {m n : ℕ} (hm : m < 2 ^ 39) (hn : n < 2 ^ 39) (h : (m : ZMod p) = n + d + 1) :
-      m = n + d + 1 :=
-    natCast_inj (p := p) (by omega) (by omega) (by push_cast; exact h)
+  set pA := paddingAddr.eval ((memAir N).env inst) i
+  set pS := previousStep.eval ((memAir N).env inst) i
+  set pV0 := (previousValue 0).eval ((memAir N).env inst) i
+  set pV1 := (previousValue 1).eval ((memAir N).env inst) i
   rcases hsel with h0 | h1
   · -- padding: the row repeats where the log stands
-    simp only [h0, sub_zero, one_mul, sub_eq_zero, zero_ne_one, ite_false, false_imp_iff,
-      true_and] at pa ps pv0 pv1 ⊢
+    have hk : ¬ Kept inst i := fun h => by rw [h.1] at h0; exact one_ne_zero h0
+    simp only [h0, sub_zero, one_mul, sub_eq_zero] at pa ps pv0 pv1
+    simp only [hk, ite_false, false_imp_iff, true_and]
     rw [pa, ps, pv0, pv1]
-    exact hx
-  · simp only [h1, ite_true, forall_const]
-    obtain ⟨hA, hS⟩ := hbound h1
-    have hacc : Carries (some (access inst i)) (addr.eval ((memAir N).env inst) i)
-        (step.eval ((memAir N).env inst) i) (inst.witness 3 i) (inst.witness 4 i) :=
-      ⟨hA, hS, eA, eS, rfl⟩
-    refine ⟨?_, hacc⟩
-    cases x with
-    | none =>
-      -- the first access: a read returns 0
-      obtain ⟨-, -, hv0, hv1⟩ := hx
-      intro hr
-      have hw : inst.witness 5 i = 0 := by
-        rcases hwr with h | h
-        · exact h
-        · simp [access, h] at hr
-      simp only [h1, hw, sub_zero, one_mul, mul_one] at rd0 rd1
-      rcases hac with ha | ha
-      · simp only [ha, sub_zero, one_mul, hv0, hv1] at rd0 rd1
-        simp [access, rd0, rd1]
-      · simp only [ha, sub_self, zero_mul, sub_zero] at rd0 rd1
-        simp [access, rd0, rd1]
-    | some b =>
-      obtain ⟨hbA, hbS, ha, hs, hv⟩ := hx
-      -- the access before is `b`: on the first row, this is not the first segment
-      have hfirst : inst.airval 1 = 0 ∨ inst.airval 1 = 1 := by
-        simpa [isFirst] using bool isFirst (by simp [memAir])
-      have hpa : previousAddr.eval ((memAir N).env inst) i = (b.addr : ZMod p) := by
-        rw [ePA, ha]
-        split_ifs with h0
-        · rcases hfirst with h | h
-          · rw [h, sub_zero]
-          · exact absurd (hf h0 h) (by simp)
-        · rw [sub_zero]
-      rw [eA, eS, hpa, hs] at inc
-      rw [eA, hpa] at same
-      simp only [h1, one_mul] at inc rd0 rd1
-      -- a read: its `wr` is 0
-      have hw (hr : (access inst i).write = false) : inst.witness 5 i = 0 := by
-        rcases hwr with h | h
-        · exact h
-        · simp [access, h] at hr
-      rcases hac with hac | hac
-      · -- the same address, at a later step: a read returns `b`'s value
-        rw [hac] at inc same rd0 rd1
-        have eaddr : addrVal inst i = b.addr :=
-          natCast_inj (p := p) (by omega) (by omega) (by linear_combination same)
-        have estep : stepVal inst i = b.step + d + 1 := back hS hbS (by linear_combination inc)
-        refine ⟨.inr ⟨eaddr.symm, (by simp [access]; omega)⟩,
-          fun hr => ⟨fun _ => ?_, fun hne => ?_⟩⟩
-        · rw [hw hr] at rd0 rd1
-          simp only [sub_zero, one_mul, sub_eq_zero] at rd0 rd1
-          rw [← hv]
-          simp [access, rd0, rd1]
-        · exact absurd eaddr (by simpa [access] using hne)
-      · -- a higher address: a read returns 0
-        rw [hac] at inc rd0 rd1
-        have eaddr : addrVal inst i = b.addr + d + 1 := back (by omega) (by omega)
-          (by linear_combination inc)
-        refine ⟨.inl (by simp [access]; omega), fun hr => ⟨fun h => ?_, fun _ => ?_⟩⟩
-        · simp [access] at h; omega
-        · rw [hw hr] at rd0 rd1
-          simp only [sub_self, zero_mul, sub_zero, one_mul] at rd0 rd1
-          simp [access, rd0, rd1]
+    exact Mode.mono hx (by nlinarith)
+  -- a selected row
+  simp only [h1, one_mul] at inc rd0 rd1
+  have hA := haddr h1
+  have hSp : stepVal inst i < p := ZMod.val_lt _
+  have hkept : Kept inst i ↔ stepVal inst i < 2 ^ 39 := ⟨fun h => h.2, fun h => ⟨h1, h⟩⟩
+  -- a row past `2³⁹` is a read
+  have hread (hs : ¬ stepVal inst i < 2 ^ 39) : inst.witness 5 i = 0 := by
+    rcases hwr with h | h
+    · exact h
+    · exact absurd (hwrite h1 h) hs
+  have hw_of (hr : (access inst i).write = false) : inst.witness 5 i = 0 := by
+    rcases hwr with h | h
+    · exact h
+    · simp [access, h] at hr
+  -- a read returns the value before at the same address, and 0 at a new one
+  have hval (hw : inst.witness 5 i = 0) :
+      inst.witness 3 i = (1 - inst.witness 2 i) * pV0 ∧
+        inst.witness 4 i = (1 - inst.witness 2 i) * pV1 := by
+    simp only [hw, sub_zero, one_mul] at rd0 rd1
+    exact ⟨sub_eq_zero.1 rd0, sub_eq_zero.1 rd1⟩
+  -- the previous address, unless this is the very first row
+  have hprevA (hx' : x ≠ none) : previousAddr.eval ((memAir N).env inst) i = pA := by
+    rw [ePA]
+    split_ifs with hi0
+    · rcases hfirst with h | h
+      · rw [h, sub_zero]
+      · exact absurd (hf hi0 h) hx'
+    · rw [sub_zero]
+  -- the row, if kept, carries itself
+  have carry (hs : stepVal inst i < 2 ^ 39) : Mode (some (access inst i))
+      (addr.eval ((memAir N).env inst) i) (step.eval ((memAir N).env inst) i)
+      (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) :=
+    .inl ⟨by simpa [access] using hA, by simpa [access] using hs, eA, eS, rfl⟩
+  -- the row, if dropped, is a read of 0 at a new address above the log
+  have fresh (hs : ¬ stepVal inst i < 2 ^ 39) (e3 : inst.witness 3 i = 0)
+      (e4 : inst.witness 4 i = 0) (hlow : ∀ y, x = some y → y.addr < addrVal inst i) :
+      Mode x (addr.eval ((memAir N).env inst) i) (step.eval ((memAir N).env inst) i)
+        (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) :=
+    .inr (.inr ⟨by rw [eS, ZMod.val_natCast_of_lt hSp]; omega, e3, e4, addrVal inst i, hA, eA,
+      hlow⟩)
+  rcases hac with ha0 | ha1
+  · -- the same address: a step later
+    have hf0 : i = 0 → inst.airval 1 = 0 := by
+      intro hi0
+      subst hi0
+      have := first
+      simp only [↓reduceIte, mul_one, ha0, sub_zero] at this
+      exact this
+    have hpa : previousAddr.eval ((memAir N).env inst) i = pA := by
+      rw [ePA]
+      split_ifs with hi0
+      · rw [hf0 hi0, sub_zero]
+      · rw [sub_zero]
+    simp only [ha0, sub_zero, one_mul, hpa, eA] at same
+    simp only [ha0, zero_mul, zero_add, eS] at inc
+    have ea : (addrVal inst i : ZMod p) = pA := sub_eq_zero.1 same
+    have es : (stepVal inst i : ZMod p) = pS + d + 1 := by linear_combination inc
+    have hv (hw : inst.witness 5 i = 0) : inst.witness 3 i = pV0 ∧ inst.witness 4 i = pV1 := by
+      simpa [ha0] using hval hw
+    rcases hx with hcar | ⟨y, rfl, hy, eya, hs1, hs2⟩ | ⟨hs1, ev0, ev1, n, hn, ena, hlow⟩
+    · cases x with
+      | none =>
+        obtain ⟨-, es0, ev0, ev1⟩ := hcar
+        rw [es0, zero_add] at es
+        have : stepVal inst i = d + 1 :=
+          natCast_inj (p := p) hSp (by omega) (by push_cast; exact es)
+        have hk : Kept inst i := hkept.2 (by omega)
+        refine ⟨fun _ hr => ?_, by simp only [hk, ↓reduceIte]; exact carry hk.2⟩
+        obtain ⟨e3, e4⟩ := hv (hw_of hr)
+        simp [access, e3, e4, ev0, ev1]
+      | some y =>
+        obtain ⟨hyA, hyS, eya, es0, ev⟩ := hcar
+        rw [es0] at es
+        have estep : stepVal inst i = y.step + d + 1 :=
+          natCast_inj (p := p) hSp (by omega) (by push_cast; exact es)
+        have eaddr : addrVal inst i = y.addr :=
+          natCast_inj (p := p) (by omega) (by omega) (ea.trans eya)
+        by_cases hs : stepVal inst i < 2 ^ 39
+        · have hk : Kept inst i := hkept.2 hs
+          refine ⟨fun _ => ⟨.inr ⟨by simp [access, eaddr], by simp [access]; omega⟩,
+            fun hr => ⟨fun _ => ?_, fun hne => absurd eaddr (by simpa [access] using hne)⟩⟩,
+            by simp only [hk, ↓reduceIte]; exact carry hs⟩
+          obtain ⟨e3, e4⟩ := hv (hw_of hr)
+          rw [← ev]; simp [access, e3, e4]
+        · refine ⟨fun h => absurd (hkept.1 h) hs, ?_⟩
+          simp only [show ¬ Kept inst i from fun h => hs (hkept.1 h), ite_false]
+          refine .inr (.inl ⟨y, rfl, hyA, by rw [eA, eaddr], ?_, ?_⟩) <;>
+            rw [eS, ZMod.val_natCast_of_lt hSp] <;> nlinarith
+    · -- climbing past `2³⁹` from `y`: still past it, below the bound
+      have hpS : (pS.val : ZMod p) = pS := ZMod.natCast_zmod_val pS
+      have estep : stepVal inst i = pS.val + d + 1 :=
+        natCast_inj (p := p) hSp (by nlinarith) (by push_cast; rw [hpS]; exact es)
+      have hs : ¬ stepVal inst i < 2 ^ 39 := by omega
+      refine ⟨fun h => absurd (hkept.1 h) hs, ?_⟩
+      simp only [show ¬ Kept inst i from fun h => hs (hkept.1 h), ite_false]
+      refine .inr (.inl ⟨y, rfl, hy, by rw [eA, ea, eya], ?_, ?_⟩) <;>
+        rw [eS, ZMod.val_natCast_of_lt hSp] <;> nlinarith
+    · -- after reads of 0 at a new address
+      have eaddr : addrVal inst i = n := natCast_inj (p := p) (by omega) (by omega) (ea.trans ena)
+      have hlow' : ∀ y, x = some y → y.addr < addrVal inst i := fun y hy => eaddr ▸ hlow y hy
+      by_cases hs : stepVal inst i < 2 ^ 39
+      · have hk : Kept inst i := hkept.2 hs
+        refine ⟨fun _ => ?_, by simp only [hk, ↓reduceIte]; exact carry hs⟩
+        cases x with
+        | none =>
+          intro hr
+          obtain ⟨e3, e4⟩ := hv (hw_of hr)
+          simp [access, e3, e4, ev0, ev1]
+        | some y =>
+          have := hlow' y rfl
+          refine ⟨.inl (by simp [access]; omega), fun hr => ⟨fun h => by simp [access] at h; omega,
+            fun _ => ?_⟩⟩
+          obtain ⟨e3, e4⟩ := hv (hw_of hr)
+          simp [access, e3, e4, ev0, ev1]
+      · refine ⟨fun h => absurd (hkept.1 h) hs, ?_⟩
+        simp only [show ¬ Kept inst i from fun h => hs (hkept.1 h), ite_false]
+        obtain ⟨e3, e4⟩ := hv (hread hs)
+        exact fresh hs (e3.trans ev0) (e4.trans ev1) hlow'
+  · -- a higher address
+    have hv (hw : inst.witness 5 i = 0) : inst.witness 3 i = 0 ∧ inst.witness 4 i = 0 := by
+      simpa [ha1] using hval hw
+    simp only [ha1, one_mul, eA] at inc
+    -- every access kept so far is below
+    have hlow : ∀ y, x = some y → y.addr < addrVal inst i := by
+      intro y hy
+      have hpa := hprevA (by rw [hy]; simp)
+      rw [hpa] at inc
+      -- the address before, as a number at least `y`'s
+      obtain ⟨m, hm, hym, em⟩ : ∃ m : ℕ, m < 2 ^ 32 ∧ y.addr ≤ m ∧ pA = (m : ZMod p) := by
+        rcases hx with ⟨⟩ | ⟨y', hy', hyA, eya, -⟩ | ⟨-, -, -, n, hn, ena, hl⟩
+        · subst hy
+          obtain ⟨hyA, -, eya, -⟩ := ‹Carries (some y) pA pS pV0 pV1›
+          exact ⟨y.addr, hyA, le_rfl, eya⟩
+        · rw [hy] at hy'; cases hy'
+          exact ⟨y.addr, hyA, le_rfl, eya⟩
+        · exact ⟨n, hn, (hl y hy).le, ena⟩
+      rw [em] at inc
+      have : addrVal inst i = m + d + 1 :=
+        natCast_inj (p := p) (by omega) (by omega) (by push_cast; linear_combination inc)
+      omega
+    by_cases hs : stepVal inst i < 2 ^ 39
+    · have hk : Kept inst i := hkept.2 hs
+      refine ⟨fun _ => ?_, by simp only [hk, ↓reduceIte]; exact carry hs⟩
+      cases x with
+      | none =>
+        intro hr
+        obtain ⟨e3, e4⟩ := hv (hw_of hr)
+        simp [access, e3, e4]
+      | some y =>
+        have := hlow y rfl
+        refine ⟨.inl (by simp [access]; omega), fun hr => ⟨fun h => by simp [access] at h; omega,
+          fun _ => ?_⟩⟩
+        obtain ⟨e3, e4⟩ := hv (hw_of hr)
+        simp [access, e3, e4]
+    · refine ⟨fun h => absurd (hkept.1 h) hs, ?_⟩
+      simp only [show ¬ Kept inst i from fun h => hs (hkept.1 h), ite_false]
+      obtain ⟨e3, e4⟩ := hv (hread hs)
+      exact fresh hs e3 e4 hlow
 
-/-- The accesses of the first `j + 1` rows: those of the first `j`, and row `j`'s if it is
-selected. -/
-theorem accesses_succ (inst : Instance (ZMod p)) (j : ℕ) :
-    accesses (j + 1) inst =
-      accesses j inst ++ if inst.witness 6 j = 1 then [access inst j] else [] := by
-  simp only [accesses, List.range_succ, List.filter_append, List.map_append]
+/-- The accesses the log keeps of the first `j + 1` rows: those of the first `j`, and row `j`'s if
+the log keeps it. -/
+theorem keptAccesses_succ (inst : Instance (ZMod p)) (j : ℕ) :
+    keptAccesses (j + 1) inst =
+      keptAccesses j inst ++ if Kept inst j then [access inst j] else [] := by
+  simp only [keptAccesses, List.range_succ, List.filter_append, List.map_append]
   congr 1
-  by_cases h : inst.witness 6 j = 1 <;> simp [h]
+  by_cases h : Kept inst j <;> simp [h]
+
+/-- If every selected row's step is below `2³⁹`, the log keeps every access. -/
+theorem keptAccesses_eq (h : ∀ i < N, inst.witness 6 i = 1 → stepVal inst i < 2 ^ 39) :
+    keptAccesses N inst = accesses N inst := by
+  simp only [keptAccesses, accesses]
+  congr 1
+  refine List.filter_congr fun i hi => ?_
+  have := h i (List.mem_range.1 hi)
+  by_cases hs : inst.witness 6 i = 1
+  · have := this hs; simp [Kept, hs]; omega
+  · simp [Kept, hs]
 
 /-- **A segment of the log.** If a Mem instance starts where the log stands, `x`, and at the start
-if it is the first segment, then its accesses follow on from `x`, and it ends carrying where the log
-stands after them. Its selected rows' addresses and steps are below `2³²` and `2³⁹`, which the
-memory bus gives. -/
-theorem memAir_segment (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).ConstraintsHold inst)
-    (hb : MemBounds N inst)
-    (hbound : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32 ∧ stepVal inst i < 2 ^ 39)
+if it is the first segment, then the accesses it keeps follow on from `x`, and it ends carrying
+where the log stands after them. Its selected rows' addresses are below `2³²`, its writes' steps
+below `2³⁹`, and the step it hands on below `2³⁸`: so a run of reads it drops ends within it. -/
+theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
+    (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) (hlast : MemLastStep N inst)
+    (haddr : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32)
+    (hwrite : ∀ i < N, inst.witness 6 i = 1 → inst.witness 5 i = 1 → stepVal inst i < 2 ^ 39)
     {x : Option (MemAccess (ZMod p × ZMod p))}
     (hx : Carries x (inst.airval 5) (inst.airval 6) (inst.airval 3) (inst.airval 4))
     (hf : inst.airval 1 = 1 → x = none) :
-    LogFrom (0, 0) x (accesses N inst) ∧
-      Carries ((accesses N inst).getLast?.or x) (inst.airval 9) (inst.airval 10) (inst.airval 7)
-        (inst.airval 8) := by
-  -- one more row: its access, if selected, follows on, and it carries where the log stands
-  have extend (j : ℕ) (hj : j < N) (ih : LogFrom (0, 0) x (accesses j inst) ∧
-      Carries ((accesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env inst) j)
+    LogFrom (0, 0) x (keptAccesses N inst) ∧
+      Carries ((keptAccesses N inst).getLast?.or x) (inst.airval 9) (inst.airval 10)
+        (inst.airval 7) (inst.airval 8) := by
+  -- one more row: its access, if kept, follows on, and it carries where the log stands
+  have extend (j : ℕ) (hj : j < N) (ih : LogFrom (0, 0) x (keptAccesses j inst) ∧
+      Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env inst) j)
         (previousStep.eval ((memAir N).env inst) j)
         ((previousValue 0).eval ((memAir N).env inst) j)
-        ((previousValue 1).eval ((memAir N).env inst) j)) :
-      LogFrom (0, 0) x (accesses (j + 1) inst) ∧
-        Carries ((accesses (j + 1) inst).getLast?.or x) (addr.eval ((memAir N).env inst) j)
-          (step.eval ((memAir N).env inst) j) (inst.witness 3 j) (inst.witness 4 j) := by
-    obtain ⟨hlog, hcar⟩ := ih
-    have hf' : j = 0 → inst.airval 1 = 1 → (accesses j inst).getLast?.or x = none := by
+        ((previousValue 1).eval ((memAir N).env inst) j) (2 ^ 39 + j * 2 ^ 38)) :
+      LogFrom (0, 0) x (keptAccesses (j + 1) inst) ∧
+        Mode ((keptAccesses (j + 1) inst).getLast?.or x) (addr.eval ((memAir N).env inst) j)
+          (step.eval ((memAir N).env inst) j) (inst.witness 3 j) (inst.witness 4 j)
+          (2 ^ 39 + (j + 1) * 2 ^ 38) := by
+    obtain ⟨hlog, hmode⟩ := ih
+    have hf' : j = 0 → inst.airval 1 = 1 → (keptAccesses j inst).getLast?.or x = none := by
       rintro rfl h
-      simp [accesses, hf h]
-    obtain ⟨hfol, hcar'⟩ := row_follows hp hc hb hj (hbound j hj) hcar hf'
-    rw [accesses_succ, logFrom_append]
-    by_cases hs : inst.witness 6 j = 1
-    · simp only [hs, ite_true] at hcar' ⊢
-      exact ⟨⟨hlog, hfol hs, trivial⟩, by simpa using hcar'⟩
-    · simp only [hs, ite_false, List.append_nil] at hcar' ⊢
-      exact ⟨⟨hlog, trivial⟩, hcar'⟩
+      simp [keptAccesses, hf h]
+    obtain ⟨hfol, hmode'⟩ := row_follows hpN hc hb hj (haddr j hj) (hwrite j hj) hmode hf'
+    rw [keptAccesses_succ, logFrom_append]
+    by_cases hs : Kept inst j
+    · simp only [hs, ite_true] at hmode' ⊢
+      exact ⟨⟨hlog, hfol hs, trivial⟩, by simpa using hmode'⟩
+    · simp only [hs, ite_false, List.append_nil] at hmode' ⊢
+      exact ⟨⟨hlog, trivial⟩, hmode'⟩
   -- row by row, from where the segment starts
-  have key : ∀ j < N, LogFrom (0, 0) x (accesses j inst) ∧
-      Carries ((accesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env inst) j)
+  have key : ∀ j < N, LogFrom (0, 0) x (keptAccesses j inst) ∧
+      Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env inst) j)
         (previousStep.eval ((memAir N).env inst) j)
         ((previousValue 0).eval ((memAir N).env inst) j)
-        ((previousValue 1).eval ((memAir N).env inst) j) := by
+        ((previousValue 1).eval ((memAir N).env inst) j) (2 ^ 39 + j * 2 ^ 38) := by
     intro j
     induction j with
     | zero =>
       intro _
       obtain ⟨e1, e2, e3⟩ := eval_prev_zero (inst := inst) hN
       rw [e1, e2, e3 0, e3 1]
-      exact ⟨trivial, by simpa [accesses] using hx⟩
+      exact ⟨trivial, .inl (by simpa [keptAccesses] using hx)⟩
     | succ j ih =>
       intro hj
       obtain ⟨e1, e2, e3⟩ := eval_prev_succ (inst := inst) hj
@@ -654,8 +821,8 @@ theorem memAir_segment (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
       simpa [value, Air.eval_witness_cur _ _ (show j < (memAir N).N by simp [memAir]; omega)]
         using extend j (by omega) (ih (by omega))
   -- the last row carries it out of the segment
-  obtain ⟨hlog, hcar⟩ := extend (N - 1) (by omega) (key (N - 1) (by omega))
-  rw [Nat.sub_add_cancel hN] at hlog hcar
+  obtain ⟨hlog, hmode⟩ := extend (N - 1) (by omega) (key (N - 1) (by omega))
+  rw [Nat.sub_add_cancel hN] at hlog hmode
   have hl : N - 1 < (memAir N).N := by simp [memAir]; omega
   have hLN : LN.eval ((memAir N).env inst) (N - 1) = 1 := by
     rw [LN, eval_firstRow_next hL1 hl]
@@ -670,8 +837,198 @@ theorem memAir_segment (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
     segmentLastValue, value, hLN,
     Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Expr.eval_airval, Air.env_airval,
     Int.cast_zero, sub_zero, one_mul, sub_eq_zero, Air.eval_witness_cur _ _ hl] at la ls lv0 lv1
-  rw [la, ls, lv0, lv1] at hcar
-  exact ⟨hlog, hcar⟩
+  rw [la, ls, lv0, lv1] at hmode
+  refine ⟨hlog, ?_⟩
+  -- the step it hands on is below `2³⁸`, so no run of dropped reads is under way
+  have h38 := hlast hN
+  rcases hmode with h | ⟨-, -, -, -, h, -⟩ | ⟨h, -⟩
+  · exact h
+  · omega
+  · omega
+
+/-! ## The clock of the log
+
+Every access of the log, kept or not, by address and step: each may follow the one before it
+(`PilLean.StepFollows`), within a segment and across segments, and each segment ends at a step
+below `2³⁸`. So no address repeats a step (`PilLean.steps_distinct`).
+-/
+
+/-- The address and step of an access. -/
+def entry (x : MemAccess (ZMod p × ZMod p)) : ℕ × ZMod p := (x.addr, (x.step : ZMod p))
+
+/-- The address and step of the accesses of an instance, in order. -/
+def entries (N : ℕ) (inst : Instance (ZMod p)) : List (ℕ × ZMod p) := (accesses N inst).map entry
+
+/-- One row of the clock: a selected row may follow the access before it, `(a, s)`; a padding row
+repeats it. -/
+theorem row_entry (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) {i : ℕ}
+    (hi : i < N) (haddr : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32) {a : ℕ} {s : ZMod p}
+    (ha : a < 2 ^ 32) (hpa : paddingAddr.eval ((memAir N).env inst) i = (a : ZMod p))
+    (hps : previousStep.eval ((memAir N).env inst) i = s) (hf : i = 0 → inst.airval 1 = 0)
+    (hp : 2 ^ 40 < p) :
+    (inst.witness 6 i = 1 → StepFollows (a, s) (addrVal inst i, inst.witness 1 i)) ∧
+      (inst.witness 6 i = 0 → addr.eval ((memAir N).env inst) i = (a : ZMod p) ∧
+        step.eval ((memAir N).env inst) i = s) := by
+  have hi' : i < (memAir N).N := hi
+  have holds (e : Expr) (he : e ∈ (memAir N).constraints) :
+      e.eval ((memAir N).env inst) i = 0 := hc e he i hi'
+  have bool (x : Expr) (hx : boolean x ∈ (memAir N).constraints) :
+      x.eval ((memAir N).env inst) i = 0 ∨ x.eval ((memAir N).env inst) i = 1 := by
+    have e := holds _ hx
+    simp only [boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
+      Int.cast_zero, sub_zero] at e
+    rcases mul_eq_zero.1 e with h | h
+    · exact .inl h
+    · exact .inr (sub_eq_zero.1 h).symm
+  have hac := bool addrChanges (by simp [memAir])
+  simp only [addrChanges, Air.eval_witness_cur _ _ hi'] at hac
+  obtain ⟨b9, b10⟩ := hb i hi
+  have eA := eval_addr (inst := inst) hi
+  have ePA := eval_previousAddr (inst := inst) hi
+  have inc := holds increment (by simp [memAir])
+  have same := holds sameAddr (by simp [memAir])
+  have pa := holds padAddr (by simp [memAir])
+  have ps := holds padStep (by simp [memAir])
+  simp only [increment, sameAddr, isPadding, padAddr, padStep, isAccess, addrChanges, lInc, hInc,
+    Expr.eval_sub', Expr.eval_mul', Expr.eval_add', Expr.eval_const, Int.cast_one, Int.cast_zero,
+    sub_zero, Air.eval_witness_cur _ _ hi'] at inc same pa ps
+  set d := (inst.witness 7 i).val + 2 ^ 22 * (inst.witness 8 i).val with hd
+  have hD : d < 2 ^ 38 := by omega
+  have eD : inst.witness 7 i + ((2 ^ 22 : ℤ) : ZMod p) * inst.witness 8 i = (d : ZMod p) := by
+    simp [hd]
+  rw [eD] at inc
+  have hpA : previousAddr.eval ((memAir N).env inst) i = (a : ZMod p) := by
+    rw [ePA, hpa]
+    split_ifs with hi0
+    · rw [hf hi0, sub_zero]
+    · rw [sub_zero]
+  have eS : step.eval ((memAir N).env inst) i = inst.witness 1 i := by
+    simp [step, Air.eval_witness_cur _ _ hi']
+  refine ⟨fun h1 => ?_, fun h0 => ?_⟩
+  · have hA := haddr h1
+    simp only [h1, one_mul] at inc
+    rw [hpA, eA, hps, eS] at inc
+    rw [hpA, eA] at same
+    rcases hac with h | h
+    · simp only [h, sub_zero, one_mul, zero_mul, zero_add] at inc same
+      refine .inr ⟨natCast_inj (p := p) (by omega) (by omega) (sub_eq_zero.1 same).symm,
+        d, hD, by linear_combination inc⟩
+    · simp only [h, one_mul] at inc
+      have : addrVal inst i = a + d + 1 :=
+        natCast_inj (p := p) (by omega) (by omega) (by push_cast; linear_combination inc)
+      exact .inl (by simp; omega)
+  · simp only [h0, sub_zero, one_mul, sub_eq_zero] at pa ps
+    exact ⟨pa.trans hpa, ps.trans hps⟩
+
+/-- The accesses of the first `j + 1` rows: those of the first `j`, and row `j`'s if it is
+selected. -/
+theorem accesses_succ (inst : Instance (ZMod p)) (j : ℕ) :
+    accesses (j + 1) inst =
+      accesses j inst ++ if inst.witness 6 j = 1 then [access inst j] else [] := by
+  simp only [accesses, List.range_succ, List.filter_append, List.map_append]
+  congr 1
+  by_cases h : inst.witness 6 j = 1 <;> simp [h]
+
+/-- **A segment of the clock.** If a Mem instance starts after the access `prev`, or at the start
+of the log if `prev = none`, its accesses may each follow the one before, and it hands on the last
+of them, at an address below `2³²`. -/
+theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).ConstraintsHold inst)
+    (hb : MemBounds N inst) (haddr : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32)
+    {prev : Option (ℕ × ZMod p)}
+    (hprev : ∀ e, prev = some e →
+      e.1 < 2 ^ 32 ∧ inst.airval 5 = (e.1 : ZMod p) ∧ inst.airval 6 = e.2 ∧ inst.airval 1 = 0) :
+    (prev.toList ++ entries N inst).IsChain StepFollows ∧
+      ∀ e, (prev.toList ++ entries N inst).getLast? = some e →
+        inst.airval 9 = (e.1 : ZMod p) ∧ inst.airval 10 = e.2 ∧ e.1 < 2 ^ 32 := by
+  have hentry (j : ℕ) : entry (access inst j) = (addrVal inst j, inst.witness 1 j) := by
+    simp [entry, access, stepVal]
+  have hentries (j : ℕ) : entries (j + 1) inst =
+      entries j inst ++ if inst.witness 6 j = 1 then [(addrVal inst j, inst.witness 1 j)] else [] := by
+    rw [entries, accesses_succ, List.map_append]
+    split_ifs <;> simp [entries, hentry]
+  -- one more row
+  have extend (j : ℕ) (hj : j < N)
+      (ih : (prev.toList ++ entries j inst).IsChain StepFollows ∧
+        ∀ e, (prev.toList ++ entries j inst).getLast? = some e →
+          paddingAddr.eval ((memAir N).env inst) j = (e.1 : ZMod p) ∧
+            previousStep.eval ((memAir N).env inst) j = e.2 ∧ e.1 < 2 ^ 32 ∧
+            (j = 0 → inst.airval 1 = 0)) :
+      (prev.toList ++ entries (j + 1) inst).IsChain StepFollows ∧
+        ∀ e, (prev.toList ++ entries (j + 1) inst).getLast? = some e →
+          addr.eval ((memAir N).env inst) j = (e.1 : ZMod p) ∧
+            step.eval ((memAir N).env inst) j = e.2 ∧ e.1 < 2 ^ 32 := by
+    obtain ⟨hch, hlast⟩ := ih
+    have eA := eval_addr (inst := inst) hj
+    have eS : step.eval ((memAir N).env inst) j = inst.witness 1 j := by
+      simp [step, Air.eval_witness_cur _ _ (show j < (memAir N).N from hj)]
+    have hsel : inst.witness 6 j = 0 ∨ inst.witness 6 j = 1 := by
+      have e := hc (boolean isAccess) (by simp [memAir]) j hj
+      simp only [boolean, isAccess, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
+        Int.cast_zero, sub_zero, Air.eval_witness_cur _ _ (show j < (memAir N).N from hj)] at e
+      rcases mul_eq_zero.1 e with h | h
+      · exact .inl h
+      · exact .inr (sub_eq_zero.1 h).symm
+    rw [hentries]
+    rcases hsel with h0 | h1
+    · -- padding: the row repeats the last access
+      simp only [h0, zero_ne_one, ite_false, List.append_nil]
+      refine ⟨hch, fun e he => ?_⟩
+      obtain ⟨hpa, hps, hea, hf⟩ := hlast e he
+      obtain ⟨-, h⟩ := row_entry hc hb hj (haddr j hj) hea hpa hps hf hp
+      obtain ⟨h1, h2⟩ := h h0
+      exact ⟨h1, h2, hea⟩
+    · simp only [h1, ite_true, ← List.append_assoc]
+      refine ⟨?_, fun e he => ?_⟩
+      · rw [List.isChain_append]
+        refine ⟨hch, List.isChain_singleton _, fun e he y hy => ?_⟩
+        simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hy
+        subst hy
+        obtain ⟨hpa, hps, hea, hf⟩ := hlast e he
+        exact (row_entry hc hb hj (haddr j hj) hea hpa hps hf hp).1 h1
+      · simp only [List.getLast?_append, List.getLast?_singleton, Option.some_or,
+          Option.some.injEq] at he
+        subst he
+        exact ⟨eA, eS, haddr j hj h1⟩
+  -- row by row
+  have key : ∀ j < N, (prev.toList ++ entries j inst).IsChain StepFollows ∧
+      ∀ e, (prev.toList ++ entries j inst).getLast? = some e →
+        paddingAddr.eval ((memAir N).env inst) j = (e.1 : ZMod p) ∧
+          previousStep.eval ((memAir N).env inst) j = e.2 ∧ e.1 < 2 ^ 32 ∧
+          (j = 0 → inst.airval 1 = 0) := by
+    intro j
+    induction j with
+    | zero =>
+      intro _
+      obtain ⟨e1, e2, -⟩ := eval_prev_zero (inst := inst) hN
+      refine ⟨by cases prev <;> simp [entries, accesses], fun e he => ?_⟩
+      cases hpr : prev with
+      | none => simp [hpr, entries, accesses] at he
+      | some e' =>
+        simp [hpr, entries, accesses] at he
+        subst he
+        obtain ⟨h1, h5, h6, hf⟩ := hprev e' hpr
+        exact ⟨e1.trans h5, e2.trans h6, h1, fun _ => hf⟩
+    | succ j ih =>
+      intro hj
+      obtain ⟨e1, e2, -⟩ := eval_prev_succ (inst := inst) hj
+      obtain ⟨hch, hl⟩ := extend j (by omega) (ih (by omega))
+      refine ⟨hch, fun e he => ?_⟩
+      obtain ⟨a1, a2, a3⟩ := hl e he
+      exact ⟨e1.trans a1, e2.trans a2, a3, fun h => absurd h (by omega)⟩
+  obtain ⟨hch, hl⟩ := extend (N - 1) (by omega) (key (N - 1) (by omega))
+  rw [Nat.sub_add_cancel hN] at hch hl
+  refine ⟨hch, fun e he => ?_⟩
+  obtain ⟨a1, a2, a3⟩ := hl e he
+  have hl' : N - 1 < (memAir N).N := by simp [memAir]; omega
+  have hLN : LN.eval ((memAir N).env inst) (N - 1) = 1 := by
+    rw [LN, eval_firstRow_next hL1 hl']
+    simp [memAir]
+  have la := hc lastAddrEq (by simp [memAir]) (N - 1) hl'
+  have ls := hc lastStepEq (by simp [memAir]) (N - 1) hl'
+  simp only [lastAddrEq, lastStepEq, segmentLastAddr, segmentLastStep, hLN, Expr.eval_sub',
+    Expr.eval_mul', Expr.eval_const, Expr.eval_airval, Air.env_airval, Int.cast_zero, sub_zero,
+    one_mul, sub_eq_zero] at la ls
+  exact ⟨la.symm.trans a1, ls.symm.trans a2, a3⟩
 
 /-- **One row of addresses.** Each row's address is the address before it, the segment's on the
 first row, plus at most `2³⁸`: the log only goes up, by bounded increments. -/
@@ -867,7 +1224,8 @@ theorem memAir_rowTerms :
     (memAir N).rowTerms = [rangeCheck Mem.lInc 0 (2 ^ 22 - 1), rangeCheck Mem.hInc 0 (2 ^ 16 - 1),
       Mem.proveAccess, rangeCheck (Mem.distanceBase 0) 0 (2 ^ 16 - 1),
       rangeCheck (Mem.distanceBase 1) 0 (2 ^ 16 - 1), rangeCheck (Mem.distanceEnd 0) 0 (2 ^ 16 - 1),
-      rangeCheck (Mem.distanceEnd 1) 0 (2 ^ 16 - 1)] := by
+      rangeCheck (Mem.distanceEnd 1) 0 (2 ^ 16 - 1), rangeCheck (Mem.lastStepChunk 0) 0 (2 ^ 22 - 1),
+      rangeCheck (Mem.lastStepChunk 1) 0 (2 ^ 16 - 1)] := by
   simp [Air.rowTerms, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd]
 
 /-- Every interaction of Mem on the memory bus is the access of a row. -/
@@ -876,14 +1234,14 @@ theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions inst) (h_bus : x.b
   obtain ⟨t, ht, ⟨hscope, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · refine ⟨i, hi, ?_⟩
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact absurd h_bus (rangeBusId_ne_of_lt (busId := MEMORY_BUS_ID) (by decide) _ _)
       | rfl
       | simp [Mem.pullStart, Mem.pushEnd] at hscope
   · exfalso
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals simp [Mem.proveAccess, Mem.pullStart, Mem.pushEnd, MEMORY_BUS_ID,
       MEMORY_CONTINUATION_BUS_ID] at h_bus hscope
 
@@ -894,13 +1252,13 @@ theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
   obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · exfalso
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     any_goals exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
     all_goals first
       | (simp [Mem.proveAccess, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at h_bus; done)
       | simp [Mem.pullStart, Mem.pushEnd] at hscope
   · simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first | exact .inl rfl | exact .inr rfl | simp [Mem.proveAccess] at hscope
 
 /-- A Mem instance adds two interactions to the memory continuation bus: its start pull and its
@@ -921,7 +1279,7 @@ theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
       List.mem_map, List.mem_filter] at hx
     obtain ⟨_, _, t, ⟨ht, _⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     any_goals exact rangeBusId_ne_of_lt (by decide) _ _ hbus
     all_goals first
       | (simp [Mem.proveAccess, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at hbus; done)
@@ -1103,14 +1461,14 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
       memoryContinuation.toRaw) (hp : 2 < p) :
     FormalAir (ZMod p) channels where
   air := memAir N
-  Spec inst := MemBounds N inst ∧ MemRegion N inst
+  Spec inst := MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
   soundness := memAir_soundness N channels h16 h22 h_mem h_cont
   requirementBuses := []
   requirementBuses_complete := Air.requirements_of_terms (by
     intro t ht _ inst _ i _
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact rangeCheck_requirements h16 _ _ _
       | exact rangeCheck_requirements h22 _ _ _

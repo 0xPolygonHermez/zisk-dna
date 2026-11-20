@@ -14,6 +14,7 @@ import Zisk.Airs.Mem.Mem
 import Zisk.Airs.Main
 import Zisk.Airs.DualRange
 import Zisk.Airs.Mem.MemAlignByte
+import Zisk.Airs.Mem.MemAlign
 
 /-!
 # The ZisK system
@@ -25,8 +26,8 @@ one assignment and checks it.
 
 Over `ZMod p` for a prime `p > 2³⁶`, the system is
 
-* The std range tables for `[0, 2¹⁶ - 1]`, `[0, 2²² - 1]`, `[0, 2²⁴ - 1]` and Main's segment numbers,
-  on their range buses.
+* The std range tables for `[0, 2¹⁶ - 1]`, `[0, 2²² - 1]`, `[0, 2²⁴ - 1]`, `[0, 2⁸ - 1]` and Main's
+  segment numbers, on their range buses, and the table of pairs of bytes, on the dual byte bus.
 * The binary table, on the binary table bus, and the binary extension table, on its own.
 * The arithmetic table, the combinations of flags of each multiplication and division, on its bus,
   and the arithmetic range table, the ranges of Arith's chunks and carries, on its own.
@@ -51,6 +52,10 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is
   the previous result, assumes their external operations on the operation bus and their memory
   accesses on the memory bus, follows their jumps, and passes the state on to the next instance
   on Main's continuation bus.
+* `MemAlignByte`, which proves Main's accesses of one byte from the words that hold them, and
+  `MemAlign`, with its ROM, which proves accesses of 1, 2, 4 or 8 bytes at any byte, from the one or
+  two words they touch. Both relay on the memory bus: each op pushes an access and pulls the words
+  it reads and writes, so ops may feed each other (`Zisk.MemoryRelays`).
 * Two global terms on Main's continuation bus: the initial state `[0, 0, BOOT_ADDR, 0, 0]`, the
   run at `BOOT_ADDR` with `c = 0`, and the final state `[0, 1, END_PC_ADDR, 0, 0]`, the run
   ended at `END_PC_ADDR` with `c = 0`.
@@ -89,7 +94,8 @@ def unused : Channel (ZMod p) where
 /-- Every range bus means its range (`withRanges`); the operation bus means `operation`, the
 binary table bus `binaryTable`, the ROM bus the ROM of `prog`, the arithmetic table and range
 table buses `arithTable` and `arithRange`, and the binary extension table bus
-`binaryExtensionTable`. The memory bus and the continuation buses only count. -/
+`binaryExtensionTable`, the dual byte bus `dualByte` and MemAlign's ROM bus `memAlignRom`. The
+memory bus and the continuation buses only count. -/
 def channel (prog : Program) : ℕ → Channel (ZMod p) :=
   withRanges fun busId =>
     if busId = OPERATION_BUS_ID then operation
@@ -102,6 +108,7 @@ def channel (prog : Program) : ℕ → Channel (ZMod p) :=
     else if busId = ARITH_RANGE_TABLE_BUS_ID then arithRange
     else if busId = BINARY_EXTENSION_TABLE_BUS_ID then binaryExtensionTable
     else if busId = DUAL_RANGE_BYTE_BUS_ID then dualByte
+    else if busId = MEMORY_ALIGN_ROM_BUS_ID then memAlignRom
     else unused
 
 def channels (prog : Program) : Channels (ZMod p) :=
@@ -205,6 +212,21 @@ variable {prog : Program}
     show DUAL_RANGE_BYTE_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID by decide,
     show DUAL_RANGE_BYTE_BUS_ID ≠ BINARY_EXTENSION_TABLE_BUS_ID by decide]
 
+@[simp] theorem channels_memAlignRom :
+    channels (p := p) prog MEMORY_ALIGN_ROM_BUS_ID = (memAlignRom (p := p)).toRaw := by
+  simp [channels, channel,
+    withRanges_of_lt _ (show MEMORY_ALIGN_ROM_BUS_ID < RANGE_BUS_ID_BASE by decide),
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ OPERATION_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ ROM_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ MEMORY_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ MEMORY_CONTINUATION_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ ARITH_TABLE_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ BINARY_EXTENSION_TABLE_BUS_ID by decide,
+    show MEMORY_ALIGN_ROM_BUS_ID ≠ DUAL_RANGE_BYTE_BUS_ID by decide]
+
 end
 
 @[simp] theorem binaryTable_ne_operation : BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID := by decide
@@ -230,9 +252,10 @@ def publicOutputTerm (i : ℕ) : BusTerm :=
 /-! ## The system -/
 
 /-- Providers first: the tables and the ROM, then the AIRs that prove operations, then Mem with
-`M > 0` rows per instance and Main with `N`. The ROM holds `prog`, a valid program: instructions at
-distinct addresses, each an internal operation or an external one modelled so far. Main and Mem
-count Main's continuation bus, the memory bus and Mem's continuation bus. -/
+`M > 0` rows per instance and Main with `N`, then MemAlignByte, MemAlign's ROM and MemAlign. The ROM
+holds `prog`, a valid program: instructions at distinct addresses, each an internal operation or an
+external one modelled so far. Main and Mem count Main's continuation bus, the memory bus and Mem's
+continuation bus; MemAlignByte and MemAlign count the memory bus. -/
 def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) : FormalSystem (ZMod p) where
   channels := channels prog
   airs := [
@@ -270,7 +293,10 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
     mainFormal N prog _ channels_operation (channels_range _ _) channels_rom channels_memory
       channels_continuation hprog,
     memAlignByteFormal _ channels_dualByte (channels_range _ _)
-      (channels_range _ _) channels_memory (by have := (Fact.out : 2 ^ 36 < p); omega) ]
+      (channels_range _ _) channels_memory (by have := (Fact.out : 2 ^ 36 < p); omega),
+    memAlignRomFormal _ channels_memAlignRom,
+    memAlignFormal _ channels_memAlignRom channels_dualByte channels_memory
+      (by have := (Fact.out : 2 ^ 36 < p); omega) ]
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, binaryTableFormal, binaryTableAir,
       romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd,
@@ -286,7 +312,9 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       Channel.toRaw, Channel.counted, mainContinuation, memory, memoryContinuation, rangeChannel,
       operation, binaryTable, romChannel, dualRangeFormal, dualRangeAir, dualRange,
       memAlignByteFormal, memAlignByteAir, MemAlignByte.loadWord, MemAlignByte.storeWord,
-      MemAlignByte.proveByte, or_imp, forall_and, forall_exists_index, and_imp]
+      MemAlignByte.proveByte, memAlignRomFormal, memAlignRomAir, memAlignFormal, memAlignAir,
+      MemAlign.rangeRegs, MemAlign.readRom, MemAlign.access, memAlignRom,
+      or_imp, forall_and, forall_exists_index, and_imp]
   normal _ := inferInstanceAs (Channel.toRaw _).Normal
   globalTerms := [Main.initialState, Main.finalState, Mem.memoryStart] ++
     (List.range NUM_PUBLIC_OUTPUTS).map publicOutputTerm
@@ -315,17 +343,18 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       · intro _
         simp [limbs, publicOutput, val_natCast_of_lt (show i < p by omega), NUM_PUBLIC_OUTPUTS, hi']
   counted := by
-    -- Mem, Main and MemAlignByte count the memory bus, Mem and Main the continuation buses; the
+    -- Mem, Main, MemAlignByte and MemAlign count the memory bus, Mem and Main the continuation
+    -- buses; the
     -- tables, the ROM and the AIRs of operations use none of them, and those that use one count it
     intro a ha bus hbus hused
     simp only [List.flatMap_cons, List.flatMap_nil, rangeTableFormal, binaryTableFormal, romFormal,
       binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
       arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
-      dualRangeFormal, memAlignByteFormal, List.nil_append, List.append_nil, List.cons_append,
-      List.mem_cons, List.not_mem_nil, or_false] at ha hbus
-    rcases hbus with rfl | rfl | rfl | rfl | rfl <;>
+      dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal, List.nil_append,
+      List.append_nil, List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at ha hbus
+    rcases hbus with rfl | rfl | rfl | rfl | rfl | rfl <;>
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl <;>
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [rangeTableAir, binaryTableAir, romAir, binaryAddAir, BinaryAdd.proveAdd,
       BinaryAdd.padding, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding,
       binaryExtensionTableAir, binaryExtensionAir, BinaryExtension.lookupByte,
@@ -337,7 +366,8 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       Mem.proveAccess, Mem.pullStart, Mem.pushEnd, mainAir, Main.assumeOp,
       Main.readRom, Main.loadA, Main.loadB, Main.storeC, Main.pullStart, Main.pushEnd, Air.buses,
       dualRangeAir, memAlignByteAir, MemAlignByte.loadWord, MemAlignByte.storeWord,
-      MemAlignByte.proveByte, DUAL_RANGE_BYTE_BUS_ID,
+      MemAlignByte.proveByte, DUAL_RANGE_BYTE_BUS_ID, memAlignRomAir, memAlignAir,
+      MemAlign.rangeRegs, MemAlign.readRom, MemAlign.access, MEMORY_ALIGN_ROM_BUS_ID,
       eq_rangeBusId_false (busId := 1000) (by decide), eq_rangeBusId_false (busId := 10) (by decide),
       eq_rangeBusId_false (busId := 11) (by decide), BINARY_TABLE_BUS_ID, ROM_BUS_ID,
       OPERATION_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID, MAIN_CONTINUATION_BUS_ID] at hused ⊢
@@ -359,29 +389,32 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
   -- only the tables add requirements to them, and they rely on nothing
   refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
   swap
-  · have hk : k < 18 := by simpa [FormalSystem.system, ziskSystem] using hk
+  · have hk : k < 20 := by simpa [FormalSystem.system, ziskSystem] using hk
     interval_cases k <;>
       simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
         binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
         arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
-        dualRangeFormal, memAlignByteFormal] at h
-    -- Main's ledger uses the ROM, which only the ROM adds requirements to
+        dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal] at h
+    -- Main's ledger uses the ROM, which only the ROM adds requirements to; MemAlign's its ROM and
+    -- the dual byte table, which only they add requirements to
     all_goals
-      subst h
+      first | subst h | (rcases h with h | h <;> subst h)
+    all_goals
       rintro ⟨k', hk'⟩ h_req
-      have hk' : k' < 18 := by simpa [FormalSystem.system, ziskSystem] using hk'
+      have hk' : k' < 20 := by simpa [FormalSystem.system, ziskSystem] using hk'
       interval_cases k' <;>
         simp_all [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
           binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
           arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
-          dualRangeFormal, memAlignByteFormal, Air.buses, dualRangeAir,
+          dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal, Air.buses,
+          dualRangeAir, memAlignRomAir, MEMORY_ALIGN_ROM_BUS_ID,
           rangeTableAir, binaryTableAir, romAir, arithTableAir, arithRangeTableAir,
           binaryExtensionTableAir, ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
           BINARY_TABLE_BUS_ID, BINARY_EXTENSION_TABLE_BUS_ID, ROM_BUS_ID, OPERATION_BUS_ID,
           DUAL_RANGE_BYTE_BUS_ID]
   rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg h_msg h_req_msg
-  have hi : i < 18 := by simpa [FormalSystem.system, ziskSystem] using hi
-  have hj : j < 18 := by simpa [FormalSystem.system, ziskSystem] using hj
+  have hi : i < 20 := by simpa [FormalSystem.system, ziskSystem] using hi
+  have hj : j < 20 := by simpa [FormalSystem.system, ziskSystem] using hj
   -- an AIR comes after every AIR before it
   by_cases hji : j < i
   · exact Fin.mk_lt_mk.2 hji
@@ -413,15 +446,37 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
     rangeBusId_ne_of_lt (by decide) a b h.symm
   have : ∀ a b, rangeBusId a b ≠ DUAL_RANGE_BYTE_BUS_ID := fun _ _ =>
     rangeBusId_ne_of_lt (by decide) _ _
+  have : ∀ a b, rangeBusId a b ≠ MEMORY_ALIGN_ROM_BUS_ID := fun _ _ =>
+    rangeBusId_ne_of_lt (by decide) _ _
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ DUAL_RANGE_BYTE_BUS_ID := by decide
+  have : DUAL_RANGE_BYTE_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : ∀ a b, MEMORY_ALIGN_ROM_BUS_ID ≠ rangeBusId a b := fun a b h =>
+    rangeBusId_ne_of_lt (by decide) a b h.symm
+  have : BINARY_TABLE_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : BINARY_EXTENSION_TABLE_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : ARITH_TABLE_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : ARITH_RANGE_TABLE_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : ROM_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : OPERATION_BUS_ID ≠ MEMORY_ALIGN_ROM_BUS_ID := by decide
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ OPERATION_BUS_ID := by decide
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ ROM_BUS_ID := by decide
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ BINARY_TABLE_BUS_ID := by decide
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ BINARY_EXTENSION_TABLE_BUS_ID := by decide
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ ARITH_TABLE_BUS_ID := by decide
+  have : MEMORY_ALIGN_ROM_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID := by decide
   -- the AIRs that rely on a bus, and those after them
   interval_cases i <;>
     simp [FormalSystem.formal, ziskSystem, rangeTableFormal, binaryTableFormal, romFormal,
       binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
       arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
-      dualRangeFormal, memAlignByteFormal] at h_relied <;>
+      dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal] at h_relied <;>
     interval_cases j <;>
-    simp_all [FormalSystem.formal, ziskSystem, binaryAddFormal, binaryFormal,
-      binaryExtensionFormal, arithFormal, memFormal, mainFormal, memAlignByteFormal]
+    (try simp only [FormalSystem.formal, ziskSystem, memAlignRomFormal, memAlignRomAir,
+      Air.buses, List.getElem_cons_succ, List.getElem_cons_zero, List.map_cons, List.map_nil,
+      List.mem_cons, List.not_mem_nil, or_false] at h_req) <;>
+    simp_all [ziskSystem, binaryAddFormal, binaryFormal,
+      binaryExtensionFormal, arithFormal, memFormal, mainFormal, memAlignByteFormal,
+      memAlignRomFormal, memAlignFormal, memAlignRomAir, Air.buses]
 
 /-- Mem is the sixteenth AIR. -/
 def memIndex (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
@@ -433,10 +488,15 @@ def mainIndex (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length :=
   ⟨16, by simp [FormalSystem.system, ziskSystem]⟩
 
-/-- MemAlignByte is the last AIR. -/
+/-- MemAlignByte is the eighteenth AIR. -/
 def memAlignByteIndex (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length :=
   ⟨17, by simp [FormalSystem.system, ziskSystem]⟩
+
+/-- MemAlign is the last AIR. -/
+def memAlignIndex (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+    Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length :=
+  ⟨19, by simp [FormalSystem.system, ziskSystem]⟩
 
 section
 variable {N M : ℕ} {hM : 0 < M} {prog : Program} {hprog : prog.Valid p} {publics : ℕ → ZMod p}
@@ -448,9 +508,11 @@ theorem ziskSystem_main_spec (accepts : (ziskSystem (p := p) N M hM prog hprog).
   ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
     accepts).2.1 (mainIndex N M hM prog hprog)
 
-/-- In every accepted witness, every Mem instance establishes `MemBounds` and `MemRegion`. -/
+/-- In every accepted witness, every Mem instance establishes `MemBounds`, `MemRegion` and
+`MemLastStep`. -/
 theorem ziskSystem_mem_bounds (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
-    ∀ inst ∈ w.instances (memIndex N M hM prog hprog), MemBounds M inst ∧ MemRegion M inst :=
+    ∀ inst ∈ w.instances (memIndex N M hM prog hprog),
+      MemBounds M inst ∧ MemRegion M inst ∧ MemLastStep M inst :=
   ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
     accepts).2.1 (memIndex N M hM prog hprog)
 
@@ -467,7 +529,7 @@ theorem ziskSystem_matched
         bus).length < p) := by
   have hcounted : (ziskSystem (p := p) N M hM prog hprog).countedBuses =
       [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID, MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID,
-        MEMORY_BUS_ID] := rfl
+        MEMORY_BUS_ID, MEMORY_BUS_ID] := rfl
   obtain ⟨h, hlen⟩ := ((ziskSystem (p := p) N M hM prog hprog).soundness
     (ziskSystem_ordered N M hM prog hprog) publics w accepts).2.2 bus (by
       rw [hcounted]
@@ -512,30 +574,44 @@ theorem ziskSystem_formal_memAlignByte (N M : ℕ) (hM : 0 < M) (prog : Program)
       MemAlignByte.pulls :=
   ⟨rfl, rfl, rfl⟩
 
-/-- Only Mem, Main and MemAlignByte count buses: the tables, the ROM and the AIRs of operations
-have no ledger. -/
+/-- MemAlign's ledger: it counts the memory bus, and pushes and pulls there what
+`MemAlign.pushes` and `MemAlign.pulls` say. -/
+theorem ziskSystem_formal_memAlign (N M : ℕ) (hM : 0 < M) (prog : Program)
+    (hprog : prog.Valid p) :
+    ((ziskSystem (p := p) N M hM prog hprog).formal
+        (memAlignIndex N M hM prog hprog)).countedBuses = [MEMORY_BUS_ID] ∧
+    ((ziskSystem (p := p) N M hM prog hprog).formal (memAlignIndex N M hM prog hprog)).pushes =
+      MemAlign.pushes ∧
+    ((ziskSystem (p := p) N M hM prog hprog).formal (memAlignIndex N M hM prog hprog)).pulls =
+      MemAlign.pulls :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- Only Mem, Main, MemAlignByte and MemAlign count buses: the tables, the ROMs and the AIRs of
+operations have no ledger. -/
 theorem ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p) (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length)
     (hk : k ≠ memIndex N M hM prog hprog) (hk' : k ≠ mainIndex N M hM prog hprog)
-    (hk'' : k ≠ memAlignByteIndex N M hM prog hprog) :
+    (hk'' : k ≠ memAlignByteIndex N M hM prog hprog) (hk''' : k ≠ memAlignIndex N M hM prog hprog) :
     ((ziskSystem (p := p) N M hM prog hprog).formal k).countedBuses = [] := by
   obtain ⟨k, hk9⟩ := k
-  have hk9 : k < 18 := by simpa [FormalSystem.system, ziskSystem] using hk9
+  have hk9 : k < 20 := by simpa [FormalSystem.system, ziskSystem] using hk9
   interval_cases k
   all_goals first
     | exact absurd rfl hk
     | exact absurd rfl hk'
     | exact absurd rfl hk''
+    | exact absurd rfl hk'''
     | rfl
 
-/-- By their ledgers, the AIRs other than Mem, Main and MemAlignByte push and pull nothing; Mem
-nothing on Main's continuation bus, Main nothing on Mem's, and MemAlignByte nothing off the memory
-bus. -/
+/-- By their ledgers, the AIRs other than Mem, Main, MemAlignByte and MemAlign push and pull
+nothing; Mem nothing on Main's continuation bus, Main nothing on Mem's, and MemAlignByte and
+MemAlign nothing off the memory bus. -/
 theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length) {bus : ℕ}
     (hmem : k = memIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID])
     (hmain : k = mainIndex N M hM prog hprog → bus ∉ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
     (hbyte : k = memAlignByteIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID])
+    (halign : k = memAlignIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID])
     (inst : Instance (ZMod p)) :
     ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes bus inst = [] ∧
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls bus inst = [] := by
@@ -549,7 +625,10 @@ theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hpro
     by_cases hk'' : k = memAlignByteIndex N M hM prog hprog
     · rw [hk'', (ziskSystem_formal_memAlignByte N M hM prog hprog).1]
       exact hbyte hk''
-    rw [ziskSystem_countedBuses_other N M hM prog hprog k hk hk' hk'']
+    by_cases hk''' : k = memAlignIndex N M hM prog hprog
+    · rw [hk''', (ziskSystem_formal_memAlign N M hM prog hprog).1]
+      exact halign hk'''
+    rw [ziskSystem_countedBuses_other N M hM prog hprog k hk hk' hk'' hk''']
     simp
   exact ⟨FormalAir.ledgerPushes_of_not_mem _ h inst, FormalAir.ledgerPulls_of_not_mem _ h inst⟩
 
@@ -644,7 +723,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
   have hpub_ne (o : ℕ) (ho : o < 2 ^ 8) (hne : o ≠ OP_PUBOUT) : (o : ZMod p) ≠ OP_PUBOUT := by
     intro h
     exact hne (natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) h)
-  have hk9 : k < 18 := by simpa [FormalSystem.system, ziskSystem] using hk
+  have hk9 : k < 20 := by simpa [FormalSystem.system, ziskSystem] using hk
   have hr : ∀ a b, ((5000 : ℕ) = rangeBusId a b) = False :=
     fun a b => eq_false fun h => rangeBusId_ne_operation a b h.symm
   interval_cases k
@@ -657,6 +736,8 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
       memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd, Air.buses, dualRangeFormal,
       dualRangeAir, memAlignByteFormal, memAlignByteAir, MemAlignByte.loadWord,
       MemAlignByte.storeWord, MemAlignByte.proveByte, DUAL_RANGE_BYTE_BUS_ID,
+      memAlignRomFormal, memAlignRomAir, memAlignFormal, memAlignAir, MemAlign.rangeRegs,
+      MemAlign.readRom, MemAlign.access, MEMORY_ALIGN_ROM_BUS_ID,
       hxbus, hr, OPERATION_BUS_ID, ROM_BUS_ID, BINARY_TABLE_BUS_ID, BINARY_EXTENSION_TABLE_BUS_ID,
       ARITH_TABLE_BUS_ID,
       ARITH_RANGE_TABLE_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] at this; done)

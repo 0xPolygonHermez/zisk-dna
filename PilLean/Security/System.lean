@@ -55,6 +55,26 @@ theorem flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α)
     flatMap_finRange_of_eq_nil _ k' fun j hj => by simp [hj]]
   simp [hkk]
 
+/-- A flat map that is empty but at three places is, up to order, those three lists. -/
+theorem flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α) {k k' k'' : Fin n}
+    (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → f j = []) :
+    ((List.finRange n).flatMap f).Perm (f k ++ (f k' ++ f k'')) := by
+  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
+      (if j = k'' then [] else f j) ++ (if j = k'' then f k'' else []) := by
+    congr 1; funext j; split_ifs with hj <;> simp [hj]
+  rw [e]
+  refine (flatMap_append_perm _ _ _).trans ?_
+  rw [flatMap_finRange_of_eq_nil (fun j => if j = k'' then f k'' else []) k'' fun j hj => by
+    simp [hj]]
+  have hp := flatMap_finRange_perm_pair (fun j => if j = k'' then [] else f j) h1
+    fun j hj hj' => by
+      split_ifs with hj''
+      · rfl
+      · exact h j hj hj' hj''
+  simp only [h2, h3, ite_false] at hp
+  simpa [List.append_assoc] using hp.append_right (f k'')
+
 namespace System
 
 namespace Witness
@@ -108,6 +128,30 @@ theorem pulled_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
       ((w.instances k).flatMap (pulls k) ++ (w.instances k').flatMap (pulls k'))) :=
   List.Perm.append_left _ (flatMap_finRange_perm_pair _ hkk fun j hj hj' => by simp [h j hj hj'])
+
+/-- If only the instances of AIRs `k`, `k'` and `k''` push on `bus`, the witness pushes, up to
+order, what the global terms push, then what they push. -/
+theorem pushed_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pushes : Fin sys.airs.length → Instance F → List (Array F))
+    {k k' k'' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → ∀ inst, pushes j inst = []) :
+    (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pushes k) ++ ((w.instances k').flatMap (pushes k') ++
+        (w.instances k'').flatMap (pushes k'')))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_triple _ h1 h2 h3 fun j hj hj' hj'' => by
+    simp [h j hj hj' hj''])
+
+/-- If only the instances of AIRs `k`, `k'` and `k''` pull from `bus`, the witness pulls, up to
+order, what the global terms pull, then what they pull. -/
+theorem pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pulls : Fin sys.airs.length → Instance F → List (Array F))
+    {k k' k'' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → ∀ inst, pulls j inst = []) :
+    (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pulls k) ++ ((w.instances k').flatMap (pulls k') ++
+        (w.instances k'').flatMap (pulls k'')))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_triple _ h1 h2 h3 fun j hj hj' hj'' => by
+    simp [h j hj hj' hj''])
 
 end Witness
 

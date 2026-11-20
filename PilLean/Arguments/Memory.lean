@@ -15,6 +15,9 @@ earlier segment: `LogFrom v0 x l` says the log `l` follows on from the access `x
 start if `x = none`. Logs that follow on from each other join into one (`logFrom_append`), and a
 log from the start is what `reads_of_log` asks for (`reads_of_logFrom`).
 
+By steps: every read returns the value of the last write before it at its address
+(`reads_lastWrite`), since a log holds at most one access per address and step (`LogFrom.unique`).
+
 A machine that runs row by row, each row's reads before its writes, then reads what its memory
 holds: by induction on the steps, each read returns the last write before it, which the machine
 put in its memory (`loads_of_log`).
@@ -196,6 +199,65 @@ theorem reads_of_logFrom (v0 : V) {A R : List (MemAccess V)} (hperm : A.Perm R)
   | nil => simp at h
   | cons y l => exact hlog.1
 
+/-- In a log, two accesses at the same address and step are the same. -/
+theorem LogFrom.unique {v0 : V} {A R : List (MemAccess V)} (hperm : A.Perm R)
+    (hlog : LogFrom v0 none R) {z1 z2 : MemAccess V} (h1 : z1 ∈ A) (h2 : z2 ∈ A)
+    (ha : z1.addr = z2.addr) (hs : z1.step = z2.step) : z1 = z2 := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem (hperm.subset h1)
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem (hperm.subset h2)
+  have hsorted := hlog.pairwise
+  rcases Nat.lt_trichotomy i j with h | rfl | h
+  · have := List.pairwise_iff_getElem.1 hsorted i j hi hj h
+    unfold MemAccess.Before at this; omega
+  · rfl
+  · have := List.pairwise_iff_getElem.1 hsorted j i hj hi h
+    unfold MemAccess.Before at this; omega
+
+/-- **The offline memory check, by steps.** If the accesses `A` are, up to order, a log from the
+start, every read returns the value of the last write before it at its address; or, if no write
+to its address comes before it, the initial value. -/
+theorem reads_lastWrite (v0 : V) {A R : List (MemAccess V)} (hperm : A.Perm R)
+    (hlog : LogFrom v0 none R) :
+    ∀ y ∈ A, y.write = false →
+      (∃ x ∈ A, x.write = true ∧ x.addr = y.addr ∧ x.step < y.step ∧ x.value = y.value ∧
+        ∀ z ∈ A, z.write = true → z.addr = y.addr → z.step < y.step → z.step ≤ x.step) ∨
+      (y.value = v0 ∧ ∀ z ∈ A, z.write = true → z.addr = y.addr → y.step ≤ z.step) := by
+  suffices h : ∀ s, ∀ y ∈ A, y.step = s → y.write = false →
+      (∃ x ∈ A, x.write = true ∧ x.addr = y.addr ∧ x.step < y.step ∧ x.value = y.value ∧
+        ∀ z ∈ A, z.write = true → z.addr = y.addr → z.step < y.step → z.step ≤ x.step) ∨
+      (y.value = v0 ∧ ∀ z ∈ A, z.write = true → z.addr = y.addr → y.step ≤ z.step) from
+    fun y hy hr => h _ y hy rfl hr
+  intro s
+  induction s using Nat.strongRecOn with
+  | _ s ih =>
+  intro y hy hs hr
+  -- a write at the step of a read, at its address, would be the read itself
+  have other (x z : MemAccess V) (hx : x ∈ A) (hz : z ∈ A) (hxr : x.write = false)
+      (hzw : z.write = true) (ha : z.addr = x.addr) (hst : z.step = x.step) : False := by
+    have := LogFrom.unique hperm hlog hz hx ha hst
+    rw [this, hxr] at hzw; exact absurd hzw (by simp)
+  rcases reads_of_logFrom v0 hperm hlog hy hr with ⟨x, hx, hxa, hxs, hxv, hnone⟩ | ⟨hv, hfirst⟩
+  · cases hxw : x.write
+    · -- the access before is a read: it returns what the last write before it left
+      rcases ih x.step (by omega) x hx rfl hxw with ⟨x', hx', hw', ha', hs', hv', hmax⟩ |
+        ⟨hv', hfirst⟩
+      · refine .inl ⟨x', hx', hw', ha'.trans hxa, by omega, hv'.trans hxv, fun z hz hzw hza hzs => ?_⟩
+        rcases Nat.lt_trichotomy z.step x.step with h | h | h
+        · exact hmax z hz hzw (hza.trans hxa.symm) h
+        · exact (other x z hx hz hxw hzw (hza.trans hxa.symm) h).elim
+        · have := hnone z hz hza h; omega
+      · refine .inr ⟨hxv.symm.trans hv', fun z hz hzw hza => ?_⟩
+        have := hfirst z hz hzw (hza.trans hxa.symm)
+        rcases Nat.lt_or_eq_of_le this with h | h
+        · exact hnone z hz hza h
+        · exact (other x z hx hz hxw hzw (hza.trans hxa.symm) h.symm).elim
+    · -- the access before is a write
+      refine .inl ⟨x, hx, hxw, hxa, hxs, hxv, fun z hz hzw hza hzs => ?_⟩
+      by_contra h
+      have := hnone z hz hza (by omega)
+      omega
+  · exact .inr ⟨hv, fun z hz _ hza => hfirst z hz hza⟩
+
 /-- **What a machine reads.** A machine runs `T` rows; row `t` makes the accesses `acc t`, at steps
 in `[B·t + c, B·t + B + c)`, its reads before its writes, and `A` holds the accesses of all rows. Its
 memory before row `t` is `mem t`, whose words `f` turns into values, `v0` at the start. Suppose
@@ -311,5 +373,69 @@ theorem loads_of_log
       have := (hrange t' (by omega) z hz).2
       have := hlt t' t h2
       omega, hinit]
+
+/-- **What a machine reads, by steps.** A machine runs `T` rows; row `t`'s memory is `W t`, from
+`W 0 = v0` everywhere. The reads `rd t` of row `t` are at steps `4t + 1` to `4t + 4`, after every
+write of row `t` to their address; every write is some row `r`'s, at a step from `4r + 3` to
+`4r + 5`. Suppose that, once the reads of the rows up to `r` return their memory, the writes of row
+`r` hold its memory after it, `W (r + 1)`, and an address it does not write keeps its value. If the
+accesses `A` are a log from the start, every read of a row returns its memory. Row `r`'s last
+writes and row `r + 1`'s first reads share step `4r + 5`, but never an address: a log holds one
+access per address and step. -/
+theorem reads_of_rows (v0 : V) {A R : List (MemAccess V)} (hperm : A.Perm R)
+    (hlog : LogFrom v0 none R) (T : ℕ) (W : ℕ → ℕ → V) (rd : ℕ → MemAccess V → Prop)
+    (hrd : ∀ t < T, ∀ y, rd t y → y ∈ A ∧ y.write = false ∧ 4 * t + 1 ≤ y.step ∧
+      y.step ≤ 4 * t + 4 ∧
+      ∀ x ∈ A, x.write = true → x.addr = y.addr → x.step < y.step → x.step < 4 * t + 2)
+    (hwin : ∀ x ∈ A, x.write = true → ∃ r < T, 4 * r + 3 ≤ x.step ∧ x.step ≤ 4 * r + 5)
+    (hinit : ∀ a, W 0 a = v0)
+    (hstep : ∀ r < T, (∀ t ≤ r, ∀ y, rd t y → y.value = W t y.addr) →
+      (∀ x ∈ A, x.write = true → 4 * r + 3 ≤ x.step → x.step ≤ 4 * r + 5 →
+        x.value = W (r + 1) x.addr) ∧
+      (∀ a, (∀ x ∈ A, x.write = true → x.addr = a → ¬ (4 * r + 3 ≤ x.step ∧ x.step ≤ 4 * r + 5)) →
+        W (r + 1) a = W r a)) :
+    ∀ t < T, ∀ y, rd t y → y.value = W t y.addr := by
+  intro t
+  induction t using Nat.strongRecOn with
+  | _ t ih =>
+  intro ht y hy
+  obtain ⟨hyA, hyr, hy1, hy2, hyw⟩ := hrd t ht y hy
+  -- every row before `t` writes its memory
+  have before (r : ℕ) (hr : r < t) := hstep r (by omega) fun t' ht' z hz =>
+    ih t' (by omega) (by omega) z hz
+  -- an address no row writes between `r0` and `t` keeps its value
+  have unchanged (a r0 : ℕ) (h0 : r0 ≤ t)
+      (hno : ∀ r, r0 ≤ r → r < t → ∀ x ∈ A, x.write = true → x.addr = a →
+        ¬ (4 * r + 3 ≤ x.step ∧ x.step ≤ 4 * r + 5)) : W t a = W r0 a := by
+    suffices ∀ d, r0 + d ≤ t → W (r0 + d) a = W r0 a by
+      simpa [Nat.add_sub_cancel' h0] using this (t - r0) (by omega)
+    intro d
+    induction d with
+    | zero => intro _; rfl
+    | succ d ihd =>
+      intro hd
+      rw [← Nat.add_assoc, (before (r0 + d) (by omega)).2 a (hno _ (by omega) (by omega)),
+        ihd (by omega)]
+  -- a write at the read's address and step would be the read
+  have other (z : MemAccess V) (hz : z ∈ A) (hzw : z.write = true) (ha : z.addr = y.addr)
+      (hs : z.step = y.step) : False := by
+    have := LogFrom.unique hperm hlog hz hyA ha hs
+    rw [this, hyr] at hzw; exact absurd hzw (by simp)
+  rcases reads_lastWrite v0 hperm hlog y hyA hyr with ⟨x, hx, hxw, hxa, hxs, hxv, hmax⟩ |
+    ⟨hv, hfirst⟩
+  · -- the last write before it: a row before `t`
+    obtain ⟨r, hr, hr1, hr2⟩ := hwin x hx hxw
+    have hxt := hyw x hx hxw hxa hxs
+    have hrt : r < t := by omega
+    rw [← hxv, (before r hrt).1 x hx hxw hr1 hr2, hxa]
+    refine (unchanged y.addr (r + 1) (by omega) fun r' h1 h2 z hz hzw hza hzr => ?_).symm
+    have hzx : x.step < z.step := by omega
+    rcases Nat.lt_or_ge z.step y.step with h | h
+    · have := hmax z hz hzw hza h; omega
+    · exact other z hz hzw hza (by omega)
+  · -- no write before it: the initial value
+    rw [hv, unchanged y.addr 0 (by omega) fun r' _ h2 z hz hzw hza hzr => ?_, hinit]
+    have := hfirst z hz hzw hza
+    exact other z hz hzw hza (by omega)
 
 end PilLean

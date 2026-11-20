@@ -15,7 +15,8 @@ airtemplate Mem(const int N, const int RC = 2, const int bytes = 8, const int ba
     // 16-bit chunk, plus one), as a relation in the field. So every address of the segment lies
     // between the two ends only if the increments of its N rows cannot reach p: the first address
     // is below 2^32, and N * 2^38 + 2^34 < p keeps the whole climb below p. With N <= 2^24 it is
-    // 2^62 + 2^34, below the Goldilocks prime.
+    // 2^62 + 2^34, below the Goldilocks prime. The same bound keeps the steps of a segment from
+    // wrapping (see segment_last_step below), with N * 2^38 + 2^40 < p.
     assert(N <= 2**24);
 
     const expr mem_size = size_mb * 1024 * 1024;
@@ -60,6 +61,22 @@ airtemplate Mem(const int N, const int RC = 2, const int bytes = 8, const int ba
     }
     SEGMENT_LAST * (addr - segment_last_addr) === 0;
     SEGMENT_LAST * (step - segment_last_step) === 0;
+
+    // SECURITY: the step handed to the next segment is below 2^38.
+    //
+    // Steps are not range-checked: the increment constraint only bounds each row's climb, by
+    // 2^38, as a relation in the field, and on an address change the step is free. Not every row's
+    // step is one Main used: MemAlign's reads that only feed each other (cycles of reads) pull
+    // words at any step. A run of such reads at one address could climb around the field and put a
+    // later write before an earlier read. With this bound, every segment starts below 2^38 and its
+    // N <= 2^24 rows climb less than p from there, so a run of reads past the steps of the run
+    // cannot reach the next segment: it is either at the start of an address, reading 0, or after
+    // its accesses, with none after it.
+    airval last_step_chunks[2];
+    segment_last_step === last_step_chunks[0] + 2**22 * last_step_chunks[1];
+    range_check(last_step_chunks[0], 0, 2**22 - 1);
+    range_check(last_step_chunks[1], 0, 2**16 - 1);
+
     direct_update_proves(MEMORY_CONTINUATION_ID, [segment_number + 1, 0,
         segment_last_addr, segment_last_step, ...segment_last_value], sel: 1 - is_last_segment);
 

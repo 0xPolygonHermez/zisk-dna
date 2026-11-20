@@ -39,13 +39,6 @@ the value modulo `256 ^ width`, in place of those it found, and the other bytes 
 The proof splits the trace into programs: each value row owns the aligned rows of its program
 (`Lines.member`, `Lines.owner`, `Lines.owner_unique`). It reads each program's shape off the ROM
 (`line_rv`, `line_rwv`, `line_rvr`, `line_rwvwr`).
-
-Its PIL is ZisK's `pil/mem_align.pil`.
-
-## Differences from ZisK
-
-* ZisK also proves some of these accesses with `MemAlignByte`, an optimization for one byte. It is
-  not modelled: every unaligned access here goes through MemAlign.
 -/
 
 namespace Zisk
