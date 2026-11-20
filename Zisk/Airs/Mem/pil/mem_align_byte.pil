@@ -1,0 +1,149 @@
+require "std_permutation.pil";
+require "std_lookup.pil";
+require "std_range_check.pil";
+require "opids.pil";
+
+// Specific low cost machine for specific byte unaligned memory access.
+//
+// MemAlignByte proves the accesses of ONE byte, at any byte of a word. Each row is one access:
+//   - it reads the 8-byte word that holds the byte, at the access's step (pulled from Mem);
+//   - if it writes, it writes that word back one step later, with the byte replaced (pulled
+//     from Mem too);
+//   - it pushes the access itself, [op, byte address, step, 1, byte, 0], which Main pulls.
+//
+// The word travels as two 32-bit limbs. The byte is in one of them, the "composed" limb; the
+// other, the "direct" limb, is copied as it is. The composed limb is split into the byte, a
+// second byte (value_8b) and the remaining 16 bits (value_16b), each range-checked, so it is a
+// 32-bit number with the byte where the selectors say.
+
+airtemplate MemAlignByte(const int N = 2**10, const int read, const int write) {
+    assert(read == 0 || read == 1);
+    assert(write == 0 || write == 1);
+    assert(read == 1 || write == 1); // at least one of read or write must be enabled
+
+    const int P2_16 = 2**16;
+    const int P2_8 = 2**8;
+    const int P2_24 = 2**24;
+
+    // The byte offset in the word, 0..7, as three bits:
+    //   offset = 4 * sel_high_4b + 2 * sel_high_2b + sel_high_b
+    // sel_high_4b picks the limb (0: low limb, 1: high limb); sel_high_2b and sel_high_b pick the
+    // byte inside that limb (position 2 * sel_high_2b + sel_high_b).
+    col witness bits(1) sel_high_4b;
+    col witness bits(1) sel_high_2b;
+    col witness bits(1) sel_high_b;
+
+    sel_high_4b * (1 - sel_high_4b) === 0;
+    sel_high_2b * (1 - sel_high_2b) === 0;
+    sel_high_b * (1 - sel_high_b) === 0;
+
+    const expr offset = sel_high_4b * 4 + sel_high_2b * 2 + sel_high_b;
+
+    // The two limbs of the word read: the one without the byte (copied as it is) and the one
+    // with it (rebuilt from its bytes below).
+    col witness bits(32) direct_value;
+    col witness bits(32) composed_value;
+
+    // On a write: the byte written, and the composed limb with it in place of the old byte.
+    if (write == 1) {
+        col witness bits(8) air.written_byte_value;
+        col witness bits(32) air.written_composed_value;
+
+        range_check(written_byte_value, min: 0, max: 0xFF);
+    }
+
+    // The composed limb, in pieces: the byte accessed, the other byte of its half-limb, and the
+    // other two bytes (16 bits).
+    col witness bits(16) value_16b;
+    col witness bits(8) value_8b;
+    col witness bits(8) byte_value;
+
+    range_check(value_16b, min: 0, max: 0xFFFF);
+    range_dual_byte(byte_value, value_8b);
+
+    // The word address (byte address / 8) and the step of the access.
+    col witness bits(29) addr_w;
+    col witness bits(40) step;
+
+    const expr main_addr = addr_w * 8 + offset; // The byte address Main uses
+    const expr mem_addr = addr_w * 8; // The byte address of the word Mem holds
+
+    // 1 on a row that holds an access, 0 on a padding row
+    col witness bits(1) sel;
+    sel * (1 - sel) === 0;
+
+    // Where each piece sits in the composed limb, by the byte's position in it
+    // (pos = 2 * sel_high_2b + sel_high_b):
+    //   pos 0: byte * 1     + value_8b * 2^8  + value_16b * 2^16
+    //   pos 1: byte * 2^8   + value_8b * 1    + value_16b * 2^16
+    //   pos 2: byte * 2^16  + value_8b * 2^24 + value_16b * 1
+    //   pos 3: byte * 2^24  + value_8b * 2^16 + value_16b * 1
+    // value_8b is the other byte of the same 16-bit half; value_16b is the other half.
+
+    const expr byte_value_factor = P2_24 * sel_high_2b * sel_high_b +
+                                   P2_16 * sel_high_2b * (1 - sel_high_b) +
+                                   P2_8 * (1 - sel_high_2b) * sel_high_b +
+                                   (1 - sel_high_2b) * (1 - sel_high_b);
+
+    const expr value_8b_factor = P2_24 * sel_high_2b * (1 - sel_high_b)+
+                                 P2_16 * sel_high_2b * sel_high_b +
+                                 P2_8 * (1 - sel_high_2b) * (1 - sel_high_b) +
+                                 (1 - sel_high_2b) * sel_high_b;
+
+    const expr value_16b_factor = P2_16 * (1 - sel_high_2b) + sel_high_2b;
+
+
+    // The composed limb read is made of its pieces: a 32-bit number with the byte at its position
+    composed_value === byte_value * byte_value_factor +
+                       value_8b * value_8b_factor +
+                       value_16b * value_16b_factor;
+
+    // The word read, limbs in order: the composed limb is the low one if sel_high_4b = 0, the
+    // high one if sel_high_4b = 1
+    const expr mem_read_values[2];
+
+    mem_read_values[0] = sel_high_4b * (direct_value - composed_value) + composed_value;
+    mem_read_values[1] = sel_high_4b * (composed_value - direct_value) + direct_value;
+
+    // Read the word from memory, at the access's step (Mem proves it)
+    permutation_assumes(MEMORY_ID, [MEMORY_LOAD_OP, mem_addr, step, 8, ...mem_read_values], sel: sel);
+
+    // Whether the access writes: a column if the AIR does both, a constant otherwise
+    if (read == 1 && write == 1) {
+        col witness bits(1) air.is_write;
+        is_write * (1 - is_write) === 0;
+    } else if (read == 1) {
+        const int air.is_write = 0;
+    } else {
+        const int air.is_write = 1;
+    }
+
+    const expr mem_op = air.is_write * (MEMORY_STORE_OP - MEMORY_LOAD_OP) + MEMORY_LOAD_OP;
+
+    if (write == 1) {
+        // The composed limb written: the same pieces, with the written byte in place of the old
+        // one. The other limb (direct_value) is written back unchanged.
+        written_composed_value === written_byte_value * byte_value_factor +
+                                   value_8b * value_8b_factor +
+                                   value_16b * value_16b_factor;
+
+        col witness bits(32) air.mem_write_values[2];
+
+        mem_write_values[0] === sel_high_4b * (direct_value - written_composed_value) + written_composed_value;
+        mem_write_values[1] === sel_high_4b * (written_composed_value - direct_value) + direct_value;
+
+        // Write the word back, one step after the read (Mem proves it)
+        permutation_assumes(MEMORY_ID, [MEMORY_STORE_OP, mem_addr, step + 1, 8, ...mem_write_values ], sel: sel * is_write, sel_is_binary: 1);
+    }
+
+    // The access itself, of one byte, as Main assumes it: the byte read, or the byte written
+    if (read == 1 && write == 1) {
+        col witness bits(8) air.bus_byte;
+        bus_byte === is_write * (written_byte_value - byte_value) + byte_value;
+        permutation_proves(MEMORY_ID, [mem_op, main_addr, step, 1, bus_byte, 0], sel: sel);
+    } else if (read == 1) {
+        permutation_proves(MEMORY_ID, [MEMORY_LOAD_OP, main_addr, step, 1, byte_value, 0], sel: sel);
+    } else {
+        permutation_proves(MEMORY_ID, [MEMORY_STORE_OP, main_addr, step, 1, written_byte_value, 0], sel: sel);
+    }
+}

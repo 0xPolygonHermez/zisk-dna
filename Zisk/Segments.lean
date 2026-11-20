@@ -106,6 +106,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MAIN_CONTINUATION_BUS_ID inst = [] ∧
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_BUS_ID inst = [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide) (absurd · hj)
+      (fun _ => by decide) (fun _ => by decide)
   have epush : w.pushed publics MAIN_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MAIN_CONTINUATION_BUS_ID) =
       segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) ::
@@ -212,13 +213,15 @@ and where the log stands. -/
 def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
   #[(k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
 
-/-- What a Mem instance of an accepted proof establishes: its range bounds and its constraints. -/
+/-- What a Mem instance of an accepted proof establishes: its range bounds, the bound on the step
+it hands on, and its constraints; `ziskSystem_mem_bounds` also gives its region. -/
 theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
-    MemBounds M inst ∧ (memAir M).ConstraintsHold inst :=
-  ⟨ziskSystem_mem_bounds accepts inst hinst, accepts.1 _ inst hinst⟩
+    MemBounds M inst ∧ MemLastStep M inst ∧ (memAir M).ConstraintsHold inst :=
+  ⟨(ziskSystem_mem_bounds accepts inst hinst).1, (ziskSystem_mem_bounds accepts inst hinst).2.2,
+    accepts.1 _ inst hinst⟩
 
 /-- The Mem segments of an accepted proof form one chain: its Mem instances are numbered
 `0, …, n - 1`, one each; segment 0 is the first, and starts from the empty log; and each other
@@ -254,6 +257,7 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID inst =
         [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide)
   have epush : w.pushed publics MEMORY_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MEMORY_CONTINUATION_BUS_ID) =
       memStartMsg 0 (1, 0, 0, 0, 0) :: L.flatMap fun inst =>
@@ -349,19 +353,115 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   · simpa [Prod.ext_iff] using h0 inst hinst hs
   · simpa [Prod.ext_iff] using (hlink i hi j hj hs).2
 
-/-- **The log.** In an accepted proof, over a field `p > 2³⁹`, if the selected rows of its Mem
-instances have addresses below `2³²` and steps below `2³⁸`, which the memory bus gives
-(`ziskSystem_mem_accessBounds`), the Mem segments can be put in order, and their accesses, in that
-order, form one log from the start: sorted by address and step, each read returning the value of the
-access before it at its address, or 0. -/
-theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (hp : 2 ^ 39 < p)
-    (publics : ℕ → ZMod p)
+/-- **The clock of the log.** In an accepted proof, with `M` rows per Mem instance and
+`M · 2³⁹ + 2⁴⁰ < p`, if the selected rows of its Mem instances have addresses below `2³²`, which the
+region checks give, then in the order of the Mem segments no address repeats a step: Mem holds at
+most one access per address and step. -/
+theorem ziskSystem_memClock (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
-    (hbound : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
-      Mem.addrVal inst i < 2 ^ 32 ∧ Mem.stepVal inst i < 2 ^ 38) :
+    (haddr : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
+      Mem.addrVal inst i < 2 ^ 32) :
+    ((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.entries M)).Pairwise
+      DistinctSteps := by
+  have hp : 2 ^ 40 < p := by omega
+  obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
+    ziskSystem_memSegments N M hM prog hprog publics w accepts
+  obtain ⟨order, hperm, hmap⟩ :=
+    exists_perm_of_segments _ (fun inst : Instance (ZMod p) => (inst.airval 0).val) n hlt hex huniq
+  have hseg : ∀ k (hk : k < order.length), (order[k].airval 0).val = k := by
+    intro k hk
+    have := congrArg (·[k]?) hmap
+    have hn : k < n := by
+      have := congrArg List.length hmap
+      simp only [List.length_map, List.length_range] at this
+      omega
+    simpa [hk, hn] using this
+  have hmem : ∀ k (hk : k < order.length), order[k] ∈ w.instances (memIndex N M hM prog hprog) :=
+    fun k hk => hperm.symm.subset (List.getElem_mem hk)
+  -- segment by segment: the clock so far, and the next segment starts after its last access
+  have key : ∀ k ≤ order.length,
+      ((order.take k).flatMap (Mem.entries M)).IsChain StepFollows ∧
+      (∀ seg ∈ (order.take k).map (Mem.entries M), ∀ e ∈ seg.getLast?, e.2.val < 2 ^ 38) ∧
+      ∀ hk : k < order.length, ∀ e, ((order.take k).flatMap (Mem.entries M)).getLast? = some e →
+        e.1 < 2 ^ 32 ∧ order[k].airval 5 = (e.1 : ZMod p) ∧ order[k].airval 6 = e.2 ∧
+          order[k].airval 1 = 0 := by
+    intro k
+    induction k with
+    | zero => intro _; simp
+    | succ k ih =>
+      intro hk
+      obtain ⟨hch, hl, hnext⟩ := ih (by omega)
+      obtain ⟨hb, hls, hcon⟩ := ziskSystem_mem N M hM prog hprog publics w accepts (hmem k (by omega))
+      have glast : ∀ l1 l2 : List (ℕ × ZMod p),
+          (l1.getLast?.toList ++ l2).getLast? = (l1 ++ l2).getLast? := by
+        intro l1 l2
+        rw [List.getLast?_append, List.getLast?_append]
+        cases l1.getLast? <;> simp
+      rw [List.take_succ_eq_append_getElem (by omega), List.flatMap_append,
+        List.flatMap_singleton]
+      generalize hP : (order.take k).flatMap (Mem.entries M) = pre at hch hnext ⊢
+      obtain ⟨hch', hout⟩ := Mem.memAir_entries hp hM hcon hb (haddr _ (hmem k (by omega)))
+        (prev := pre.getLast?) (fun e he => hnext (by omega) e he)
+      refine ⟨?_, ?_, fun hk' e he => ?_⟩
+      · -- the chain: the prefix, then this segment after its last access
+        rw [List.isChain_append]
+        refine ⟨hch, ?_, fun x hx y hy => ?_⟩
+        · cases hpre : pre.getLast? with
+          | none => simpa [hpre] using hch'
+          | some e =>
+            rw [hpre, Option.toList_some, List.singleton_append] at hch'
+            exact (List.isChain_cons.1 hch').2
+        · rw [Option.mem_def] at hx
+          rw [hx, Option.toList_some, List.singleton_append] at hch'
+          exact (List.isChain_cons.1 hch').1 y hy
+      · -- the last access of this segment is below `2³⁸`
+        intro seg hseg' e he
+        rw [List.map_append, List.mem_append] at hseg'
+        rcases hseg' with hseg' | hseg'
+        · exact hl seg hseg' e he
+        · simp only [List.map_cons, List.map_nil, List.mem_singleton] at hseg'
+          subst hseg'
+          have := hout e (by
+            rw [glast, List.getLast?_append]
+            simp only [Option.mem_def] at he
+            rw [he]; simp)
+          rw [← this.2.1]
+          exact hls hM
+      · -- the next segment starts after the last access so far
+        obtain ⟨e1, e3, e4, -, -⟩ := hlink _ (hmem k (by omega)) _ (hmem (k + 1) hk')
+          (by rw [hseg, hseg])
+        obtain ⟨a9, a10, a32⟩ := hout e (by rw [glast]; exact he)
+        exact ⟨a32, e3.trans a9, e4.trans a10, e1⟩
+  obtain ⟨hch, hl, -⟩ := key order.length le_rfl
+  rw [List.take_length] at hch hl
+  have := steps_distinct (M := M) hpM (order.map (Mem.entries M))
+    (fun seg hs => by
+      obtain ⟨inst, -, rfl⟩ := List.mem_map.1 hs
+      simp only [Mem.entries, Mem.accesses, List.length_map]
+      exact (List.length_filter_le _ _).trans (by simp))
+    hl (by simpa [List.flatMap] using hch)
+  replace this : ((order.flatMap (Mem.entries M))).Pairwise DistinctSteps := by
+    simpa [List.flatMap] using this
+  exact (List.Perm.pairwise_iff (fun h e => h e.symm ∘ Eq.symm) (hperm.flatMap_right _)).2 this
+
+/-- **The log.** In an accepted proof, with `M` rows per Mem instance and `M · 2³⁸ + 2⁴⁰ < p`, if
+the selected rows of its Mem instances have addresses below `2³²` and its writes steps below `2³⁹`,
+which the region checks and the memory bus give, the Mem segments can be put in order, and the
+accesses the log keeps (`Mem.keptAccesses`: all but reads past `2³⁹`), in that order, form one log
+from the start: sorted by address and step, each read returning the value of the access before it
+at its address, or 0. -/
+theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (hpM : M * 2 ^ 38 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (haddr : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
+      Mem.addrVal inst i < 2 ^ 32)
+    (hwrite : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
+      inst.witness 5 i = 1 → Mem.stepVal inst i < 2 ^ 39) :
     ∃ order : List (Instance (ZMod p)), (w.instances (memIndex N M hM prog hprog)).Perm order ∧
-      LogFrom (0, 0) none (order.flatMap (Mem.accesses M)) := by
+      LogFrom (0, 0) none (order.flatMap (Mem.keptAccesses M)) := by
   obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
     ziskSystem_memSegments N M hM prog hprog publics w accepts
   -- the segments in order
@@ -380,12 +480,13 @@ theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
   refine ⟨order, hperm, ?_⟩
   -- segment by segment: the log so far is from the start, and the next segment starts where it
   -- stands
-  have key : ∀ k ≤ order.length, LogFrom (0, 0) none ((order.take k).flatMap (Mem.accesses M)) ∧
+  have key : ∀ k ≤ order.length,
+      LogFrom (0, 0) none ((order.take k).flatMap (Mem.keptAccesses M)) ∧
       ∀ hk : k < order.length,
-        Mem.Carries (((order.take k).flatMap (Mem.accesses M)).getLast?.or none)
+        Mem.Carries (((order.take k).flatMap (Mem.keptAccesses M)).getLast?.or none)
           (order[k].airval 5) (order[k].airval 6) (order[k].airval 3) (order[k].airval 4) ∧
         (order[k].airval 1 = 1 →
-          ((order.take k).flatMap (Mem.accesses M)).getLast?.or none = none) := by
+          ((order.take k).flatMap (Mem.keptAccesses M)).getLast?.or none = none) := by
     intro k
     induction k with
     | zero =>
@@ -397,8 +498,9 @@ theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
       intro hk
       obtain ⟨hlog, hcar⟩ := ih (by omega)
       obtain ⟨hc, hf⟩ := hcar (by omega)
-      obtain ⟨hb, hcon⟩ := ziskSystem_mem N M hM prog hprog publics w accepts (hmem k (by omega))
-      obtain ⟨hseglog, hout⟩ := Mem.memAir_segment hp hM hcon hb (hbound _ (hmem k (by omega))) hc hf
+      obtain ⟨hb, hl, hcon⟩ := ziskSystem_mem N M hM prog hprog publics w accepts (hmem k (by omega))
+      obtain ⟨hseglog, hout⟩ := Mem.memAir_segment hpM hM hcon hb hl (haddr _ (hmem k (by omega)))
+        (hwrite _ (hmem k (by omega))) hc hf
       rw [List.take_succ_eq_append_getElem (by omega), List.flatMap_append,
         List.flatMap_singleton, logFrom_append, List.getLast?_append, Option.or_assoc]
       refine ⟨⟨hlog, hseglog⟩, fun hk' => ?_⟩

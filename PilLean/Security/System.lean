@@ -27,6 +27,54 @@ theorem flatMap_finRange_of_eq_nil {α : Type} {n : ℕ} (f : Fin n → List α)
     List.flatMap_eq_nil_iff.2 fun j hj => hne j (List.mem_append_right _ hj)]
   simp
 
+/-- A flat map of two lists at each place is, up to order, the two flat maps. -/
+theorem flatMap_append_perm {α β : Type} (l : List β) (g h : β → List α) :
+    (l.flatMap fun j => g j ++ h j).Perm (l.flatMap g ++ l.flatMap h) := by
+  induction l with
+  | nil => simp
+  | cons a l ih =>
+    simp only [List.flatMap_cons, List.append_assoc]
+    refine List.Perm.append_left (g a) ?_
+    refine (List.Perm.append_left (h a) ih).trans ?_
+    rw [← List.append_assoc, ← List.append_assoc]
+    exact List.Perm.append_right _ List.perm_append_comm
+
+/-- A flat map that is empty but at two places is, up to order, those two lists. -/
+theorem flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α) {k k' : Fin n}
+    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → f j = []) :
+    ((List.finRange n).flatMap f).Perm (f k ++ f k') := by
+  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
+      (if j = k' then [] else f j) ++ (if j = k' then f k' else []) := by
+    congr 1; funext j; split_ifs with hj <;> simp [hj]
+  rw [e]
+  refine (flatMap_append_perm _ _ _).trans ?_
+  rw [flatMap_finRange_of_eq_nil _ k fun j hj => by
+      split_ifs with hj'
+      · rfl
+      · exact h j hj hj',
+    flatMap_finRange_of_eq_nil _ k' fun j hj => by simp [hj]]
+  simp [hkk]
+
+/-- A flat map that is empty but at three places is, up to order, those three lists. -/
+theorem flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α) {k k' k'' : Fin n}
+    (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → f j = []) :
+    ((List.finRange n).flatMap f).Perm (f k ++ (f k' ++ f k'')) := by
+  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
+      (if j = k'' then [] else f j) ++ (if j = k'' then f k'' else []) := by
+    congr 1; funext j; split_ifs with hj <;> simp [hj]
+  rw [e]
+  refine (flatMap_append_perm _ _ _).trans ?_
+  rw [flatMap_finRange_of_eq_nil (fun j => if j = k'' then f k'' else []) k'' fun j hj => by
+    simp [hj]]
+  have hp := flatMap_finRange_perm_pair (fun j => if j = k'' then [] else f j) h1
+    fun j hj hj' => by
+      split_ifs with hj''
+      · rfl
+      · exact h j hj hj' hj''
+  simp only [h2, h3, ite_false] at hp
+  simpa [List.append_assoc] using hp.append_right (f k'')
+
 namespace System
 
 namespace Witness
@@ -62,6 +110,48 @@ theorem pulled_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     w.pulled publics bus pulls =
       pullsOn bus (sys.globalInteractions publics) ++ (w.instances k).flatMap (pulls k) := by
   rw [pulled, flatMap_finRange_of_eq_nil _ k fun j hj => by simp [h j hj]]
+
+/-- If only the instances of AIRs `k` and `k'` push on `bus`, the witness pushes, up to order, what
+the global terms push, then what they push. -/
+theorem pushed_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pushes : Fin sys.airs.length → Instance F → List (Array F)) {k k' : Fin sys.airs.length}
+    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → ∀ inst, pushes j inst = []) :
+    (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pushes k) ++ (w.instances k').flatMap (pushes k'))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_pair _ hkk fun j hj hj' => by simp [h j hj hj'])
+
+/-- If only the instances of AIRs `k` and `k'` pull from `bus`, the witness pulls, up to order, what
+the global terms pull, then what they pull. -/
+theorem pulled_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pulls : Fin sys.airs.length → Instance F → List (Array F)) {k k' : Fin sys.airs.length}
+    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → ∀ inst, pulls j inst = []) :
+    (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pulls k) ++ (w.instances k').flatMap (pulls k'))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_pair _ hkk fun j hj hj' => by simp [h j hj hj'])
+
+/-- If only the instances of AIRs `k`, `k'` and `k''` push on `bus`, the witness pushes, up to
+order, what the global terms push, then what they push. -/
+theorem pushed_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pushes : Fin sys.airs.length → Instance F → List (Array F))
+    {k k' k'' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → ∀ inst, pushes j inst = []) :
+    (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pushes k) ++ ((w.instances k').flatMap (pushes k') ++
+        (w.instances k'').flatMap (pushes k'')))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_triple _ h1 h2 h3 fun j hj hj' hj'' => by
+    simp [h j hj hj' hj''])
+
+/-- If only the instances of AIRs `k`, `k'` and `k''` pull from `bus`, the witness pulls, up to
+order, what the global terms pull, then what they pull. -/
+theorem pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pulls : Fin sys.airs.length → Instance F → List (Array F))
+    {k k' k'' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → ∀ inst, pulls j inst = []) :
+    (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pulls k) ++ ((w.instances k').flatMap (pulls k') ++
+        (w.instances k'').flatMap (pulls k'')))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_triple _ h1 h2 h3 fun j hj hj' hj'' => by
+    simp [h j hj hj' hj''])
 
 end Witness
 
@@ -160,11 +250,14 @@ structure Ordered (fs : FormalSystem F) : Prop where
   /-- The buses AIRs use to narrow their requirements are grounded. -/
   grounded : ∀ k, ∀ bus ∈ (fs.formal k).groundBuses, fs.Grounded bus
 
-/-- On every counted bus of a witness whose constraints hold and whose buses balance, the messages
-pushed are the messages pulled, up to order, as the global terms and the AIRs' ledgers give them. -/
+/-- On every counted bus of a witness whose constraints hold, whose buses balance, and whose
+instances get their guarantees on their grounded buses, the messages pushed are the messages
+pulled, up to order, as the global terms and the AIRs' ledgers give them. -/
 theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witness F)
-    (constraints : w.ConstraintsHold) (balanced : w.Balanced publics) {bus : ℕ}
-    (h_bus : bus ∈ fs.countedBuses) :
+    (constraints : w.ConstraintsHold) (balanced : w.Balanced publics)
+    (hground : ∀ k, ∀ inst ∈ w.instances k,
+      (fs.formal k).air.Guarantees fs.channels (fs.formal k).groundBuses inst)
+    {bus : ℕ} (h_bus : bus ∈ fs.countedBuses) :
     (w.pushed publics bus fun k => (fs.formal k).ledgerPushes bus).Perm
         (w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus) ∧
       ((w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus).length < ringChar F ∨
@@ -174,7 +267,7 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
     intro k h
     rw [← formal_air] at h
     exact fs.counted _ (List.getElem_mem _) bus h_bus h
-  -- its constraints give its ledger
+  -- its constraints and its grounded guarantees give its ledger
   have ledger : ∀ k, bus ∈ (fs.formal k).countedBuses → ∀ inst ∈ w.instances k,
       UnitMultsOn bus (fs.system.airs[k].interactions inst) ∧
       (pushesOn bus (fs.system.airs[k].interactions inst)).Perm
@@ -183,6 +276,7 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
         ((fs.formal k).ledgerPulls bus inst) := by
     intro k hk inst h_inst
     have := (fs.formal k).ledger bus hk inst (by rw [formal_air]; exact constraints k inst h_inst)
+      (hground k inst h_inst)
     rw [formal_air] at this
     simpa [FormalAir.ledgerPushes, FormalAir.ledgerPulls, hk] using this
   -- an instance of an AIR that does not count the bus does not use it
@@ -325,8 +419,16 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     rw [← hy_bus]
     exact reqs y hy (by rw [hy_bus]; exact h_relied) (by rw [hy_bus, hy_msg]; exact h_msg)
   -- phase 2: every requirement holds, so every guarantee does
+  -- every instance gets its guarantees on its grounded buses
+  have hground : ∀ k, ∀ inst ∈ w.instances k,
+      (fs.formal k).air.Guarantees fs.channels (fs.formal k).groundBuses inst := by
+    intro k inst h_inst x hx h_bus _
+    rw [formal_air] at hx
+    rw [hpub k inst h_inst]
+    exact grounded x (System.Witness.mem_interactions.2 (.inr ⟨k, inst, h_inst, hx⟩))
+      (ordered.grounded k x.busId h_bus)
   refine ⟨fun x hx => ?_, fun k inst h_inst => (key _ k rfl inst h_inst).2,
-    fun bus h_bus => fs.matched publics w constraints balanced h_bus⟩
+    fun bus h_bus => fs.matched publics w constraints balanced hground h_bus⟩
   apply guarantees_of_pushes x hx
   intro y hy hy_bus _ _ _
   rw [← hy_bus]

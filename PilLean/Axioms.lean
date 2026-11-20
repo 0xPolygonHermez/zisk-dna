@@ -1,6 +1,8 @@
 import PilLean.Security.System
 import PilLean.Arguments.Chain
 import PilLean.Arguments.Memory
+import PilLean.Arguments.Clock
+import PilLean.Arguments.Relay
 import PilLean.Std.RangeTable
 
 /-!
@@ -46,3 +48,18 @@ axiom by its name.
 
 /-- info: 'PilLean.chain_of_counts_mod' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.chain_of_counts_mod
+
+/-- info: 'PilLean.reads_lastWrite' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.reads_lastWrite
+
+/-- info: 'PilLean.reads_of_rows' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.reads_of_rows
+
+/-- info: 'PilLean.steps_distinct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.steps_distinct
+
+/-- info: 'PilLean.resolve' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.resolve
+
+/-- info: 'PilLean.closed_no_store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.closed_no_store

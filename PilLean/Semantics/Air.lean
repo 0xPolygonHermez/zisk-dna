@@ -118,6 +118,7 @@ def eval (env : Env F) (i : ℕ) : Expr → F
 @[simp] lemma eval_natCast (env : Env F) (i n : ℕ) : (n : Expr).eval env i = (n : F) := by
   change ((n : ℤ) : F) = _
   rw [Int.cast_natCast]
+@[simp] lemma eval_intCast (env : Env F) (i : ℕ) (n : ℤ) : (n : Expr).eval env i = (n : F) := rfl
 @[simp] lemma eval_zero (env : Env F) (i : ℕ) : (0 : Expr).eval env i = 0 := by
   change ((0 : ℤ) : F) = 0
   simp

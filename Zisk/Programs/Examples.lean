@@ -16,7 +16,7 @@ open PilLean
 
 open Zisk
 
-/-- Where an operand comes from: an immediate, the word of memory at an address, or the last
+/-- Where an operand comes from: an immediate, the word of memory at a byte address, or the last
 result `c`. -/
 inductive Src
   | imm (v : ℕ)
@@ -44,7 +44,7 @@ jumps, the address the result is stored at, if any, and whether it jumps to the 
 def instr (op : ℕ) (external : Bool) (a b : Src) (jmp1 jmp2 : ℤ) (store : Option ℕ := none)
     (setPc : Bool := false) : Instr :=
   ⟨op, external, a.isImm, a.isMem, a.val, b.isImm, b.isMem, b.val, store.isSome, store.getD 0,
-    jmp1, jmp2, setPc⟩
+    jmp1, jmp2, setPc, false, 0, false, 0, 8⟩
 
 /-- Public outputs 1 to 31 written as 0 from address `start`. -/
 def zeroOutputs (start : ℕ) : List (ℕ × Instr) :=
@@ -81,13 +81,13 @@ theorem sumProg_valid : sumProg.Valid p :=
     (by decide)
 
 /-- Every accepted proof of `sumProg` has public output 0 equal to 5, and the others 0. -/
-theorem sumProg_outputs (hp : 2 ^ 39 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
-    (hM : 0 < M) (publics : ℕ → ZMod p)
+theorem sumProg_outputs (hp : 2 ^ 40 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 5 else 0 :=
   outputs_of_run sumProg_valid hp (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
-    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM publics w accepts
+    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A branch -/
 
@@ -111,13 +111,13 @@ theorem maxProg_valid : maxProg.Valid p :=
 
 /-- Every accepted proof of `maxProg` has public output 0 equal to 7, and the others 0: the branch
 is taken. -/
-theorem maxProg_outputs (hp : 2 ^ 39 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
-    (hM : 0 < M) (publics : ℕ → ZMod p)
+theorem maxProg_outputs (hp : 2 ^ 40 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 7 else 0 :=
   outputs_of_run maxProg_valid hp (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
-    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM publics w accepts
+    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A computed jump -/
 
@@ -141,35 +141,35 @@ theorem jumpProg_valid : jumpProg.Valid p :=
 
 /-- Every accepted proof of `jumpProg` has public output 0 equal to `0x3010`, and the others 0:
 the jump lands where the program computed. -/
-theorem jumpProg_outputs (hp : 2 ^ 39 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
-    (hM : 0 < M) (publics : ℕ → ZMod p)
+theorem jumpProg_outputs (hp : 2 ^ 40 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 0x3010 else 0 :=
   outputs_of_run jumpProg_valid hp (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
-    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM publics w accepts
+    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A loop -/
 
-/-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`,
-written to output 0.
+/-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`, at the
+byte addresses 0 and 8, written to output 0.
 
 ```
 0x1000: mem[0] = COPYB(10);                     goto 0x1010         ; i = 10
-0x1010: mem[1] = COPYB(0)                                           ; s = 0
-0x1014: mem[1] = ADD(mem[1], mem[0])                                ; s = s + i
+0x1010: mem[8] = COPYB(0)                                           ; s = 0
+0x1014: mem[8] = ADD(mem[8], mem[0])                                ; s = s + i
 0x1018: mem[0] = ADD(mem[0], 2^64 - 1)                              ; i = i - 1
 0x101c: c = EQ(mem[0], 0);                      if flag goto 0x2000 else goto 0x1014
-0x2000: PUBOUT(0, mem[1])
+0x2000: PUBOUT(0, mem[8])
 ```
 -/
 def loopProg : Program := Program.ofList <|
   [(BOOT_ADDR, instr OP_COPYB false .c (.imm 10) 0 0x10 (store := some 0)),
-    (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some 1)),
-    (0x1014, instr OP_ADD true (.mem 1) (.mem 0) 0 4 (store := some 1)),
+    (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some 8)),
+    (0x1014, instr OP_ADD true (.mem 8) (.mem 0) 0 4 (store := some 8)),
     (0x1018, instr OP_ADD true (.mem 0) (.imm (2 ^ 64 - 1)) 0 4 (store := some 0)),
     (0x101c, instr OP_EQ true (.mem 0) (.imm 0) (0x2000 - 0x101c) (0x1014 - 0x101c)),
-    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem 1) 0 4)] ++ epilogue
+    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem 8) 0 4)] ++ epilogue
 
 omit [Fact p.Prime] in
 theorem loopProg_valid : loopProg.Valid p :=
