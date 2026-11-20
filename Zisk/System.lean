@@ -471,9 +471,9 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
       arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
       dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal] at h_relied <;>
     interval_cases j <;>
-    (try simp only [FormalSystem.formal, ziskSystem, memAlignRomFormal, memAlignRomAir,
+    simp only [FormalSystem.formal, ziskSystem, memAlignRomFormal, memAlignRomAir,
       Air.buses, List.getElem_cons_succ, List.getElem_cons_zero, List.map_cons, List.map_nil,
-      List.mem_cons, List.not_mem_nil, or_false] at h_req) <;>
+      List.mem_cons, List.not_mem_nil, or_false] at h_req <;>
     simp_all [ziskSystem, binaryAddFormal, binaryFormal,
       binaryExtensionFormal, arithFormal, memFormal, mainFormal, memAlignByteFormal,
       memAlignRomFormal, memAlignFormal, memAlignRomAir, Air.buses]

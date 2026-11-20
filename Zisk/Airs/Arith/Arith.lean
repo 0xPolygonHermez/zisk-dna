@@ -735,6 +735,9 @@ theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBO
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl <;> decide
 
+-- `simp only` closes some of the cases and leaves one goal in the others, which the linter
+-- misreads as `<;>` being needed nowhere.
+set_option linter.unusedTactic false in
 /-- The constraint on `eq[k]` is the cast of its integer form, on the values of the columns, once
 `fab`, `na_fb` and `nb_fa` are what their constraints make them. -/
 theorem carried_eval {inst : Instance (ZMod p)} {i : ℕ} (hi : i < arithAir.N) {κ : ℕ → ℤ}
