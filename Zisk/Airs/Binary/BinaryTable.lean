@@ -271,12 +271,12 @@ theorem rowOut_bound {op pos a b cin r : ℕ} (hop : op ∈ tableOps) (ha : a < 
     or_true] at hcin
   all_goals simp only [rowOut, isMinMax, opcodes, Nat.reduceEqDiff, ite_true, ite_false,
     or_false, or_true]
-  all_goals first
+  -- the operations whose bound has its own lemma; the others are left for the next step
+  all_goals try first
     | exact minMaxOut_bound ha hb hcin hr1
     | exact shAddOut_bound (by norm_num) ha hb hcin8
     | exact subOut_bound ha hb hcin
     | exact unalOut_bound hcin8
-    | skip
   all_goals refine ⟨?_, ?_, ?_, ?_⟩ <;> (try split_ifs) <;> first
     | (clear * - ha hb hcin hcin8 hr1 hs hs' hsa hsb hx hx' hn hand handn hor horn hrev hlt; omega)
     | (have := hlt a (255 - b + 1); clear * - hcin this; omega)
