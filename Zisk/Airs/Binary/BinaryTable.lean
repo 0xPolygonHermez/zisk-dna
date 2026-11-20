@@ -20,7 +20,7 @@ are: for each operation, every byte `A` and `B`, at the positions (`PosOk`), inp
 (`maxCin`) and values of `result_is_a` (`maxR`) that its fixed columns give it.
 
 Position 3 marks the last byte of a 32-bit operation, byte 3 of Binary's lookups in 32-bit mode.
-Only the operations with a 32-bit variant (`wOps`) have rows there, the same as at the last byte
+Only the operations with a 32-bit variant (`wBaseOps`) have rows there, the same as at the last byte
 (`lastPos`), so Binary can only prove the 32-bit variant of those.
 
 ## Differences from ZisK
@@ -84,7 +84,7 @@ def lastPos (pos : ℕ) : ℕ := if pos = 3 then 1 else pos
 
 /-- The positions an operation has rows at: up to `maxPos`, and 3 for the operations with a 32-bit
 variant. -/
-def PosOk (op pos : ℕ) : Prop := pos ≤ maxPos op ∨ (pos = 3 ∧ op ∈ wOps)
+def PosOk (op pos : ℕ) : Prop := pos ≤ maxPos op ∨ (pos = 3 ∧ op ∈ wBaseOps)
 
 /-- The largest input carry of an operation's rows. -/
 def maxCin (op : ℕ) : ℕ :=
@@ -333,7 +333,7 @@ def tableB (i : ℕ) : ℕ := i / 2 ^ 8 % 2 ^ 8
 /-- Column `POS_IND` on row `i`, clamped to the operation's largest; the last of the four slots is
 position 3 for the operations with a 32-bit variant. -/
 def tablePos (i : ℕ) : ℕ :=
-  if tableOp i ∈ wOps ∧ i / 2 ^ 16 % 4 = 3 then 3 else min (i / 2 ^ 16 % 4) (maxPos (tableOp i))
+  if tableOp i ∈ wBaseOps ∧ i / 2 ^ 16 % 4 = 3 then 3 else min (i / 2 ^ 16 % 4) (maxPos (tableOp i))
 /-- Column `CIN` on row `i`, clamped to the operation's largest. -/
 def tableCin (i : ℕ) : ℕ := min (i / 2 ^ 18 % 16) (maxCin (tableOp i))
 /-- The row's `result_is_a`, where the row leaves it free, clamped to the largest allowed. -/

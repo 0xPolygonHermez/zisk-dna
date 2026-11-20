@@ -1,8 +1,8 @@
-# The framework
+# The Framework
 
 `PilLean` is a small framework for proving PIL circuits sound. It has three layers, and each depends only on the one before. **IR** describes AIRs as data. **Semantics** says what the verifier checks. **Security** says what a proof adds on top: meanings for the buses, and the theorem that turns AIRs proved sound one by one into a sound system.
 
-## AIRs as data
+## AIRs as Data
 
 An AIR is a value of type [[PilLean.Air]]: a name, a number of rows `N`, witness columns, fixed columns, air values, polynomial constraints and bus terms. Expressions ([[PilLean.Expr]]) are polynomials over columns read at a row offset, air values and public inputs, with integer constants, so the IR does not depend on a field.
 
@@ -10,7 +10,7 @@ An AIR is a value of type [[PilLean.Air]]: a name, a number of rows `N`, witness
 
 A bus term ([[PilLean.BusTerm]]) is what PIL writes as `lookup_assumes`, `permutation_proves`, `direct_update_proves` and the like. It names a bus, a message (a list of expressions), a multiplicity, a kind (`proves` adds the multiplicity, `assumes` subtracts it) and a scope: once per row, or once per instance. The helpers in `PilLean/Std` build them with PIL's names, for instance [[PilLean.Std.lookupAssumes]] and [[PilLean.Std.directUpdateProves]], so a transcribed AIR reads close to its PIL.
 
-## What the verifier checks
+## What the Verifier Checks
 
 An instance of an AIR is a trace of `N` rows plus its air values and the public inputs ([[PilLean.Instance]]). Expressions evaluate in any commutative ring, with rows wrapping around: offset `+1` on the last row reads row 0 ([[PilLean.Expr.eval]]).
 
@@ -22,9 +22,9 @@ A system accepts a witness when every instance satisfies its constraints, every 
 
 In this vocabulary, a *pull* is an interaction with multiplicity `-1` and a *push* is any other non-zero multiplicity. What counts is the multiplicity's value, not the PIL keyword.
 
-## Giving buses a meaning: channels
+## Giving Buses a Meaning: Channels
 
-The verifier knows nothing about what a bus means; it only checks balance. A proof gives every bus a meaning, called a channel: a predicate on its messages ([[PilLean.Channel]]). For instance, the operation bus means "this operation on these operands gives this result" ([[Zisk.operation]]), and a range bus means "this value is in the range".
+The verifier knows nothing about what a bus means; it only checks balance. A proof gives every bus a meaning, called a channel: a predicate on its messages ([[PilLean.Channel]]). For instance, the operation bus means “this operation on these operands gives this result” ([[Zisk.operation]]), and a range bus means “this value is in the range”.
 
 {{decl PilLean.Channel}}
 
@@ -35,9 +35,9 @@ A channel turns into two obligations ([[PilLean.Channel.toRaw]]):
 
 Balance connects the two. Every pulled message is also pushed somewhere, so if every push meets its requirement, every pull's guarantee holds ([[PilLean.RawChannel.guarantees_of_pushes]]).
 
-Some buses carry no predicate, and their meaning comes from counting instead. Memory and continuations are like this: "Mem holds this access" is not a property of the message alone. These are *counted* buses ([[PilLean.Channel.counted]]), with multiplicities `0`, `1` and `-1` only. On them, balance says the messages pushed are the messages pulled, up to order ([[PilLean.pushesOn_perm_pullsOn]]).
+Some buses carry no predicate, and their meaning comes from counting instead. Memory and continuations are like this: “Mem holds this access” is not a property of the message alone. These are *counted* buses ([[PilLean.Channel.counted]]), with multiplicities `0`, `1` and `-1` only. On them, balance says the messages pushed are the messages pulled, up to order ([[PilLean.pushesOn_perm_pullsOn]]).
 
-## One AIR at a time
+## One AIR at a Time
 
 An AIR is sound when, on every instance that satisfies its constraints, the guarantees it relies on imply the requirements it must meet, plus whatever else it establishes, called its spec ([[PilLean.Air.Soundness]]).
 
@@ -51,9 +51,9 @@ A [[PilLean.FormalAir]] packs an AIR with its soundness proof and a few declarat
 - `requirementBuses` (Q_k): the buses where its requirements may depend on those guarantees. On any other bus the requirements must follow from the constraints alone (`requirementBuses_complete`).
 - On every counted bus it uses, its *ledger*: what an instance pushes and pulls there.
 
-## Composing AIRs: why order matters
+## Composing AIRs: Why Order Matters
 
-Local soundness and balance alone prove nothing. The Liar example shows why: an AIR that pulls `[x]` and pushes it back with a multiplicity of its choosing is sound for any meaning, since what it pulls is exactly what it must push. A consumer that pulls `[y]` is sound too. Yet with the meaning "x is prime", `x = y = 4` and multiplicity 2, the bus balances and the consumer "learns" that 4 is prime.
+Local soundness and balance alone prove nothing. The Liar example shows why: an AIR that pulls `[x]` and pushes it back with a multiplicity of its choosing is sound for any meaning, since what it pulls is exactly what it must push. A consumer that pulls `[y]` is sound too. Yet with the meaning “x is prime”, `x = y = 4` and multiplicity 2, the bus balances and the consumer “learns” that 4 is prime.
 
 {{decl Examples.Liar.liarSystem_not_sound}}
 
@@ -67,15 +67,15 @@ With that, local soundness composes ([[PilLean.FormalSystem.soundness]]). The pr
 
 The conclusion is [[PilLean.System.Soundness]]: in every accepted witness, every interaction's guarantee holds, every instance meets its spec, and on every counted bus the messages pushed are the messages pulled, up to order, as the ledgers declare them ([[PilLean.FormalSystem.matched]]).
 
-## The PIL std library
+## The PIL Std Library
 
 `PilLean/Std` models what ZisK's PIL takes from the std library. Range checks are lookups on a bus whose ID encodes the range ([[PilLean.Std.rangeBusId]]), proved by a generic table ([[PilLean.Std.rangeTableAir]], with [[PilLean.Std.rangeTableAir_soundness]]). There are lookups, permutations and direct updates, and the fixed column `L1` that marks the first row ([[PilLean.Std.firstRow]]).
 
-## Small examples
+## Small Examples
 
 `Examples/` holds small systems, each showing one feature of the framework and testing it: a counter, `IsZero`, a shared bus, padding, the Liar, and a Fibonacci system split into modules. They are the best place to see a whole proof in a hundred lines.
 
-## Check yourself
+## Check Yourself
 
 <details class="qa"><summary>Why aren't local soundness and balance enough?</summary>
 
@@ -85,7 +85,7 @@ Because a fact can circulate without ever being established. The Liar pulls `[x]
 
 <details class="qa"><summary>What distinguishes a counted bus from a bus with a channel?</summary>
 
-A channel bus carries a predicate on each message: a pull may assume it, a push must prove it. A counted bus carries none, and its multiplicities are only `0`, `1` and `-1`. What it gives is that the messages pushed are the messages pulled, up to order. Memory and continuations need this, because "Mem holds this access" or "the next segment starts here" is not a property of one message.
+A channel bus carries a predicate on each message: a pull may assume it, a push must prove it. A counted bus carries none, and its multiplicities are only `0`, `1` and `-1`. What it gives is that the messages pushed are the messages pulled, up to order. Memory and continuations need this, because “Mem holds this access” or “the next segment starts here” is not a property of one message.
 
 </details>
 

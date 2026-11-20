@@ -1,8 +1,8 @@
-# Memory, end to end
+# Memory, End to End
 
 Main reads and writes memory through the memory bus. Mem holds the memory as a log of aligned 8-byte words. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to Mem.
 
-## Mem: the memory as a log
+## Mem: The Memory as a Log
 
 [[Zisk.memAir]] is a cut-down version of ZisK's `mem.pil`: one mutable region of 64-bit words, at word addresses from 0 to `2²⁹ - 1`. Its rows are the accesses of the run, sorted by address and then by step. Each read returns the value of the access before it at the same address, or 0 at an address's first access. On the memory bus it pushes each access at the byte address of its word, `addr · 8`, with width 8.
 
@@ -18,17 +18,17 @@ Three checks keep the log honest. They are ZisK's, with ZisK's parameters:
 
 Mem's soundness theorem states all three as its spec ([[Zisk.memAir_soundness]]).
 
-### Reads the log drops
+### Reads the Log Drops
 
 Steps are field elements. Main's accesses are all below `2³⁹`, but MemAlign's ops can pull words at any step, as the next sections show. So the proof keeps only the accesses below step `2³⁹` ([[Zisk.Mem.Kept]], [[Zisk.Mem.keptAccesses]]). Every write is kept, because the memory bus ties every write to one of Main's stores. A run of reads past `2³⁹` at one address either comes first at its address and reads 0, or comes after the accesses kept there with none kept after it ([[Zisk.Mem.Mode]]). It cannot reach the next segment, which starts below `2³⁸`.
 
-## MemAlignByte: one byte
+## MemAlignByte: One Byte
 
 A byte op reads the word that holds its byte at its step. If it writes, it writes the word back one step later with the byte replaced ([[Zisk.ByteOp.Valid]]). On the memory bus it pulls the word, or the word and its new value, and pushes the access of one byte.
 
 {{decl Zisk.ByteOp.Valid}}
 
-## MemAlign: anything else
+## MemAlign: Anything Else
 
 MemAlign proves an access of width 1, 2, 4 or 8 at any byte of a word, from the one or two words it touches. It runs one of four short programs from its ROM, one line per row:
 
@@ -66,7 +66,7 @@ A row holds the 8 bytes of a word. The ROM's selectors say which bytes each line
 
 MemAlign has no deviation from ZisK in its constraints. In particular its word address is not range-checked, as in ZisK, and that is what makes it a relay.
 
-## Ops as relays: trees
+## Ops as Relays: Trees
 
 MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pushed by another op instead. [[PilLean.resolve]] turns each access Main pulls into a finite tree of ops whose leaves are messages Mem pushes ([[Zisk.Tree]]). What such a tree means is in `Zisk/MemoryRelays.lean`:
 
@@ -78,7 +78,7 @@ MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pus
 
 The bytes of a write follow it through the chain of ops. If a word holds what a store writes, and another word holds what that word writes, the second holds what the store writes ([[Zisk.WordFacts.compose]]).
 
-## The memory bus, resolved
+## The Memory Bus, Resolved
 
 For the ZisK system, the pieces combine as follows:
 
@@ -89,9 +89,9 @@ For the ZisK system, the pieces combine as follows:
 
 {{decl Zisk.ziskSystem_resolve}}
 
-The shapes of the trees do not depend on their values. A load's leaves are reads at its step ([[Zisk.load_shape]]), and a store's leaves are reads at its step and writes one or two steps later ([[Zisk.store_shape]]). That is what places every access of row `t` in the step window `[4t + 1, 4t + 5]` that [[PilLean.reads_of_rows]] needs. [From rows to a run](#run) uses it.
+The shapes of the trees do not depend on their values. A load's leaves are reads at its step ([[Zisk.load_shape]]), and a store's leaves are reads at its step and writes one or two steps later ([[Zisk.store_shape]]). That is what places every access of row `t` in the step window `[4t + 1, 4t + 5]` that [[PilLean.reads_of_rows]] needs. [From Rows to a Run](#run) uses it.
 
-## Check yourself
+## Check Yourself
 
 <details class="qa"><summary>Why can MemAlign pull a word that Mem never holds?</summary>
 

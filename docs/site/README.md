@@ -24,11 +24,12 @@ From the root of the repository, after `lake build`:
 ```sh
 lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
 python3 docs/site/check.py
-cd docs/site && python3 -m http.server 8000   # then open http://localhost:8000
+python3 docs/site/serve.py                     # then open http://localhost:8000
 ```
 
-`data/decls.json` is generated, and not committed. CI runs the same two commands, so a page that
-cites a renamed or deleted declaration fails the build.
+`serve.py` is a plain static server that tells the browser not to cache, so an edit to a page,
+`style.css` or `app.js` shows on a normal reload. `data/decls.json` is generated, and not
+committed.
 
 ## Writing pages
 

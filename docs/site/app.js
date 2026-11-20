@@ -10,15 +10,15 @@ const SOURCE_URL = '';
 const MATHLIB_DOCS = 'https://leanprover-community.github.io/mathlib4_docs/find/?pattern=';
 
 const PAGES = [
-  { id: 'overview', title: 'Overview', group: 'Start here' },
-  { id: 'statement', title: 'The statement, unfolded', group: 'Start here' },
-  { id: 'framework', title: 'The framework', group: 'How it is proved' },
-  { id: 'arguments', title: 'Arguments on lists', group: 'How it is proved' },
-  { id: 'system', title: 'The ZisK system', group: 'How it is proved' },
-  { id: 'memory', title: 'Memory, end to end', group: 'How it is proved' },
-  { id: 'run', title: 'From rows to a run', group: 'How it is proved' },
-  { id: 'deviations', title: 'Deviations and findings', group: 'Status' },
-  { id: 'missing', title: 'What is missing', group: 'Status' },
+  { id: 'overview', title: 'Overview', group: 'Start Here' },
+  { id: 'statement', title: 'The Statement, Unfolded', group: 'Start Here' },
+  { id: 'framework', title: 'The Framework', group: 'How It is Proved' },
+  { id: 'arguments', title: 'Arguments on Lists', group: 'How It is Proved' },
+  { id: 'system', title: 'The ZisK System', group: 'How It is Proved' },
+  { id: 'memory', title: 'Memory, End to End', group: 'How It is Proved' },
+  { id: 'run', title: 'From Rows to a Run', group: 'How It is Proved' },
+  { id: 'deviations', title: 'Deviations', group: 'Status' },
+  { id: 'missing', title: 'What is Missing', group: 'Status' },
   { id: 'explorer', title: 'Explorer', group: 'Reference' },
 ];
 
@@ -43,7 +43,7 @@ function sourceHref(d) {
 // Loading
 
 async function loadData() {
-  const res = await fetch('data/decls.json');
+  const res = await fetch('data/decls.json', { cache: 'no-cache' });
   if (!res.ok) throw new Error('data/decls.json is missing: run the extractor (see docs/site/README.md).');
   const data = await res.json();
   DB.decls = data.decls;
@@ -240,7 +240,7 @@ function openDrawer(name, push = true) {
   const d = DB.byName.get(name);
   drawer.innerHTML = `
     <div class="drawer-bar">
-      <button type="button" data-act="back" ${drawerHistory.length ? '' : 'disabled'}>← Back</button>
+      <button type="button" data-act="back" title="${drawerHistory.length ? `Back to ${esc(shortName(drawerHistory[drawerHistory.length - 1]))}` : 'Back to the page'}">← Back</button>
       <span class="spacer"></span>
       ${d ? '<button type="button" data-act="module">Open its module</button>' : ''}
       <button type="button" data-act="close" aria-label="Close">Close</button>
@@ -424,7 +424,7 @@ const pageCache = new Map();
 
 async function pageText(id) {
   if (!pageCache.has(id)) {
-    const res = await fetch(`pages/${id}.md`);
+    const res = await fetch(`pages/${id}.md`, { cache: 'no-cache' });
     pageCache.set(id, res.ok ? await res.text() : `# Not found\n\nThe page \`${id}\` is missing.`);
   }
   return pageCache.get(id);
@@ -601,7 +601,11 @@ document.addEventListener('click', (e) => {
   if (act) {
     const drawer = $('#drawer');
     if (act.dataset.act === 'close') closeDrawer();
-    else if (act.dataset.act === 'back' && drawerHistory.length) openDrawer(drawerHistory.pop(), false);
+    // back to the declaration opened before this one, or to the page if this is the first
+    else if (act.dataset.act === 'back') {
+      if (drawerHistory.length) openDrawer(drawerHistory.pop(), false);
+      else closeDrawer();
+    }
     else if (act.dataset.act === 'module') {
       const d = DB.byName.get(drawer.dataset.current);
       closeDrawer();
@@ -618,6 +622,23 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer();
   if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); $('#search').focus(); }
 });
+// The help panel: `pages/help.md`, opened from the `?` button of the top bar, on any page.
+async function toggleHelp(open) {
+  const pop = $('#help-pop');
+  const btn = $('#help-btn');
+  const show = open ?? pop.hidden;
+  if (show && !pop.innerHTML) pop.innerHTML = md(preprocess(await pageText('help')));
+  pop.hidden = !show;
+  btn.setAttribute('aria-expanded', String(show));
+}
+$('#help-btn').addEventListener('click', (e) => { e.stopPropagation(); toggleHelp(); });
+document.addEventListener('click', (e) => {
+  const pop = $('#help-pop');
+  if (pop.hidden) return;
+  // a link inside the panel closes it once followed; a click outside closes it too
+  if (!e.target.closest('#help-pop') || e.target.closest('a')) toggleHelp(false);
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleHelp(false); });
 $('#menu-btn').addEventListener('click', () => {
   const nav = $('#nav');
   nav.dataset.open = nav.dataset.open === 'true' ? 'false' : 'true';

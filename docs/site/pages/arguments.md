@@ -1,10 +1,10 @@
-# Arguments on lists
+# Arguments on Lists
 
 Four arguments in the proof have nothing to do with AIRs or fields. They are facts about lists and numbers, and they live in `PilLean/Arguments`, which imports only Mathlib. Each one answers a question that comes up when PIL relies on counting rather than predicates.
 
-## Chains of segments
+## Chains of Segments
 
-ZisK splits a run into segments, and each segment is an instance. A segment pulls "segment `k` starts with `b`", and pushes either "segment `k + 1` starts with `b'`" or, if it is the last, "the run ends with `b'`". A global term pushes the start of segment 0 and pulls the end.
+ZisK splits a run into segments, and each segment is an instance. A segment pulls “segment `k` starts with `b`“, and pushes either “segment `k + 1` starts with `b'`“ or, if it is the last, “the run ends with `b'`“. A global term pushes the start of segment 0 and pulls the end.
 
 <figure class="fig">
 <svg viewBox="0 0 760 150" role="img" aria-label="A chain of segments on a continuation bus, from a global start term to a global end term">
@@ -42,7 +42,7 @@ A predicate cannot say that segments form one chain: two segments could pull the
 
 Segment numbers need no range check for this. In a field of `p` elements they could only wrap around with `p` segments, and a balanced bus has fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]). Mem relies on this; Main range-checks its segment number anyway, to bound the run by `MAX_STEPS`.
 
-## The offline memory check
+## The Offline Memory Check
 
 A machine makes reads and writes, and a memory AIR holds them as a log sorted by address, then by step, checking each read against the access just before it in the log. If the log holds exactly the machine's accesses, which counting gives on the memory bus, then every read returns the value of the last access before it at its address, or the initial value if there is none ([[PilLean.reads_of_log]]).
 
@@ -52,17 +52,17 @@ The form the ZisK proof uses is by rows. Row `t` of Main reads at steps `4t + 1`
 
 {{decl PilLean.reads_of_rows}}
 
-## A clock that does not repeat
+## A Clock That Does Not Repeat
 
-Mem's log checks only differences: each access is at a higher address than the one before it, or at the same address and a step at most `2³⁸` later ([[PilLean.StepFollows]]). Steps are field elements, so nothing bounds them on their own. A long enough run of accesses at one address could climb all the way around the field and come back to a step it already used, and then the log would no longer say "the last write before".
+Mem's log checks only differences: each access is at a higher address than the one before it, or at the same address and a step at most `2³⁸` later ([[PilLean.StepFollows]]). Steps are field elements, so nothing bounds them on their own. A long enough run of accesses at one address could climb all the way around the field and come back to a step it already used, and then the log would no longer say “the last write before”.
 
 Segments bound it. The log is cut into segments of at most `M` accesses, each ending at a step below `2³⁸`. Within a segment a run climbs less than `M · 2³⁸`. Across the end of a segment it starts again below `2³⁸`, so it stays below `2³⁸ + M · 2³⁸`. With `M · 2³⁹ + 2⁴⁰ < p`, no address repeats a step ([[PilLean.steps_distinct]]).
 
 {{decl PilLean.steps_distinct}}
 
-The bound on the last step of a segment is ZisK's `segment_last_step` range check. Its role here is the subject of one of our findings; see [Deviations and findings](#deviations).
+The bound on the last step of a segment is ZisK's `segment_last_step` range check.
 
-## Relays on a counted bus
+## Relays on a Counted Bus
 
 On the memory bus, Main only pulls and Mem only pushes. MemAlign and MemAlignByte do both: each of their ops pushes one access and pulls the words it reads and writes. They *relay*. Their word addresses are not range-checked, so the word an op pulls need not be one Mem holds. Another op may push it instead, so ops can feed each other, even in a loop.
 
@@ -101,7 +101,7 @@ Even so, each message a root pulls is the root of a finite tree ([[PilLean.Resol
 
 A closed set cannot write ([[PilLean.closed_no_store]]). In ZisK, an op that pulls a write pushes a write one step earlier. Follow the writes around a closed set and you step back one step each time, forever, with finitely many ops. Since steps are counted in `ZMod p` this needs fewer than `p` ops, which a balanced bus gives. So whatever the prover hides in a closed set, it can only read Mem's words, never change them.
 
-## Check yourself
+## Check Yourself
 
 <details class="qa"><summary>Why don't Mem's segment numbers need a range check, when Main's have one?</summary>
 
@@ -117,7 +117,7 @@ An op that pulls a write pushes a write one step earlier. In a closed set every 
 
 <details class="qa"><summary>What goes wrong in the log without the last-step bound?</summary>
 
-Steps are field elements and the log only checks increments. A long run of accesses at one address could climb around the field and come back to an earlier step, after which "the last write before" no longer makes sense. The bound restarts every segment below `2³⁸` ([[PilLean.steps_distinct]]).
+Steps are field elements and the log only checks increments. A long run of accesses at one address could climb around the field and come back to an earlier step, after which “the last write before” no longer makes sense. The bound restarts every segment below `2³⁸` ([[PilLean.steps_distinct]]).
 
 </details>
 

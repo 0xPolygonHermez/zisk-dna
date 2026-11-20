@@ -1,8 +1,8 @@
-# From rows to a run
+# From Rows to a Run
 
 The last part of the proof, `Zisk/Correct.lean`, puts the pieces together. The Main segments, in order, are the rows of the run. Every load of a row returns the memory the run holds at that point, so by induction every row is one step of the run.
 
-## The rows of the run
+## The Rows of the Run
 
 By [[Zisk.ziskSystem_segments]], the Main instances of an accepted proof can be listed in order, `I 0, …, I (m - 1)`, each meeting [[Zisk.MainSpec]], chained from `BOOT_ADDR` to `END_PC_ADDR` ([[Zisk.Rows]]). Row `t` of the run is row `t % N` of segment `t / N`. Main's segment numbers are range-checked, so `m · N ≤ MAX_STEPS`.
 
@@ -10,9 +10,9 @@ By [[Zisk.ziskSystem_segments]], the Main instances of an accepted proof can be 
 
 [[Zisk.RowStarts]] says that row `t` starts from step `t` of the run: the same program counter and the same previous result, in 32-bit limbs. One row is one step ([[Zisk.rows_step]]): if the row's loads read the run's memory, the row moves to the next step's program counter and result, and its store is the step's store.
 
-So everything comes down to the loads. Main's spec holds "from any memory its loads agree with". The proof has to show that the memory a row's loads agree with is the run's memory at that step.
+So everything comes down to the loads. Main's spec holds “from any memory its loads agree with”. The proof has to show that the memory a row's loads agree with is the run's memory at that step.
 
-## Main's accesses, by steps
+## Main's Accesses, by Steps
 
 Main's row `t` loads `a` at step `4t + 1`, loads `b` at `4t + 2` and stores `c` at `4t + 3`, where `t` counts across segments ([[Zisk.Main.rowAccessesW]]). They are distinct across the whole run ([[Zisk.mainMsgs_nodup]]), because each sits at its own step and the run has at most `MAX_STEPS` rows.
 
@@ -23,7 +23,7 @@ Through MemAlign and MemAlignByte, each access becomes a tree of Mem's words ([[
 
 That puts row `t`'s reads at steps `4t + 1` to `4t + 4` and its writes at `4t + 3` to `4t + 5`, the window [[PilLean.reads_of_rows]] asks for.
 
-## What a tree of reads returns
+## What a Tree of Reads Returns
 
 Two lemmas turn trees into memory, for a memory `mem` whose words Mem's reads return:
 
@@ -32,7 +32,7 @@ Two lemmas turn trees into memory, for a memory `mem` whose words Mem's reads re
 
 {{decl Zisk.load_of_tree}}
 
-## The induction
+## The Induction
 
 [[Zisk.run_of_rows]] runs the induction on rows. Assume rows `0, …, r - 1` are steps of the run and their reads return the run's memory. Then:
 
@@ -44,7 +44,7 @@ After the last row, the run is where the last segment ends: `END_PC_ADDR`, with 
 
 {{decl Zisk.run_of_rows}}
 
-## The final theorem
+## The Final Theorem
 
 [[Zisk.ziskSystem_run]] supplies the hypotheses of [[Zisk.run_of_rows]] from the system:
 
@@ -60,11 +60,11 @@ For the public outputs, each row that runs a `PUBOUT` pulls a message on the ope
 
 {{graph Zisk.ziskSystem_segments Zisk.ziskSystem_resolve Zisk.ziskSystem_memLog Zisk.ziskSystem_memKeys Zisk.ziskSystem_memLeaf Zisk.load_shape Zisk.store_shape Zisk.load_of_tree Zisk.store_of_tree PilLean.reads_of_rows Zisk.rows_step Zisk.run_of_rows Zisk.mainMsgs_nodup Zisk.ziskSystem_outputs_pulled Zisk.ziskSystem_run}}
 
-## Checking a program
+## Checking a Program
 
 `Zisk/Programs` turns the theorem into facts about concrete programs. The machine's program counter is a field element, so the run does not compute for a generic `p`. [[Zisk.run_eq]] shows the run equals a run over the naturals while program counters stay below `2³²`, and that run can be checked by `decide`. [[Zisk.outputs_of_run]] then reads off what every accepted proof of the program outputs. The examples include an addition, a branch, a computed jump and a loop.
 
-## Check yourself
+## Check Yourself
 
 <details class="qa"><summary>Row `t`'s last write and row `t + 1`'s first read can share step `4t + 5`. Why is that not a problem?</summary>
 

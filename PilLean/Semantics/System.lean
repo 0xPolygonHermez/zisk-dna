@@ -82,8 +82,8 @@ def Balanced (w : sys.Witness F) (publics : ℕ → F) : Prop :=
 
 end Witness
 
-/-- What the verifier checks: every instance satisfies its AIR's constraints and sees
-these public inputs, and every bus balances. -/
+/-- What the verifier checks: every instance satisfies its AIR constraints, all instances agree
+on the specified public inputs, and every bus balances. -/
 def Accepts (publics : ℕ → F) (w : sys.Witness F) : Prop :=
   w.ConstraintsHold ∧ w.Balanced publics ∧ ∀ k, ∀ inst ∈ w.instances k, inst.publics = publics
 

@@ -35,7 +35,7 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is
 * `BinaryAdd`, which proves `OP_ADD` operations on the operation bus.
 * `Binary`, which proves the 64-bit operations of the binary table (`aluOps`: additions and
   subtractions, comparisons, minimums and maximums, bitwise operations, `SH*ADD`, `BREV8`, …) and
-  the 32-bit variants of some of them (`wOps`), checking bytes against the binary table; a
+  the 32-bit variants of some of them (`wBaseOps`), checking bytes against the binary table; a
   comparison's result is also its flag, which Main branches on.
 * `BinaryExtension`, which proves the operations of the binary extension table (`extOps`): the
   shifts, the rotations, the bit operations, the packs, the sign extensions, `REV8`, `ORC_B`, the

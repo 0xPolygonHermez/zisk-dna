@@ -1,8 +1,8 @@
-# The ZisK system
+# The ZisK System
 
 `Zisk/System.lean` assembles the pieces: it gives every bus a meaning, lists the AIRs in an order that the framework accepts, and adds the global terms. Each AIR is proved sound in its own file, for any channel assignment that gives its buses their meanings; this file fixes one assignment and checks it.
 
-## The buses
+## The Buses
 
 | Bus | ID | Meaning | Provided by | Used by |
 |---|---|---|---|---|
@@ -22,7 +22,7 @@ The assignment is [[Zisk.channel]]. On the operation bus, a message promises som
 
 {{decl Zisk.operation source}}
 
-## The AIRs, in order
+## The AIRs, in Order
 
 The framework needs an order in which no AIR relies on a fact that it, or a later AIR, establishes ([[Zisk.ziskSystem_ordered]]). Providers come first:
 
@@ -34,7 +34,7 @@ The framework needs an order in which no AIR relies on a fact that it, or a late
 
 {{decl Zisk.ziskSystem_ordered}}
 
-## What each AIR proves
+## What Each AIR Proves
 
 Each soundness theorem says, for every instance that satisfies the AIR's constraints and gets its guarantees, that every message it pushes is true, plus its spec.
 
@@ -46,7 +46,7 @@ Main's spec is the heart of the proof: every row is one step of the machine, fro
 
 Arith is the most involved operation AIR. Its module docstring works a full example, `MULH(-2, 3)`, column by column, and explains how the carries cancel and why each chunk equation holds over the integers, not only in the field.
 
-## System soundness, applied
+## System Soundness, Applied
 
 The framework's theorem gives three facts about an accepted witness of the ZisK system:
 
@@ -56,10 +56,10 @@ The framework's theorem gives three facts about an accepted witness of the ZisK 
 
 It also shows that every public output is pulled: some row of Main runs a `PUBOUT` of it ([[Zisk.ziskSystem_outputs_pulled]]).
 
-## The segments form chains
+## The Segments Form Chains
 
 On Main's continuation bus, counting gives a single chain ([[Zisk.ziskSystem_segments]]). The Main instances are numbered `0, …, n - 1`, one each. Segment 0 starts at `BOOT_ADDR` with `c = 0`, each segment starts where the one before ended, and only the last ends, at `END_PC_ADDR` with `c = 0`.
 
 {{decl Zisk.ziskSystem_segments}}
 
-Mem's segments chain the same way, from the empty log ([[Zisk.ziskSystem_memSegments]]). Their numbers are not range-checked: [[PilLean.chain_of_counts_mod]] counts them modulo `p`. Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory, end to end](#memory) picks up.
+Mem's segments chain the same way, from the empty log ([[Zisk.ziskSystem_memSegments]]). Their numbers are not range-checked: [[PilLean.chain_of_counts_mod]] counts them modulo `p`. Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory, End to End](#memory) picks up.

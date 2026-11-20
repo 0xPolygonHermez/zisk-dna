@@ -22,7 +22,7 @@ extension that `c_is_signed` picks, which passes the carry on and fills them wit
 (`binary32`). What the runs compute is in `Zisk.Airs.Binary.BinaryRun`.
 
 Byte 3 of a 32-bit operation looks up position 3, which the table has only for the operations with
-a 32-bit variant (`wOps_of_pos3`): so the op code `b_op + 0x10·mode32` the row proves is always a
+a 32-bit variant (`wBaseOps_of_pos3`): so the op code `b_op + 0x10·mode32` the row proves is always a
 real one, never the 32-bit "shadow" of an operation that has no 32-bit variant.
 
 ## Differences from ZisK
@@ -76,7 +76,7 @@ theorem binary64 {op : ℕ} (hop : op ∈ aluOps) {a b c carry cs : ℕ → ℕ}
 /-- The 32-bit variant of a binary operation, run on the low four bytes, with the high four the
 sign extension `0x00` or `0xFF` of `c_is_signed = s`, which carries the last carry through:
 the result is the operation on the low 32 bits, sign-extended unless it is a comparison. -/
-theorem binary32 {op : ℕ} (hop : op ∈ wOps) {a b c carry cs : ℕ → ℕ} {r s : ℕ}
+theorem binary32 {op : ℕ} (hop : op ∈ wBaseOps) {a b c carry cs : ℕ → ℕ} {r s : ℕ}
     (h : ∀ k ≤ 3, RunByte op 3 a b c carry cs r k) (hc : ∀ k ≤ 3, c k < 256)
     (hcout : carry 3 ≤ 1) (hcs : cs 3 = s)
     (hhigh : c 4 = 255 * s ∧ c 5 = 255 * s ∧ c 6 = 255 * s ∧ c 7 = 255 * s)
@@ -84,7 +84,7 @@ theorem binary32 {op : ℕ} (hop : op ∈ wOps) {a b c carry cs : ℕ → ℕ} {
     limbOf c 0 + carry 3 + 2 ^ 32 * limbOf c 1 = opResult (op + 0x10) (bytesN a 8) (bytesN b 8) ∧
       carry 3 = opFlag (op + 0x10) (bytesN a 8) (bytesN b 8) := by
   have hop' : op ∈ aluOps := by
-    simp only [wOps, aluOps, List.mem_cons, List.not_mem_nil, or_false] at hop ⊢; tauto
+    simp only [wBaseOps, aluOps, List.mem_cons, List.not_mem_nil, or_false] at hop ⊢; tauto
   obtain ⟨e1, e2, e3⟩ := binary_run hop' (by norm_num) h hc hcout
   obtain ⟨o1, o2⟩ := opResult_of_w (a := bytesN a 8) (b := bytesN b 8) hop
   have e3 := e3 hop
@@ -206,7 +206,7 @@ theorem sext_row {s pos a b cin r' : ℕ} (hs : s ≤ 1) :
 
 /-- A row at position 3, the last byte of a 32-bit operation, is one of an operation with a 32-bit
 variant: the table has those rows for no other. -/
-theorem wOps_of_pos3 {op : ℕ} (h : PosOk op 3) : op ∈ wOps := by
+theorem wBaseOps_of_pos3 {op : ℕ} (h : PosOk op 3) : op ∈ wBaseOps := by
   rcases h with h | h
   · unfold maxPos usesFirstByte at h; split_ifs at h <;> omega
   · exact h.2
@@ -439,7 +439,7 @@ theorem mem_aluOps_of_row {pos op a b cin c flags : ℕ} (h : TableRow pos op a 
     rcases hop with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       first | decide | (exfalso; simp [maxPos, isSext, opcodes] at hpos'; omega)
-  · simp only [wOps, List.mem_cons, List.not_mem_nil, or_false] at hw
+  · simp only [wBaseOps, List.mem_cons, List.not_mem_nil, or_false] at hw
     rcases hw with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 /-- The result of a run is a comparison bit with no result bytes, or result bytes with no carry:
@@ -626,7 +626,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       -- byte 3 is at position 3, the last byte of a 32-bit operation
       have h3 : ((3 : ZMod p) * 1).val = 3 := by
         rw [mul_one, show (3 : ZMod p) = ((3 : ℕ) : ZMod p) by norm_num, val_natCast_of_lt (by omega)]
-      have hW := wOps_of_pos3 (h3 ▸ g3.2.1)
+      have hW := wBaseOps_of_pos3 (h3 ▸ g3.2.1)
       have hA := mem_aluOps_of_row g3 (by rw [h3]; norm_num)
       -- the high bytes look up the sign extension `c_is_signed` picks
       have hsx : (inst.witness 36 i + 512).val = OP_SEXT_00 + (inst.witness 36 i).val := by
@@ -671,7 +671,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
       · rw [hk3, ← e1]
       · rw [show (inst.witness 32 i) = ((inst.witness 28 i).val : ZMod p) by
           rw [← hk3]; simp, ← e2]
-      · simp only [wOps, List.mem_cons, List.not_mem_nil, or_false, opcodes] at hW
+      · simp only [wBaseOps, List.mem_cons, List.not_mem_nil, or_false, opcodes] at hW
         simp only [opcodes]; omega
   · -- the padding: it pulls `padding_size` copies of `0 + 0 = 0`; whatever its multiplicity,
     -- that message is true
