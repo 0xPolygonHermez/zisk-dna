@@ -1,5 +1,10 @@
 # Formal Verification of ZisK
 
+> [!CAUTION]
+> This is work in progress, and it has not been audited. The model covers a simplified ZisK, so
+> the proofs say nothing yet about the security of ZisK as it runs today: see [Status](#status)
+> for what is left out. Definitions and statements may still change.
+
 A machine-checked proof, in Lean 4, that ZisK's constraint system is sound: if the verifier
 accepts a proof for a program, the program really ran to its end. The model covers a simplified ZisK: the full structure of its argument, on a reduced
 set of AIRs.
@@ -121,11 +126,12 @@ definition says, and then why every theorem holds. It has two passes. The first 
 know what is claimed, and what each part of the proof contributes. The second pass reads the
 proofs, from the framework's, which are short and general, to ZisK's.
 
-For the first pass, the [website](#the-website)'s Explorer shows any module with *Code, proofs
-hidden*: the module's own explanation, then each declaration with its docstring and its code,
-each theorem stopping at its statement. Click a name to see its proof and what it uses. For the
-second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
-the infoview shows the goal and the hypotheses at that point, which the text leaves out.
+> [!TIP]
+> For the first pass, the [website](#the-website)'s Explorer shows any module with *Code, proofs
+> hidden*: the module's own explanation, then each declaration with its docstring and its code,
+> each theorem stopping at its statement. Click a name to see its proof and what it uses. For the
+> second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
+> the infoview shows the goal and the hypotheses at that point, which the text leaves out.
 
 ### Pass 1: The Spec
 
@@ -170,7 +176,7 @@ proving things about it, and none of it appears in the final statement.
 **3. Meanings, and how they compose.** Read
 [`PilLean/Security/Channel.lean`](PilLean/Security/Channel.lean),
 [`Air.lean`](PilLean/Security/Air.lean) and [`System.lean`](PilLean/Security/System.lean).
-[PIL Lean, the Framework](#pil-lean-the-framework) above is the short version.
+[The Framework](#the-framework) above is the short version.
 
 - `Channel` gives a bus a meaning: a predicate on its messages. Through `Channel.toRaw`, a push
   must establish it and a pull may assume it. A `Channel.counted` bus has no predicate: its
@@ -295,6 +301,64 @@ assembles everything above.
 [`BinaryRun.lean`](Zisk/Airs/Binary/BinaryRun.lean) show that chunk and byte equations compute
 the operations of `opResult`. They are long case analyses, and their module docstrings and
 statements say more than their proofs. Leave them for last.
+
+## Auditing
+
+Lean checks every proof. CI builds with warnings as errors, so there is no `sorry`, and
+`ziskSystem_run` depends only on Lean's three standard axioms. An audit does not need to read a
+single proof. What Lean cannot check is whether the statement says what we mean: whether the
+definitions it is built from describe ZisK, its verifier and its machine. That is the spec, and it
+is where an audit should spend its time.
+
+> [!IMPORTANT]
+> A mistake in a proof makes the build fail. A mistake in the spec makes the build pass, and the
+> theorem prove something else than what we mean. Audit the spec.
+
+### What to Audit
+
+In order of importance. [Reading the Code](#reading-the-code) goes through the same definitions,
+and the website's *The Statement, Unfolded* lists them clause by clause.
+
+1. **The statement.** Read `ziskSystem_run` and ask whether its hypotheses are reasonable (a valid
+   program, a large enough field, row counts) and its conclusion is what we want (the run ends at
+   `END_PC_ADDR`, and the public outputs are the ones it writes). Look out for vacuity:
+   completeness is not proved, so nothing here shows that the system accepts an honest witness. If
+   it accepted none, the theorem would hold and say nothing.
+2. **The machine.** `State.step` and everything it uses, down to `opResult` and `opFlag`, define
+   what “the program ran” means. They are an interpreter written for this proof, so compare them
+   with ZisK's emulator, operation by operation. Relating them to the RISC-V specification, as
+   zisk-fv does, would take them out of the trust base.
+3. **The AIRs.** Every AIR is copied by hand from ZisK's PIL: compare each one with its PIL, and
+   each table's fixed columns with ZisK's generator. Each “Differences from ZisK” section of a
+   docstring is a place where the theorem is about a variant of ZisK: decide whether the variant is
+   acceptable. Check also what `ziskSystem` puts in `.system`: the list of AIRs, and the global
+   terms that fix the start, the end, the empty memory and the public outputs.
+4. **The verifier.** `IR/` and `Semantics/` model PIL and what the verifier checks
+   (`System.Accepts`). Two things are assumed rather than proved: that every bus balances, which
+   LogUp and the PIOP establish in ZisK, and that each bus carries fewer than `p` interactions.
+5. **Lean.** The kernel, Mathlib, and the axioms: check them as below.
+
+### What You Can Skip
+
+- **Every proof**, including those in `Arguments/` and `Utils/`.
+- **The method.** Channels, specs such as `MainSpec` or `OpSpec`, the fields of `FormalAir`, the
+  ledgers of counted buses and the order of the system are tools of the proof. The statement uses
+  only `ziskSystem`'s `.system`, so they cannot change what is claimed: a wrong one makes some proof
+  impossible, not the theorem false.
+
+### Checking the Axioms
+
+`PilLean/Axioms.lean` pins the axioms of the framework's main theorems at build time. For the
+final theorem, write a scratch file outside the repository:
+
+```lean
+import Zisk
+#print axioms Zisk.ziskSystem_run
+```
+
+and run `lake env lean <file>` from the root of the repository. It prints
+`[propext, Classical.choice, Quot.sound]`; any other axiom, `sorryAx` in particular, would mean
+the theorem is not fully proved.
 
 ## Status
 
