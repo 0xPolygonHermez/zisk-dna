@@ -51,7 +51,7 @@ A proof in Lean removes the need to trust the proof, but not the statement. You 
 <figcaption>Amber: what a reader has to check against ZisK by hand. Green: what Lean checks. "The Statement, Unfolded" lists every amber definition.</figcaption>
 </figure>
 
-- **The AIRs.** Each AIR is a Lean value ([[PilLean.Air]]) copied by hand from ZisK's PIL: its columns, constraints and bus terms. If a copy differs from ZisK, the theorem is about a different circuit. Some AIRs deviate on purpose; [Deviations](#deviations) lists every case and why.
+- **The AIRs.** Each AIR is a Lean value ([[PilLean.Air]]) copied by hand from ZisK's PIL: its columns, constraints and bus terms. If a copy differs from ZisK, the theorem is about a different circuit. Some AIRs deviate on purpose; [Scope and Deviations](#scope) lists every case and why.
 - **The verifier.** “Accepts” means every instance satisfies its AIR's constraints and every bus balances ([[PilLean.System.Accepts]]). Balance is what LogUp gives ZisK. The polynomial commitments, FRI and Fiat–Shamir that make balance hold are not modelled: they are assumed.
 - **The machine.** “The program ran” is defined by [[Zisk.State.step]], a small interpreter written for this proof, and the operation semantics in [[Zisk.opResult]], written from ZisK's emulator. They play the role of the ISA specification.
 - **Lean.** The kernel, and the axioms listed above.
@@ -65,7 +65,7 @@ The proof follows the order in which the facts become available.
 1. **Each AIR is sound on its own.** For every AIR there is a theorem like [[Zisk.mainAir_soundness]]: whenever an instance satisfies its constraints, and what it assumes from other AIRs is true, what it proves to other AIRs is true. See [The Framework](#framework).
 2. **The AIRs compose.** The system is *ordered*: no AIR relies on a fact that it, or a later AIR, establishes. Under that condition local soundness becomes global ([[PilLean.FormalSystem.soundness]]), so in an accepted proof every bus carries true messages.
 3. **Counting chains the segments.** Main and Mem run in segments. Counting messages on their continuation buses shows the segments form a single chain from the start ([[PilLean.chain_of_counts]], [[Zisk.ziskSystem_segments]]). See [Arguments on Lists](#arguments) and [The ZisK System](#system). <!-- On *counted* buses, such as memory and continuations, what is pushed is exactly what is pulled ([[PilLean.FormalSystem.matched]]). -->
-4. **Mem holds a valid log.** Mem's accesses, chained, form one memory log sorted by address and step ([[Zisk.ziskSystem_memLog]]). No address repeats a step ([[PilLean.steps_distinct]]). See [Memory, End to End](#memory).
+4. **Mem holds a valid log.** Mem's accesses, chained, form one memory log sorted by address and step ([[Zisk.ziskSystem_memLog]]). No address repeats a step ([[PilLean.steps_distinct]]). See [Memory](#memory).
 5. **The memory bus resolves.** Every access Main makes is a tree of MemAlign and MemAlignByte operations whose leaves are words Mem holds ([[Zisk.ziskSystem_resolve]]). Operations that feed only each other cannot write ([[PilLean.closed_no_store]]).
 6. **Rows are steps of the run.** Row by row, every load returns the memory the run holds at that point ([[PilLean.reads_of_rows]]). By induction every row is one step of the run ([[Zisk.run_of_rows]]). See [From Rows to a Run](#run).
 
@@ -77,4 +77,4 @@ The following graph shows how the main theorems depend on each other. An arrow f
 
 Covered: a simplified Main (one instruction per row, no registers), the program ROM, the ALU operations through Binary, BinaryAdd, BinaryExtension and Arith with their tables, and memory through Mem, MemAlign, MemAlignByte and their tables, on one memory region. Loads and stores of 1, 2, 4 or 8 bytes at any address work, directly or indirectly, as do continuations for both Main and Mem.
 
-Not covered yet: Main's registers and lanes, ZisK's memory layout (RAM, input data, ROM data), the precompiles, and a PIL front end that would remove the hand transcription. [What is Missing](#missing) has the full list. -->
+Not covered yet: Main's registers and lanes, ZisK's memory layout (RAM, input data, ROM data), the precompiles, and a PIL front end that would remove the hand transcription. [Scope and Deviations](#scope) has the full list. -->

@@ -1,4 +1,4 @@
-# Memory, End to End
+# Memory
 
 Main reads and writes memory through the memory bus. Mem holds the memory as a log of aligned 8-byte words. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to Mem.
 
@@ -90,24 +90,3 @@ For the ZisK system, the pieces combine as follows:
 {{decl Zisk.ziskSystem_resolve}}
 
 The shapes of the trees do not depend on their values. A load's leaves are reads at its step ([[Zisk.load_shape]]), and a store's leaves are reads at its step and writes one or two steps later ([[Zisk.store_shape]]). That is what places every access of row `t` in the step window `[4t + 1, 4t + 5]` that [[PilLean.reads_of_rows]] needs. [From Rows to a Run](#run) uses it.
-
-## Check Yourself
-
-<details class="qa"><summary>Why can MemAlign pull a word that Mem never holds?</summary>
-
-Its word address and step are not range-checked, as in ZisK. Another MemAlign op can push the word instead of Mem, so ops can feed each other. The proof handles this with trees ([[PilLean.resolve]]) instead of adding a range check.
-
-</details>
-
-<details class="qa"><summary>Why does the proof drop Mem's reads above step `2³⁹`?</summary>
-
-Ops that only feed each other can make Mem push reads at any step, and those reads have nothing to do with the run. Every write is at a step of Main's, below `2³⁹`, so the dropped reads change nothing. They only return what is already there, and the log of what remains is still a valid log ([[Zisk.Mem.keptAccesses]]).
-
-</details>
-
-<details class="qa"><summary>Why can a store's writes land at most two steps after it?</summary>
-
-A third step would need two unaligned 8-byte words, side by side, both written by ops. Those ops would write a common aligned word at the same step, and Mem holds at most one access per address and step ([[Zisk.pair_absurd]]).
-
-</details>
-

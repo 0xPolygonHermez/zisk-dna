@@ -4,4 +4,12 @@
 - Identifiers inside the code are links too. Names from Lean or Mathlib link to their documentation.
 - Green labels mark theorems and blue labels mark definitions.
 - The [Explorer](#explorer) lists every declaration, module by module, with the module's own explanation.
-- Press `/` anywhere to search, and `Esc` to close a panel.
+
+## Keyboard
+
+| Key | What it does |
+|---|---|
+| <kbd>/</kbd> | Jump to the search box, from anywhere outside a text field. |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Move through the search results. |
+| <kbd>Enter</kbd> | Open the selected search result. |
+| <kbd>Esc</kbd> | Close what is open: the search results, the declaration panel, or this help. |

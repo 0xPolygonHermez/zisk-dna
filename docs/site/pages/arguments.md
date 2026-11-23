@@ -1,10 +1,10 @@
 # Arguments on Lists
 
-Four arguments in the proof have nothing to do with AIRs or fields. They are facts about lists and numbers, and they live in `PilLean/Arguments`, which imports only Mathlib. Each one answers a question that comes up when PIL relies on counting rather than predicates.
+Four arguments in the proof have nothing to do with AIRs or fields. They are facts about lists and numbers and answers a question that comes up when PIL relies on counting rather than predicates.
 
 ## Chains of Segments
 
-ZisK splits a run into segments, and each segment is an instance. A segment pulls “segment `k` starts with `b`“, and pushes either “segment `k + 1` starts with `b'`“ or, if it is the last, “the run ends with `b'`“. A global term pushes the start of segment 0 and pulls the end.
+ZisK splits a run into segments, and each segment is an instance. A segment pulls “segment `k` starts with `b`”, and pushes either “segment `k + 1` starts with `b'`” or, if it is the last, “the run ends with `b'`”. A global term pushes the start of segment 0 and pulls the end.
 
 <figure class="fig">
 <svg viewBox="0 0 760 150" role="img" aria-label="A chain of segments on a continuation bus, from a global start term to a global end term">
@@ -19,8 +19,8 @@ ZisK splits a run into segments, and each segment is an instance. A segment pull
 <text x="415" y="67" text-anchor="middle" class="title">segment 1</text>
 <text x="415" y="84" text-anchor="middle" class="sub">b₁ → b₂</text>
 <rect class="box" x="530" y="45" width="100" height="50" rx="8"/>
-<text x="580" y="67" text-anchor="middle" class="title">last</text>
-<text x="580" y="84" text-anchor="middle" class="sub">… → b_f</text>
+<text x="580" y="67" text-anchor="middle" class="title">segment n-1</text>
+<text x="580" y="84" text-anchor="middle" class="sub">… → bₙ₋₁</text>
 <rect class="accent" x="660" y="45" width="90" height="50" rx="8"/>
 <text x="705" y="67" text-anchor="middle" class="title">global</text>
 <text x="705" y="84" text-anchor="middle" class="sub">pulls end</text>
@@ -30,7 +30,7 @@ ZisK splits a run into segments, and each segment is an instance. A segment pull
 <path class="wire" d="M630,70 L658,70" marker-end="url(#ch-tip)"/>
 <text x="144" y="38" text-anchor="middle" class="label">[0, b₀]</text>
 <text x="324" y="38" text-anchor="middle" class="label">[1, b₁]</text>
-<text x="644" y="38" text-anchor="middle" class="label">end b_f</text>
+<text x="644" y="38" text-anchor="middle" class="label">end bₙ₋₁</text>
 <text x="380" y="135" text-anchor="middle" class="sub">Each arrow is a message pushed by its left end and pulled by its right end.</text>
 </svg>
 <figcaption>Main's and Mem's segments, on their continuation buses. Counting, not a predicate, is what makes them one chain.</figcaption>
@@ -40,7 +40,13 @@ A predicate cannot say that segments form one chain: two segments could pull the
 
 {{decl PilLean.chain_of_counts}}
 
-Segment numbers need no range check for this. In a field of `p` elements they could only wrap around with `p` segments, and a balanced bus has fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]). Mem relies on this; Main range-checks its segment number anyway, to bound the run by `MAX_STEPS`.
+Segment numbers need no range check for this. In a field of `p` elements they could only wrap around with `p` segments, and a balanced bus has fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]).
+
+In ZisK, both Main and Mem run in segments. On Main's continuation bus, the instances are segments `0, …, n - 1`, one each. Segment 0 starts at `BOOT_ADDR` with `c = 0`, each segment starts where the one before ended, and only the last ends, at `END_PC_ADDR` with `c = 0` ([[Zisk.ziskSystem_segments]]). Main range-checks its segment number anyway, to bound the run by `MAX_STEPS`.
+
+{{decl Zisk.ziskSystem_segments}}
+
+Mem's segments chain the same way on its own continuation bus, from the empty log, without a range check on their numbers ([[Zisk.ziskSystem_memSegments]]). Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory](#memory) picks up.
 
 ## The Offline Memory Check
 
@@ -100,24 +106,3 @@ Even so, each message a root pulls is the root of a finite tree ([[PilLean.Resol
 {{decl PilLean.resolve}}
 
 A closed set cannot write ([[PilLean.closed_no_store]]). In ZisK, an op that pulls a write pushes a write one step earlier. Follow the writes around a closed set and you step back one step each time, forever, with finitely many ops. Since steps are counted in `ZMod p` this needs fewer than `p` ops, which a balanced bus gives. So whatever the prover hides in a closed set, it can only read Mem's words, never change them.
-
-## Check Yourself
-
-<details class="qa"><summary>Why don't Mem's segment numbers need a range check, when Main's have one?</summary>
-
-To wrap around they would need `p` segments, and a balanced bus carries fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]). Main range-checks its numbers for a different reason: to bound the length of the run by `MAX_STEPS`.
-
-</details>
-
-<details class="qa"><summary>Why can't a closed set of MemAlign ops write?</summary>
-
-An op that pulls a write pushes a write one step earlier. In a closed set every push is pulled by another op of the set, so from any write you can step back one step, then another, forever. With fewer than `p` ops that is impossible ([[PilLean.closed_no_store]]).
-
-</details>
-
-<details class="qa"><summary>What goes wrong in the log without the last-step bound?</summary>
-
-Steps are field elements and the log only checks increments. A long run of accesses at one address could climb around the field and come back to an earlier step, after which “the last write before” no longer makes sense. The bound restarts every segment below `2³⁸` ([[PilLean.steps_distinct]]).
-
-</details>
-

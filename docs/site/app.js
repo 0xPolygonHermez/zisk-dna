@@ -13,12 +13,11 @@ const PAGES = [
   { id: 'overview', title: 'Overview', group: 'Start Here' },
   { id: 'statement', title: 'The Statement, Unfolded', group: 'Start Here' },
   { id: 'framework', title: 'The Framework', group: 'How It is Proved' },
-  { id: 'arguments', title: 'Arguments on Lists', group: 'How It is Proved' },
   { id: 'system', title: 'The ZisK System', group: 'How It is Proved' },
-  { id: 'memory', title: 'Memory, End to End', group: 'How It is Proved' },
+  { id: 'arguments', title: 'Arguments on Lists', group: 'How It is Proved' },
+  { id: 'memory', title: 'Memory', group: 'How It is Proved' },
   { id: 'run', title: 'From Rows to a Run', group: 'How It is Proved' },
-  { id: 'deviations', title: 'Deviations', group: 'Status' },
-  { id: 'missing', title: 'What is Missing', group: 'Status' },
+  { id: 'scope', title: 'Scope and Deviations', group: 'Status' },
   { id: 'explorer', title: 'Explorer', group: 'Reference' },
 ];
 
@@ -382,7 +381,7 @@ function renderDifferences(el) {
   for (const m of DB.modules) {
     const parts = m.docs.flatMap((b) => differencesOf(b.doc));
     if (!parts.length) continue;
-    html += `<h3><a data-module="${esc(m.name)}">${esc(shortName(m.name))}</a></h3>${parts.map(md).join('')}`;
+    html += `<h4><a data-module="${esc(m.name)}">${esc(shortName(m.name))}</a></h4>${parts.map(md).join('')}`;
   }
   el.innerHTML = html;
 }
@@ -589,8 +588,11 @@ function setupSearch() {
 // ---------------------------------------------------------------------------------------------
 // Wiring
 
+// Pages that were merged into others, by their old names.
+const MOVED = { deviations: 'scope', missing: 'scope' };
+
 function route() {
-  const id = location.hash.slice(1);
+  const id = MOVED[location.hash.slice(1)] || location.hash.slice(1);
   const page = PAGES.find((p) => p.id === id) ? id : 'overview';
   $('#nav').dataset.open = 'false';
   showPage(page);
