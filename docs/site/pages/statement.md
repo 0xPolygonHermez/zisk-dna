@@ -34,13 +34,12 @@ The run is defined by a small interpreter written for this proof. A state is a p
 
 ## The Verifier: What “Accepts” Means
 
-A system is a list of AIRs and some global bus terms ([[PilLean.System]]). A witness gives each AIR any number of instances ([[PilLean.System.Witness]]), and the verifier accepts it when three things hold.
+A system is a list of AIRs and some global bus terms ([[PilLean.System]]). A witness gives each AIR any number of instances ([[PilLean.System.Witness]]), and the verifier accepts it, with the public inputs `publics`, when two things hold.
 
 {{decl PilLean.System.Accepts source}}
 
 - Every instance satisfies its AIR's polynomial constraints on every row ([[PilLean.System.Witness.ConstraintsHold]], [[PilLean.Air.ConstraintsHold]]).
 - Every bus balances: for each message, the multiplicities of all interactions sum to zero, and each bus carries fewer interactions than `p` ([[PilLean.System.Witness.Balanced]], [[PilLean.BalancedInteractions]]). The interactions are every instance's bus terms evaluated on every row, plus the global terms evaluated on the public inputs.
-- Every instance sees the same public inputs.
 
 This is the verifier as an algebraic object. In ZisK, balance is what the LogUp argument establishes and the PIOP, the commitments and Fiat–Shamir make it hold with high probability.
 

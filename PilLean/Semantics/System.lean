@@ -47,19 +47,20 @@ variable {sys : System}
 namespace Witness
 
 /-- Everything the instances of the witness add to the buses. -/
-def airInteractions (w : sys.Witness F) : List (Interaction F) :=
-  (List.finRange sys.airs.length).flatMap fun k => (w.instances k).flatMap sys.airs[k].interactions
+def airInteractions (w : sys.Witness F) (publics : ℕ → F) : List (Interaction F) :=
+  (List.finRange sys.airs.length).flatMap fun k =>
+    (w.instances k).flatMap (sys.airs[k].interactions publics)
 
 /-- Everything on the buses: the global terms, then every instance's interactions. -/
 def interactions (w : sys.Witness F) (publics : ℕ → F) : List (Interaction F) :=
-  sys.globalInteractions publics ++ w.airInteractions
+  sys.globalInteractions publics ++ w.airInteractions publics
 
 omit [DecidableEq F] in
 /-- An interaction is on the buses exactly when a global term adds it or an instance of some AIR of
 the system does. -/
 theorem mem_interactions {w : sys.Witness F} {publics : ℕ → F} {x : Interaction F} :
     x ∈ w.interactions publics ↔ x ∈ sys.globalInteractions publics ∨
-      ∃ k, ∃ inst ∈ w.instances k, x ∈ sys.airs[k].interactions inst := by
+      ∃ k, ∃ inst ∈ w.instances k, x ∈ sys.airs[k].interactions publics inst := by
   simp [interactions, airInteractions]
 
 omit [DecidableEq F] in
@@ -68,12 +69,13 @@ every instance of every AIR. -/
 theorem countP_interactions (w : sys.Witness F) (publics : ℕ → F) (q : Interaction F → Bool) :
     (w.interactions publics).countP q = (sys.globalInteractions publics).countP q +
       ((List.finRange sys.airs.length).map fun k =>
-        ((w.instances k).map fun inst => (sys.airs[k].interactions inst).countP q).sum).sum := by
+        ((w.instances k).map fun inst =>
+          (sys.airs[k].interactions publics inst).countP q).sum).sum := by
   simp [interactions, airInteractions, List.countP_append, List.countP_flatMap, Function.comp_def]
 
 /-- Every instance satisfies its AIR's constraints. -/
-def ConstraintsHold (w : sys.Witness F) : Prop :=
-  ∀ k, ∀ inst ∈ w.instances k, sys.airs[k].ConstraintsHold inst
+def ConstraintsHold (w : sys.Witness F) (publics : ℕ → F) : Prop :=
+  ∀ k, ∀ inst ∈ w.instances k, sys.airs[k].ConstraintsHold publics inst
 
 /-- Every bus balances: on each bus, every message has total multiplicity zero,
 and there are fewer interactions than the characteristic. -/
@@ -82,10 +84,10 @@ def Balanced (w : sys.Witness F) (publics : ℕ → F) : Prop :=
 
 end Witness
 
-/-- What the verifier checks: every instance satisfies its AIR constraints, all instances agree
-on the specified public inputs, and every bus balances. -/
+/-- What the verifier checks: every instance satisfies its AIR's constraints and every bus balances.
+-/
 def Accepts (publics : ℕ → F) (w : sys.Witness F) : Prop :=
-  w.ConstraintsHold ∧ w.Balanced publics ∧ ∀ k, ∀ inst ∈ w.instances k, inst.publics = publics
+  w.ConstraintsHold publics ∧ w.Balanced publics
 
 end System
 

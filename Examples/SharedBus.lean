@@ -115,13 +115,13 @@ def tagTableAir : Air where
 
 /-- The table pushes `ADD2`, whatever its multiplicity. -/
 theorem tagTableAir_soundness :
-    tagTableAir.Soundness (channels (F := F)) [] fun _ => True := by
+    tagTableAir.Soundness (channels (F := F)) [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i _ x hx
+  · intro _ inst _ _ i _ x hx
     simp [Air.rowInteractions, Air.rowTerms, tagTableAir, tagPush] at hx
     subst hx
     exact BusTerm.proves_requirements channels_tag rfl rfl fun _ => by simp [tagChannel]
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, tagTableAir, tagPush] at hx
   · intros
     trivial
@@ -147,14 +147,14 @@ def incAir : Air where
 
 omit [DecidableEq F] in
 /-- `Inc` pushes `[INC, x, x + 1]`, an increment, whatever its multiplicity. -/
-theorem incAir_soundness : incAir.Soundness (channels (F := F)) [] fun _ => True := by
+theorem incAir_soundness : incAir.Soundness (channels (F := F)) [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i _ x hx
+  · intro _ inst _ _ i _ x hx
     simp [Air.rowInteractions, Air.rowTerms, incAir, incPush] at hx
     subst hx
     -- an increment, which no other op code constrains
     exact BusTerm.proves_requirements channels_op rfl rfl fun _ => by simp [opChannel]
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, incAir, incPush] at hx
   · intros
     trivial
@@ -210,9 +210,9 @@ open Add2 in
 assumes, `z = y + 1 = x + 2`. It relies on the tag bus, and on the increments of the operation
 bus. -/
 theorem add2Air_soundness :
-    add2Air.Soundness (channels (F := F)) [TAG_BUS_ID, OP_BUS_ID] (fun _ => True) incMsgs := by
+    add2Air.Soundness (channels (F := F)) [TAG_BUS_ID, OP_BUS_ID] (fun _ _ => True) incMsgs := by
   apply Air.soundness_of_rows
-  · intro inst _ hg i hi m hm
+  · intro _ inst _ hg i hi m hm
     have hi0 : i = 0 := by simpa [add2Air] using hi
     -- the guarantees of the tag and of the two increments
     have gt := BusTerm.assumes_guarantees channels_tag rfl (by simp [tagPull]) rfl
@@ -237,7 +237,7 @@ theorem add2Air_soundness :
         List.getElem_cons_succ]
       simp only [op, x, z, Expr.eval_witness, Air.env_witness, Air.env_N, gt, g2.1, g1.1]
       exact ⟨fun h => absurd h.symm one_ne_two', fun _ => by ring⟩
-  · intro inst _ _ m hm
+  · intro _ inst _ _ m hm
     simp [Air.instanceInteractions, Air.instanceTerms, add2Air, tagPull, incXY, incYZ, push] at hm
   · intros
     trivial
@@ -253,14 +253,14 @@ def add2Formal : FormalAir F channels where
   requirementBuses := [OP_BUS_ID]
   -- the tag pull adds no requirement
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ inst _ r _
+    intro t ht hQ _ inst _ r _
     simp only [add2Air, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl <;> simp [incXY, incYZ, push, OP_BUS_ID] at hQ
     exact BusTerm.assumes_requirements channels_tag rfl (by simp [tagPull]))
   requirementMsgs := add2Msgs
   groundBuses := [TAG_BUS_ID]
   requirementMsgs_complete := by
-    intro inst _ hg m hm _ hmsg
+    intro _ inst _ hg m hm _ hmsg
     obtain ⟨t, ht, ⟨-, r, hr, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hm
     · simp only [add2Air, List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl

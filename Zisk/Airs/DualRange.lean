@@ -102,9 +102,9 @@ are below `p`: row `i` pushes a pair in the ranges, whatever its multiplicity. -
 theorem dualRangeAir_soundness (busId min1 max1 min2 max2 : ℕ) (channels : Channels (ZMod p))
     (h_table : channels busId = (dualRange min1 max1 min2 max2).toRaw) (h1 : min1 ≤ max1)
     (h2 : min2 ≤ max2) (hp1 : max1 < p) (hp2 : max2 < p) :
-    (dualRangeAir busId min1 max1 min2 max2).Soundness channels [] fun _ => True := by
+    (dualRangeAir busId min1 max1 min2 max2).Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, dualRangeAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -126,7 +126,7 @@ theorem dualRangeAir_soundness (busId min1 max1 min2 max2 : ℕ) (channels : Cha
     generalize i / countB min2 max2 = q at *
     generalize i % countB min2 max2 = q' at *
     omega
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, dualRangeAir] at hx
   · intros
     trivial

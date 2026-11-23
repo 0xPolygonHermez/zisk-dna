@@ -249,9 +249,9 @@ below `p`: they are below `2³²`, so `2³² < p` suffices. -/
 theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p))
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (hp : 2 ^ 32 < p) :
-    binaryExtensionTableAir.Soundness channels [] fun _ => True := by
+    binaryExtensionTableAir.Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, binaryExtensionTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -283,7 +283,7 @@ theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show extTableC0 i < p by omega),
       Nat.mod_eq_of_lt (show extTableC1 i < p by omega)]
     exact ⟨hOp, hA, extTableOff i, hOff, extTableX i, hX, rfl, rfl, rfl, rfl⟩
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryExtensionTableAir] at hx
   · intros
     trivial

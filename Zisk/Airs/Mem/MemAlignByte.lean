@@ -306,16 +306,18 @@ theorem memAlignByteAir_row {channels : Channels (ZMod p)}
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) (hp : 2 ^ 32 < p)
-    {inst : Instance (ZMod p)} {buses : List ℕ} (hc : memAlignByteAir.ConstraintsHold inst)
-    (hg : memAlignByteAir.Guarantees channels buses inst)
+    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {buses : List ℕ}
+    (hc : memAlignByteAir.ConstraintsHold publics inst)
+    (hg : memAlignByteAir.Guarantees channels buses publics inst)
     (hbd : DUAL_RANGE_BYTE_BUS_ID ∈ buses) (hb8 : rangeBusId 0 (2 ^ 8 - 1) ∈ buses)
     (hb16 : rangeBusId 0 (2 ^ 16 - 1) ∈ buses) {i : ℕ} (hi : i < memAlignByteAir.N) :
     (rowOp inst i).Valid := by
   have hi' : i < memAlignByteAir.N := hi
-  have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignByteAir.env inst) i = inst.witness c i :=
+  have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignByteAir.env publics inst) i =
+    inst.witness c i :=
     Air.eval_witness_cur _ _ hi'
   have holds (e : Expr) (he : e ∈ memAlignByteAir.constraints) :
-      e.eval (memAlignByteAir.env inst) i = 0 := hc e he i hi'
+      e.eval (memAlignByteAir.env publics inst) i = 0 := hc e he i hi'
   -- the bits
   have bool (c : ℕ) (hx : boolean (.witness c 0) ∈ memAlignByteAir.constraints) :
       inst.witness c i = 0 ∨ inst.witness c i = 1 := by
@@ -399,18 +401,19 @@ theorem memAlignByteAir_row {channels : Channels (ZMod p)}
 
 /-- **What a row sends on the memory bus**: it pushes its byte op's access with multiplicity `sel`,
 pulls the word it reads with `-sel`, and the word it writes back with `-(sel * is_write)`. -/
-theorem memAlignByteAir_row_msgs (hp : 2 < p) {inst : Instance (ZMod p)}
-    (hc : memAlignByteAir.ConstraintsHold inst) {i : ℕ} (hi : i < memAlignByteAir.N) :
-    proveByte.eval (memAlignByteAir.env inst) i =
+theorem memAlignByteAir_row_msgs (hp : 2 < p) {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+    (hc : memAlignByteAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < memAlignByteAir.N) :
+    proveByte.eval (memAlignByteAir.env publics inst) i =
       ⟨MEMORY_BUS_ID, inst.witness 16 i, (rowOp inst i).msg⟩ ∧
-    loadWord.eval (memAlignByteAir.env inst) i =
+    loadWord.eval (memAlignByteAir.env publics inst) i =
       ⟨MEMORY_BUS_ID, -inst.witness 16 i,
         ByteOp.wordMsg false (rowOp inst i).addr (rowOp inst i).step (rowOp inst i).before⟩ ∧
-    storeWord.eval (memAlignByteAir.env inst) i =
+    storeWord.eval (memAlignByteAir.env publics inst) i =
       ⟨MEMORY_BUS_ID, -(inst.witness 16 i * inst.witness 12 i),
         ByteOp.wordMsg true (rowOp inst i).addr ((rowOp inst i).step + 1) (rowOp inst i).after⟩ := by
   have hi' : i < memAlignByteAir.N := hi
-  have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignByteAir.env inst) i = inst.witness c i :=
+  have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignByteAir.env publics inst) i =
+    inst.witness c i :=
     Air.eval_witness_cur _ _ hi'
   have bool (c : ℕ) (hx : boolean (.witness c 0) ∈ memAlignByteAir.constraints) :
       inst.witness c i = 0 ∨ inst.witness c i = 1 := by
@@ -452,7 +455,7 @@ end
 /-! ## What an instance proves -/
 
 section
-variable {p : ℕ} {inst : Instance (ZMod p)}
+variable {p : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
 
 open MemAlignByte
 
@@ -464,7 +467,7 @@ theorem memAlignByteAir_rowTerms : memAlignByteAir.rowTerms =
 
 /-- MemAlignByte has no bus term for the instance. -/
 theorem memAlignByteAir_instanceInteractions :
-    memAlignByteAir.instanceInteractions inst = [] := by
+    memAlignByteAir.instanceInteractions publics inst = [] := by
   simp [Air.instanceInteractions, Air.instanceTerms, memAlignByteAir, loadWord, storeWord,
     proveByte]
 
@@ -489,12 +492,12 @@ variable [Fact p.Prime]
 
 /-- On one row, MemAlignByte sends `m` on the memory bus with multiplicity 1 once if it pushes its
 access `m`, and with multiplicity -1 as many times as `m` is among the words it pulls. -/
-theorem memAlignByteAir_countP_row (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold inst)
+theorem memAlignByteAir_countP_row (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold publics inst)
     {i : ℕ} (hi : i < memAlignByteAir.N) (m : Array (ZMod p)) :
-    (memAlignByteAir.rowInteractions inst i).countP
+    (memAlignByteAir.rowInteractions publics inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
       (if inst.witness 16 i = 1 then [(rowOp inst i).msg] else []).count m ∧
-    (memAlignByteAir.rowInteractions inst i).countP
+    (memAlignByteAir.rowInteractions publics inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) =
       (if inst.witness 16 i = 1 then (rowOp inst i).wordMsgs else []).count m := by
   have hi' : i < memAlignByteAir.N := hi
@@ -519,12 +522,12 @@ theorem memAlignByteAir_countP_row (hp : 2 < p) (hc : memAlignByteAir.Constraint
 
 /-- An instance of MemAlignByte sends `m` on the memory bus with multiplicity 1 as many times as it
 pushes it, and with multiplicity -1 as many times as it pulls it. -/
-theorem memAlignByteAir_countP (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold inst)
+theorem memAlignByteAir_countP (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold publics inst)
     (m : Array (ZMod p)) :
-    (memAlignByteAir.interactions inst).countP
+    (memAlignByteAir.interactions publics inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
       (MemAlignByte.pushes MEMORY_BUS_ID inst).count m ∧
-    (memAlignByteAir.interactions inst).countP
+    (memAlignByteAir.interactions publics inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) =
       (MemAlignByte.pulls MEMORY_BUS_ID inst).count m := by
   have row (i : ℕ) (hi : i ∈ List.range memAlignByteAir.N) :=
@@ -544,10 +547,11 @@ theorem memAlignByteAir_countP (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHol
 multiplicities `0`, `1` and `-1` only: it pushes the accesses of its byte ops and pulls their
 words. -/
 theorem memAlignByteAir_ledger (hp : 2 < p) {bus : ℕ} (hbus : bus ∈ [MEMORY_BUS_ID])
-    (hc : memAlignByteAir.ConstraintsHold inst) :
-    UnitMultsOn bus (memAlignByteAir.interactions inst) ∧
-    (pushesOn bus (memAlignByteAir.interactions inst)).Perm (MemAlignByte.pushes bus inst) ∧
-    (pullsOn bus (memAlignByteAir.interactions inst)).Perm (MemAlignByte.pulls bus inst) := by
+    (hc : memAlignByteAir.ConstraintsHold publics inst) :
+    UnitMultsOn bus (memAlignByteAir.interactions publics inst) ∧
+    (pushesOn bus (memAlignByteAir.interactions publics inst)).Perm (MemAlignByte.pushes bus inst) ∧
+    (pullsOn bus (memAlignByteAir.interactions publics inst)).Perm
+        (MemAlignByte.pulls bus inst) := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hbus
   subst hbus
   refine ⟨?_, ?_, ?_⟩
@@ -599,11 +603,13 @@ theorem memAlignByteAir_requirements (channels : Channels (ZMod p))
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
-    (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (inst : Instance (ZMod p))
-    (hc : memAlignByteAir.ConstraintsHold inst) :
-    memAlignByteAir.Requirements channels inst := by
+    (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (publics : ℕ → ZMod p)
+    (inst : Instance (ZMod p))
+    (hc : memAlignByteAir.ConstraintsHold publics inst) :
+    memAlignByteAir.Requirements channels publics inst := by
   intro x hx
-  refine Air.requirements_of_terms (Q := []) (fun t ht _ inst _ i _ => ?_) inst hc x hx (by simp)
+  refine Air.requirements_of_terms (Q := []) (fun t ht _ _ inst _ i _ => ?_) publics inst hc
+    x hx (by simp)
   simp only [memAlignByteAir, List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
@@ -619,9 +625,10 @@ theorem memAlignByteAir_soundness (channels : Channels (ZMod p))
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
     memAlignByteAir.Soundness channels
-      [DUAL_RANGE_BYTE_BUS_ID, rangeBusId 0 (2 ^ 8 - 1), rangeBusId 0 (2 ^ 16 - 1)] (MemAlignByteSpec) := by
-  intro inst hc hg
-  refine ⟨memAlignByteAir_requirements channels h_byte h8 h16 h_mem inst hc,
+      [DUAL_RANGE_BYTE_BUS_ID, rangeBusId 0 (2 ^ 8 - 1), rangeBusId 0 (2 ^ 16 - 1)] fun _ =>
+          MemAlignByteSpec := by
+  intro publics inst hc hg
+  refine ⟨memAlignByteAir_requirements channels h_byte h8 h16 h_mem publics inst hc,
     MemAlignByte.ops inst, ?_, by simp [MemAlignByte.pushes], by simp [MemAlignByte.pulls]⟩
   intro op hop
   simp only [MemAlignByte.ops, List.mem_flatMap, List.mem_range] at hop
@@ -640,16 +647,16 @@ def memAlignByteFormal (channels : Channels (ZMod p))
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
     FormalAir (ZMod p) channels where
   air := memAlignByteAir
-  Spec := MemAlignByteSpec
+  Spec _ := MemAlignByteSpec
   guaranteeBuses := [DUAL_RANGE_BYTE_BUS_ID, rangeBusId 0 (2 ^ 8 - 1), rangeBusId 0 (2 ^ 16 - 1)]
   soundness := memAlignByteAir_soundness channels h_byte h8 h16 h_mem hp
   requirementBuses := []
-  requirementBuses_complete inst hc x hx _ :=
-    memAlignByteAir_requirements channels h_byte h8 h16 h_mem inst hc x hx
+  requirementBuses_complete publics inst hc x hx _ :=
+    memAlignByteAir_requirements channels h_byte h8 h16 h_mem publics inst hc x hx
   countedBuses := [MEMORY_BUS_ID]
-  pushes := MemAlignByte.pushes
-  pulls := MemAlignByte.pulls
-  ledger _ hbus _ hc _ := memAlignByteAir_ledger (by omega) hbus hc
+  pushes bus _ := MemAlignByte.pushes bus
+  pulls bus _ := MemAlignByte.pulls bus
+  ledger _ hbus _ _ hc _ := memAlignByteAir_ledger (by omega) hbus hc
 
 end
 

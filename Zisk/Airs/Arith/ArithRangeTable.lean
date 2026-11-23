@@ -198,9 +198,9 @@ pushes `[RANGE_ID, RANGE_VALUES]`, a value in the range of its slot, or a carry,
 multiplicity. Its slots and values are natural numbers read back from the field, below `2¹⁶`. -/
 theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
-    arithRangeTableAir.Soundness channels [] fun _ => True := by
+    arithRangeTableAir.Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, arithRangeTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_range rfl rfl
@@ -219,7 +219,7 @@ theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
       right
       rw [Nat.mod_eq_of_lt (by rw [hc]; simp [ARITH_RANGE_CARRY]; omega)]
       exact ⟨hc, _, h1, h2, rfl⟩
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, arithRangeTableAir] at hx
   · intros
     trivial

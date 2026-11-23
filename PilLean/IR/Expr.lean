@@ -8,8 +8,7 @@ The constraint language of an AIR, as data. Constants are integers, so the IR do
 on a field.
 
 Column references carry a signed row offset: `witness c k` reads witness column `c` at row
-`i + k`, wrapping around the table, so `k = 1` reads the next row and `k = -1` the previous
-one.
+`i + k`, wrapping around the table.
 -/
 
 namespace PilLean

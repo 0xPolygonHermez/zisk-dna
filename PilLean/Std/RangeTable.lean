@@ -104,9 +104,9 @@ def rangeTableAir (min max N : ℕ) : Air where
 theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (h_le : min ≤ max) (hp : max < p) :
-    (rangeTableAir min max N).Soundness channels [] fun _ => True := by
+    (rangeTableAir min max N).Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, rangeTableAir] at hx
     subst hx
     show Interaction.Requirements (channels (rangeBusId min max)) _ _
@@ -118,7 +118,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     have hlt : rangeValue min max i < p := by omega
     simp [BusTerm.eval, Channel.toRaw, rangeChannel, Interaction.msgVector, Air.env, r,
       Nat.mod_eq_of_lt hlt, hmem]
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, rangeTableAir] at hx
   · intros
     trivial

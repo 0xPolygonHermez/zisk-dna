@@ -364,9 +364,9 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
     (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) :
     (memAir N).Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
-      (fun inst => MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst) := by
+      (fun _ inst => MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst) := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i _ x hx
+  · intro _ inst _ _ i _ x hx
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -376,7 +376,7 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
       | exact rangeCheck_requirements h22 _ _ _
       | exact BusTerm.counted_requirements h_mem
       | simp [pullStart, pushEnd] at hs
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -384,7 +384,7 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
     all_goals first
       | exact BusTerm.counted_requirements h_cont
       | simp [proveAccess] at hs
-  · intro inst hc hg
+  · intro _ inst hc hg
     have range (t : BusTerm) (ht : t ∈ (memAir N).rowTerms) := Air.guarantees_of_rowTerm hg ht
     refine ⟨fun i hi => ?_, fun hN => ?_, fun hN => ?_⟩
     · have hi' : i < (memAir N).N := hi
@@ -469,15 +469,15 @@ def Carries : Option (MemAccess (ZMod p × ZMod p)) → ZMod p → ZMod p → ZM
   | some x, a, s, v0, v1 =>
     x.addr < 2 ^ 32 ∧ x.step < 2 ^ 39 ∧ a = x.addr ∧ s = x.step ∧ (v0, v1) = x.value
 
-variable {N : ℕ} {inst : Instance (ZMod p)}
+variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
 
 /-- The first fixed column of Mem is `SEGMENT_L1`, `1` on the first row only. -/
 theorem hL1 : (memAir N).fixed[0]? = some firstRow := rfl
 
 /-- `previous_addr` is `padding_addr`, less `is_first_segment` on the first row. -/
 theorem eval_previousAddr {i : ℕ} (hi : i < N) :
-    previousAddr.eval ((memAir N).env inst) i =
-      paddingAddr.eval ((memAir N).env inst) i - if i = 0 then inst.airval 1 else 0 := by
+    previousAddr.eval ((memAir N).env publics inst) i =
+      paddingAddr.eval ((memAir N).env publics inst) i - if i = 0 then inst.airval 1 else 0 := by
   have hi' : i < (memAir N).N := hi
   simp only [previousAddr, paddingAddr, L1, isFirst, segmentPreviousAddr, Expr.eval_add',
     Expr.eval_mul',
@@ -486,10 +486,12 @@ theorem eval_previousAddr {i : ℕ} (hi : i < N) :
 
 /-- On the row after `i`, the previous address, step and value are row `i`'s. -/
 theorem eval_prev_succ {i : ℕ} (hi : i + 1 < N) :
-    paddingAddr.eval ((memAir N).env inst) (i + 1) = addr.eval ((memAir N).env inst) i ∧
-      previousStep.eval ((memAir N).env inst) (i + 1) = step.eval ((memAir N).env inst) i ∧
-      ∀ k, (previousValue k).eval ((memAir N).env inst) (i + 1) =
-        (value k).eval ((memAir N).env inst) i := by
+    paddingAddr.eval ((memAir N).env publics inst) (i + 1) =
+        addr.eval ((memAir N).env publics inst) i ∧
+      previousStep.eval ((memAir N).env publics inst) (i + 1) =
+          step.eval ((memAir N).env publics inst) i ∧
+      ∀ k, (previousValue k).eval ((memAir N).env publics inst) (i + 1) =
+        (value k).eval ((memAir N).env publics inst) i := by
   have hi' : i + 1 < (memAir N).N := hi
   have hi'' : i < (memAir N).N := by simp [memAir]; omega
   refine ⟨?_, ?_, fun k => ?_⟩ <;>
@@ -499,9 +501,9 @@ theorem eval_prev_succ {i : ℕ} (hi : i + 1 < N) :
 
 /-- On the first row, the previous address, step and value are the segment's. -/
 theorem eval_prev_zero (hN : 0 < N) :
-    paddingAddr.eval ((memAir N).env inst) 0 = inst.airval 5 ∧
-      previousStep.eval ((memAir N).env inst) 0 = inst.airval 6 ∧
-      ∀ k, (previousValue k).eval ((memAir N).env inst) 0 = inst.airval (3 + k) := by
+    paddingAddr.eval ((memAir N).env publics inst) 0 = inst.airval 5 ∧
+      previousStep.eval ((memAir N).env publics inst) 0 = inst.airval 6 ∧
+      ∀ k, (previousValue k).eval ((memAir N).env publics inst) 0 = inst.airval (3 + k) := by
   have h0 : 0 < (memAir N).N := hN
   refine ⟨?_, ?_, fun k => ?_⟩ <;>
     simp [paddingAddr, previousStep, previousValue, segmentPreviousAddr, segmentPreviousStep,
@@ -510,13 +512,13 @@ theorem eval_prev_zero (hN : 0 < N) :
 
 /-- What the address reads on row `i`. -/
 theorem eval_addr {i : ℕ} (hi : i < N) :
-    addr.eval ((memAir N).env inst) i = (addrVal inst i : ZMod p) := by
+    addr.eval ((memAir N).env publics inst) i = (addrVal inst i : ZMod p) := by
   have hi' : i < (memAir N).N := hi
   simp [addr, addrVal, Air.eval_witness_cur _ _ hi']
 
 /-- What the step reads on row `i`. -/
 theorem eval_stepExpr {i : ℕ} (hi : i < N) :
-    step.eval ((memAir N).env inst) i = (stepVal inst i : ZMod p) := by
+    step.eval ((memAir N).env publics inst) i = (stepVal inst i : ZMod p) := by
   have hi' : i < (memAir N).N := hi
   simp [step, stepVal, Air.eval_witness_cur _ _ hi']
 
@@ -552,24 +554,25 @@ theorem Mode.mono {x : Option (MemAccess (ZMod p × ZMod p))} {a s v0 v1 : ZMod 
 /-- One row of the log: if the log keeps it, its access follows on from `x`, the last access kept;
 either way it carries where the log stands after it. A selected row's address is below `2³²`, and
 a write's step below `2³⁹`, which the region checks and the memory bus give. -/
-theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold inst)
+theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).ConstraintsHold publics inst)
     (hb : MemBounds N inst) {i : ℕ} (hi : i < N)
     (haddr : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32)
     (hwrite : inst.witness 6 i = 1 → inst.witness 5 i = 1 → stepVal inst i < 2 ^ 39)
     {x : Option (MemAccess (ZMod p × ZMod p))}
-    (hx : Mode x (paddingAddr.eval ((memAir N).env inst) i)
-      (previousStep.eval ((memAir N).env inst) i) ((previousValue 0).eval ((memAir N).env inst) i)
-      ((previousValue 1).eval ((memAir N).env inst) i) (2 ^ 39 + i * 2 ^ 38))
+    (hx : Mode x (paddingAddr.eval ((memAir N).env publics inst) i)
+      (previousStep.eval ((memAir N).env publics inst) i)
+          ((previousValue 0).eval ((memAir N).env publics inst) i)
+      ((previousValue 1).eval ((memAir N).env publics inst) i) (2 ^ 39 + i * 2 ^ 38))
     (hf : i = 0 → inst.airval 1 = 1 → x = none) :
     (Kept inst i → MemAccess.Follows (0, 0) x (access inst i)) ∧
       Mode (if Kept inst i then some (access inst i) else x)
-        (addr.eval ((memAir N).env inst) i) (step.eval ((memAir N).env inst) i)
+        (addr.eval ((memAir N).env publics inst) i) (step.eval ((memAir N).env publics inst) i)
         (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) := by
   have hi' : i < (memAir N).N := hi
   have holds (e : Expr) (he : e ∈ (memAir N).constraints) :
-      e.eval ((memAir N).env inst) i = 0 := hc e he i hi'
+      e.eval ((memAir N).env publics inst) i = 0 := hc e he i hi'
   have bool (x : Expr) (hx : boolean x ∈ (memAir N).constraints) :
-      x.eval ((memAir N).env inst) i = 0 ∨ x.eval ((memAir N).env inst) i = 1 := by
+      x.eval ((memAir N).env publics inst) i = 0 ∨ x.eval ((memAir N).env publics inst) i = 1 := by
     have e := holds _ hx
     simp only [boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
       Int.cast_zero, sub_zero] at e
@@ -583,9 +586,9 @@ theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).Constraints
     simpa [isFirst] using bool isFirst (by simp [memAir])
   simp only [isAccess, addrChanges, wr, Air.eval_witness_cur _ _ hi'] at hsel hac hwr
   obtain ⟨b9, b10⟩ := hb i hi
-  have eA := eval_addr (inst := inst) hi
-  have eS := eval_stepExpr (inst := inst) hi
-  have ePA := eval_previousAddr (inst := inst) hi
+  have eA := eval_addr (publics := publics) (inst := inst) hi
+  have eS := eval_stepExpr (publics := publics) (inst := inst) hi
+  have ePA := eval_previousAddr (publics := publics) (inst := inst) hi
   -- the constraints of the row
   have inc := holds increment (by simp [memAir])
   have same := holds sameAddr (by simp [memAir])
@@ -607,10 +610,10 @@ theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).Constraints
   have eD : inst.witness 7 i + ((2 ^ 22 : ℤ) : ZMod p) * inst.witness 8 i = (d : ZMod p) := by
     simp [hd]
   rw [eD] at inc
-  set pA := paddingAddr.eval ((memAir N).env inst) i
-  set pS := previousStep.eval ((memAir N).env inst) i
-  set pV0 := (previousValue 0).eval ((memAir N).env inst) i
-  set pV1 := (previousValue 1).eval ((memAir N).env inst) i
+  set pA := paddingAddr.eval ((memAir N).env publics inst) i
+  set pS := previousStep.eval ((memAir N).env publics inst) i
+  set pV0 := (previousValue 0).eval ((memAir N).env publics inst) i
+  set pV1 := (previousValue 1).eval ((memAir N).env publics inst) i
   rcases hsel with h0 | h1
   · -- padding: the row repeats where the log stands
     have hk : ¬ Kept inst i := fun h => by rw [h.1] at h0; exact one_ne_zero h0
@@ -639,7 +642,7 @@ theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).Constraints
     simp only [hw, sub_zero, one_mul] at rd0 rd1
     exact ⟨sub_eq_zero.1 rd0, sub_eq_zero.1 rd1⟩
   -- the previous address, unless this is the very first row
-  have hprevA (hx' : x ≠ none) : previousAddr.eval ((memAir N).env inst) i = pA := by
+  have hprevA (hx' : x ≠ none) : previousAddr.eval ((memAir N).env publics inst) i = pA := by
     rw [ePA]
     split_ifs with hi0
     · rcases hfirst with h | h
@@ -648,13 +651,13 @@ theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).Constraints
     · rw [sub_zero]
   -- the row, if kept, carries itself
   have carry (hs : stepVal inst i < 2 ^ 39) : Mode (some (access inst i))
-      (addr.eval ((memAir N).env inst) i) (step.eval ((memAir N).env inst) i)
+      (addr.eval ((memAir N).env publics inst) i) (step.eval ((memAir N).env publics inst) i)
       (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) :=
     .inl ⟨by simpa [access] using hA, by simpa [access] using hs, eA, eS, rfl⟩
   -- the row, if dropped, is a read of 0 at a new address above the log
   have fresh (hs : ¬ stepVal inst i < 2 ^ 39) (e3 : inst.witness 3 i = 0)
       (e4 : inst.witness 4 i = 0) (hlow : ∀ y, x = some y → y.addr < addrVal inst i) :
-      Mode x (addr.eval ((memAir N).env inst) i) (step.eval ((memAir N).env inst) i)
+      Mode x (addr.eval ((memAir N).env publics inst) i) (step.eval ((memAir N).env publics inst) i)
         (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) :=
     .inr (.inr ⟨by rw [eS, ZMod.val_natCast_of_lt hSp]; omega, e3, e4, addrVal inst i, hA, eA,
       hlow⟩)
@@ -666,7 +669,7 @@ theorem row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).Constraints
       have := first
       simp only [↓reduceIte, mul_one, ha0, sub_zero] at this
       exact this
-    have hpa : previousAddr.eval ((memAir N).env inst) i = pA := by
+    have hpa : previousAddr.eval ((memAir N).env publics inst) i = pA := by
       rw [ePA]
       split_ifs with hi0
       · rw [hf0 hi0, sub_zero]
@@ -802,7 +805,8 @@ if it is the first segment, then the accesses it keeps follow on from `x`, and i
 where the log stands after them. Its selected rows' addresses are below `2³²`, its writes' steps
 below `2³⁹`, and the step it hands on below `2³⁸`: so a run of reads it drops ends within it. -/
 theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
-    (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) (hlast : MemLastStep N inst)
+    (hc : (memAir N).ConstraintsHold publics inst) (hb : MemBounds N inst)
+    (hlast : MemLastStep N inst)
     (haddr : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32)
     (hwrite : ∀ i < N, inst.witness 6 i = 1 → inst.witness 5 i = 1 → stepVal inst i < 2 ^ 39)
     {x : Option (MemAccess (ZMod p × ZMod p))}
@@ -813,13 +817,13 @@ theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
         (inst.airval 7) (inst.airval 8) := by
   -- one more row: its access, if kept, follows on, and it carries where the log stands
   have extend (j : ℕ) (hj : j < N) (ih : LogFrom (0, 0) x (keptAccesses j inst) ∧
-      Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env inst) j)
-        (previousStep.eval ((memAir N).env inst) j)
-        ((previousValue 0).eval ((memAir N).env inst) j)
-        ((previousValue 1).eval ((memAir N).env inst) j) (2 ^ 39 + j * 2 ^ 38)) :
+      Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env publics inst) j)
+        (previousStep.eval ((memAir N).env publics inst) j)
+        ((previousValue 0).eval ((memAir N).env publics inst) j)
+        ((previousValue 1).eval ((memAir N).env publics inst) j) (2 ^ 39 + j * 2 ^ 38)) :
       LogFrom (0, 0) x (keptAccesses (j + 1) inst) ∧
-        Mode ((keptAccesses (j + 1) inst).getLast?.or x) (addr.eval ((memAir N).env inst) j)
-          (step.eval ((memAir N).env inst) j) (inst.witness 3 j) (inst.witness 4 j)
+        Mode ((keptAccesses (j + 1) inst).getLast?.or x) (addr.eval ((memAir N).env publics inst) j)
+          (step.eval ((memAir N).env publics inst) j) (inst.witness 3 j) (inst.witness 4 j)
           (2 ^ 39 + (j + 1) * 2 ^ 38) := by
     obtain ⟨hlog, hmode⟩ := ih
     have hf' : j = 0 → inst.airval 1 = 1 → (keptAccesses j inst).getLast?.or x = none := by
@@ -834,20 +838,20 @@ theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
       exact ⟨⟨hlog, trivial⟩, hmode'⟩
   -- row by row, from where the segment starts
   have key : ∀ j < N, LogFrom (0, 0) x (keptAccesses j inst) ∧
-      Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env inst) j)
-        (previousStep.eval ((memAir N).env inst) j)
-        ((previousValue 0).eval ((memAir N).env inst) j)
-        ((previousValue 1).eval ((memAir N).env inst) j) (2 ^ 39 + j * 2 ^ 38) := by
+      Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env publics inst) j)
+        (previousStep.eval ((memAir N).env publics inst) j)
+        ((previousValue 0).eval ((memAir N).env publics inst) j)
+        ((previousValue 1).eval ((memAir N).env publics inst) j) (2 ^ 39 + j * 2 ^ 38) := by
     intro j
     induction j with
     | zero =>
       intro _
-      obtain ⟨e1, e2, e3⟩ := eval_prev_zero (inst := inst) hN
+      obtain ⟨e1, e2, e3⟩ := eval_prev_zero (publics := publics) (inst := inst) hN
       rw [e1, e2, e3 0, e3 1]
       exact ⟨trivial, .inl (by simpa [keptAccesses] using hx)⟩
     | succ j ih =>
       intro hj
-      obtain ⟨e1, e2, e3⟩ := eval_prev_succ (inst := inst) hj
+      obtain ⟨e1, e2, e3⟩ := eval_prev_succ (publics := publics) (inst := inst) hj
       rw [e1, e2, e3 0, e3 1]
       simpa [value, Air.eval_witness_cur _ _ (show j < (memAir N).N by simp [memAir]; omega)]
         using extend j (by omega) (ih (by omega))
@@ -855,11 +859,11 @@ theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
   obtain ⟨hlog, hmode⟩ := extend (N - 1) (by omega) (key (N - 1) (by omega))
   rw [Nat.sub_add_cancel hN] at hlog hmode
   have hl : N - 1 < (memAir N).N := by simp [memAir]; omega
-  have hLN : LN.eval ((memAir N).env inst) (N - 1) = 1 := by
+  have hLN : LN.eval ((memAir N).env publics inst) (N - 1) = 1 := by
     rw [LN, eval_firstRow_next hL1 hl]
     simp [memAir]
   have last (e : Expr) (he : e ∈ (memAir N).constraints) :
-      e.eval ((memAir N).env inst) (N - 1) = 0 := hc e he (N - 1) hl
+      e.eval ((memAir N).env publics inst) (N - 1) = 0 := hc e he (N - 1) hl
   have la := last lastAddrEq (by simp [memAir])
   have ls := last lastStepEq (by simp [memAir])
   have lv0 := last (lastValueEq 0) (by simp [memAir])
@@ -892,19 +896,19 @@ def entries (N : ℕ) (inst : Instance (ZMod p)) : List (ℕ × ZMod p) := (acce
 
 /-- One row of the clock: a selected row may follow the access before it, `(a, s)`; a padding row
 repeats it. -/
-theorem row_entry (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) {i : ℕ}
+theorem row_entry (hc : (memAir N).ConstraintsHold publics inst) (hb : MemBounds N inst) {i : ℕ}
     (hi : i < N) (haddr : inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32) {a : ℕ} {s : ZMod p}
-    (ha : a < 2 ^ 32) (hpa : paddingAddr.eval ((memAir N).env inst) i = (a : ZMod p))
-    (hps : previousStep.eval ((memAir N).env inst) i = s) (hf : i = 0 → inst.airval 1 = 0)
+    (ha : a < 2 ^ 32) (hpa : paddingAddr.eval ((memAir N).env publics inst) i = (a : ZMod p))
+    (hps : previousStep.eval ((memAir N).env publics inst) i = s) (hf : i = 0 → inst.airval 1 = 0)
     (hp : 2 ^ 40 < p) :
     (inst.witness 6 i = 1 → StepFollows (a, s) (addrVal inst i, inst.witness 1 i)) ∧
-      (inst.witness 6 i = 0 → addr.eval ((memAir N).env inst) i = (a : ZMod p) ∧
-        step.eval ((memAir N).env inst) i = s) := by
+      (inst.witness 6 i = 0 → addr.eval ((memAir N).env publics inst) i = (a : ZMod p) ∧
+        step.eval ((memAir N).env publics inst) i = s) := by
   have hi' : i < (memAir N).N := hi
   have holds (e : Expr) (he : e ∈ (memAir N).constraints) :
-      e.eval ((memAir N).env inst) i = 0 := hc e he i hi'
+      e.eval ((memAir N).env publics inst) i = 0 := hc e he i hi'
   have bool (x : Expr) (hx : boolean x ∈ (memAir N).constraints) :
-      x.eval ((memAir N).env inst) i = 0 ∨ x.eval ((memAir N).env inst) i = 1 := by
+      x.eval ((memAir N).env publics inst) i = 0 ∨ x.eval ((memAir N).env publics inst) i = 1 := by
     have e := holds _ hx
     simp only [boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
       Int.cast_zero, sub_zero] at e
@@ -914,8 +918,8 @@ theorem row_entry (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst)
   have hac := bool addrChanges (by simp [memAir])
   simp only [addrChanges, Air.eval_witness_cur _ _ hi'] at hac
   obtain ⟨b9, b10⟩ := hb i hi
-  have eA := eval_addr (inst := inst) hi
-  have ePA := eval_previousAddr (inst := inst) hi
+  have eA := eval_addr (publics := publics) (inst := inst) hi
+  have ePA := eval_previousAddr (publics := publics) (inst := inst) hi
   have inc := holds increment (by simp [memAir])
   have same := holds sameAddr (by simp [memAir])
   have pa := holds padAddr (by simp [memAir])
@@ -928,12 +932,12 @@ theorem row_entry (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst)
   have eD : inst.witness 7 i + ((2 ^ 22 : ℤ) : ZMod p) * inst.witness 8 i = (d : ZMod p) := by
     simp [hd]
   rw [eD] at inc
-  have hpA : previousAddr.eval ((memAir N).env inst) i = (a : ZMod p) := by
+  have hpA : previousAddr.eval ((memAir N).env publics inst) i = (a : ZMod p) := by
     rw [ePA, hpa]
     split_ifs with hi0
     · rw [hf hi0, sub_zero]
     · rw [sub_zero]
-  have eS : step.eval ((memAir N).env inst) i = inst.witness 1 i := by
+  have eS : step.eval ((memAir N).env publics inst) i = inst.witness 1 i := by
     simp [step, Air.eval_witness_cur _ _ hi']
   refine ⟨fun h1 => ?_, fun h0 => ?_⟩
   · have hA := haddr h1
@@ -963,7 +967,7 @@ theorem accesses_succ (inst : Instance (ZMod p)) (j : ℕ) :
 /-- **A segment of the clock.** If a Mem instance starts after the access `prev`, or at the start
 of the log if `prev = none`, its accesses may each follow the one before, and it hands on the last
 of them, at an address below `2³²`. -/
-theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).ConstraintsHold inst)
+theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).ConstraintsHold publics inst)
     (hb : MemBounds N inst) (haddr : ∀ i < N, inst.witness 6 i = 1 → addrVal inst i < 2 ^ 32)
     {prev : Option (ℕ × ZMod p)}
     (hprev : ∀ e, prev = some e →
@@ -981,16 +985,16 @@ theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
   have extend (j : ℕ) (hj : j < N)
       (ih : (prev.toList ++ entries j inst).IsChain StepFollows ∧
         ∀ e, (prev.toList ++ entries j inst).getLast? = some e →
-          paddingAddr.eval ((memAir N).env inst) j = (e.1 : ZMod p) ∧
-            previousStep.eval ((memAir N).env inst) j = e.2 ∧ e.1 < 2 ^ 32 ∧
+          paddingAddr.eval ((memAir N).env publics inst) j = (e.1 : ZMod p) ∧
+            previousStep.eval ((memAir N).env publics inst) j = e.2 ∧ e.1 < 2 ^ 32 ∧
             (j = 0 → inst.airval 1 = 0)) :
       (prev.toList ++ entries (j + 1) inst).IsChain StepFollows ∧
         ∀ e, (prev.toList ++ entries (j + 1) inst).getLast? = some e →
-          addr.eval ((memAir N).env inst) j = (e.1 : ZMod p) ∧
-            step.eval ((memAir N).env inst) j = e.2 ∧ e.1 < 2 ^ 32 := by
+          addr.eval ((memAir N).env publics inst) j = (e.1 : ZMod p) ∧
+            step.eval ((memAir N).env publics inst) j = e.2 ∧ e.1 < 2 ^ 32 := by
     obtain ⟨hch, hlast⟩ := ih
-    have eA := eval_addr (inst := inst) hj
-    have eS : step.eval ((memAir N).env inst) j = inst.witness 1 j := by
+    have eA := eval_addr (publics := publics) (inst := inst) hj
+    have eS : step.eval ((memAir N).env publics inst) j = inst.witness 1 j := by
       simp [step, Air.eval_witness_cur _ _ (show j < (memAir N).N from hj)]
     have hsel : inst.witness 6 j = 0 ∨ inst.witness 6 j = 1 := by
       have e := hc (boolean isAccess) (by simp [memAir]) j hj
@@ -1023,14 +1027,14 @@ theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
   -- row by row
   have key : ∀ j < N, (prev.toList ++ entries j inst).IsChain StepFollows ∧
       ∀ e, (prev.toList ++ entries j inst).getLast? = some e →
-        paddingAddr.eval ((memAir N).env inst) j = (e.1 : ZMod p) ∧
-          previousStep.eval ((memAir N).env inst) j = e.2 ∧ e.1 < 2 ^ 32 ∧
+        paddingAddr.eval ((memAir N).env publics inst) j = (e.1 : ZMod p) ∧
+          previousStep.eval ((memAir N).env publics inst) j = e.2 ∧ e.1 < 2 ^ 32 ∧
           (j = 0 → inst.airval 1 = 0) := by
     intro j
     induction j with
     | zero =>
       intro _
-      obtain ⟨e1, e2, -⟩ := eval_prev_zero (inst := inst) hN
+      obtain ⟨e1, e2, -⟩ := eval_prev_zero (publics := publics) (inst := inst) hN
       refine ⟨by cases prev <;> simp [entries, accesses], fun e he => ?_⟩
       cases hpr : prev with
       | none => simp [hpr, entries, accesses] at he
@@ -1041,7 +1045,7 @@ theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
         exact ⟨e1.trans h5, e2.trans h6, h1, fun _ => hf⟩
     | succ j ih =>
       intro hj
-      obtain ⟨e1, e2, -⟩ := eval_prev_succ (inst := inst) hj
+      obtain ⟨e1, e2, -⟩ := eval_prev_succ (publics := publics) (inst := inst) hj
       obtain ⟨hch, hl⟩ := extend j (by omega) (ih (by omega))
       refine ⟨hch, fun e he => ?_⟩
       obtain ⟨a1, a2, a3⟩ := hl e he
@@ -1051,7 +1055,7 @@ theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
   refine ⟨hch, fun e he => ?_⟩
   obtain ⟨a1, a2, a3⟩ := hl e he
   have hl' : N - 1 < (memAir N).N := by simp [memAir]; omega
-  have hLN : LN.eval ((memAir N).env inst) (N - 1) = 1 := by
+  have hLN : LN.eval ((memAir N).env publics inst) (N - 1) = 1 := by
     rw [LN, eval_firstRow_next hL1 hl']
     simp [memAir]
   have la := hc lastAddrEq (by simp [memAir]) (N - 1) hl'
@@ -1063,14 +1067,14 @@ theorem memAir_entries (hp : 2 ^ 40 < p) (hN : 0 < N) (hc : (memAir N).Constrain
 
 /-- **One row of addresses.** Each row's address is the address before it, the segment's on the
 first row, plus at most `2³⁸`: the log only goes up, by bounded increments. -/
-theorem addr_step (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) {i : ℕ}
+theorem addr_step (hc : (memAir N).ConstraintsHold publics inst) (hb : MemBounds N inst) {i : ℕ}
     (hi : i < N) : ∃ δ : ℕ, δ ≤ 2 ^ 38 ∧
       inst.witness 0 i = (if i = 0 then inst.airval 5 else inst.witness 0 (i - 1)) + δ := by
   have hi' : i < (memAir N).N := hi
   have holds (e : Expr) (he : e ∈ (memAir N).constraints) :
-      e.eval ((memAir N).env inst) i = 0 := hc e he i hi'
+      e.eval ((memAir N).env publics inst) i = 0 := hc e he i hi'
   have bool (x : Expr) (hx : boolean x ∈ (memAir N).constraints) :
-      x.eval ((memAir N).env inst) i = 0 ∨ x.eval ((memAir N).env inst) i = 1 := by
+      x.eval ((memAir N).env publics inst) i = 0 ∨ x.eval ((memAir N).env publics inst) i = 1 := by
     have e := holds _ hx
     simp only [boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
       Int.cast_zero, sub_zero] at e
@@ -1088,14 +1092,14 @@ theorem addr_step (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst)
     · exact .inr (sub_eq_zero.1 h).symm
   simp only [isAccess, addrChanges, Air.eval_witness_cur _ _ hi'] at hsel hac
   -- the address before: the previous row's, or the segment's
-  have hpad : paddingAddr.eval ((memAir N).env inst) i =
+  have hpad : paddingAddr.eval ((memAir N).env publics inst) i =
       if i = 0 then inst.airval 5 else inst.witness 0 (i - 1) := by
     split_ifs with h0
     · subst h0; exact (eval_prev_zero hi).1
     · obtain ⟨j, rfl⟩ : ∃ j, i = j + 1 := ⟨i - 1, by omega⟩
       rw [(eval_prev_succ hi).1]
       simp [addr, Air.eval_witness_cur _ _ (show j < (memAir N).N by simp [memAir]; omega)]
-  have ePA := eval_previousAddr (inst := inst) hi
+  have ePA := eval_previousAddr (publics := publics) (inst := inst) hi
   rw [hpad] at ePA
   have inc := holds increment (by simp [memAir])
   have same := holds sameAddr (by simp [memAir])
@@ -1147,7 +1151,7 @@ address is at most the region's last word, `2²⁹ - 1`: it is the segment's sta
 plus the increments so far, and the last row's, `segment_last_addr`, is at most `2²⁹ - 1` by the
 region check, without wrapping around the field. -/
 theorem addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
-    (hc : (memAir N).ConstraintsHold inst) (hb : MemBounds N inst) (hr : MemRegion N inst) :
+    (hc : (memAir N).ConstraintsHold publics inst) (hb : MemBounds N inst) (hr : MemRegion N inst) :
     ∀ i < N, addrVal inst i ≤ 2 ^ 29 - 1 := by
   obtain ⟨B, E, hB, hE, eB, eE⟩ := hr hN
   -- row `i` is the start plus `s ≤ (i + 1) · 2³⁸`, and every row before it the start plus less
@@ -1174,7 +1178,7 @@ theorem addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
   obtain ⟨s, hs, e, hall⟩ := mono (N - 1) (by omega)
   -- the last row is `segment_last_addr`
   have hl : N - 1 < (memAir N).N := by simp [memAir]; omega
-  have hLN : LN.eval ((memAir N).env inst) (N - 1) = 1 := by
+  have hLN : LN.eval ((memAir N).env publics inst) (N - 1) = 1 := by
     rw [LN, eval_firstRow_next hL1 hl]
     simp [memAir]
   have la := hc lastAddrEq (by simp [memAir]) (N - 1) hl
@@ -1248,7 +1252,7 @@ theorem sum_map_ite_eq_countP {α : Type} (l : List α) (q : α → Bool) :
     omega
 
 section
-variable {N : ℕ} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
+variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
 
 /-- The row terms of Mem. -/
 theorem memAir_rowTerms :
@@ -1260,8 +1264,9 @@ theorem memAir_rowTerms :
   simp [Air.rowTerms, memAir, Mem.proveAccess, Mem.pullStart, Mem.pushEnd]
 
 /-- Every interaction of Mem on the memory bus is the access of a row. -/
-theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions inst) (h_bus : x.busId = MEMORY_BUS_ID) :
-    ∃ i < N, x = Mem.proveAccess.eval ((memAir N).env inst) i := by
+theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions publics inst)
+    (h_bus : x.busId = MEMORY_BUS_ID) :
+    ∃ i < N, x = Mem.proveAccess.eval ((memAir N).env publics inst) i := by
   obtain ⟨t, ht, ⟨hscope, i, hi, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · refine ⟨i, hi, ?_⟩
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -1277,9 +1282,10 @@ theorem memAir_mem_memory (hx : x ∈ (memAir N).interactions inst) (h_bus : x.b
       MEMORY_CONTINUATION_BUS_ID] at h_bus hscope
 
 /-- Every interaction of Mem on its continuation bus is its start pull or its end push. -/
-theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
+theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions publics inst)
     (h_bus : x.busId = MEMORY_CONTINUATION_BUS_ID) :
-    x = Mem.pullStart.eval ((memAir N).env inst) 0 ∨ x = Mem.pushEnd.eval ((memAir N).env inst) 0 := by
+    x = Mem.pullStart.eval ((memAir N).env publics inst) 0 ∨ x =
+        Mem.pushEnd.eval ((memAir N).env publics inst) 0 := by
   obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
   · exfalso
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -1296,12 +1302,13 @@ theorem memAir_mem_continuation (hx : x ∈ (memAir N).interactions inst)
 end push. -/
 theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
     (hq : ∀ x, q x = true → x.busId = MEMORY_CONTINUATION_BUS_ID) :
-    ((memAir N).interactions inst).countP q =
-      (if q (Mem.pullStart.eval ((memAir N).env inst) 0) then 1 else 0) +
-        (if q (Mem.pushEnd.eval ((memAir N).env inst) 0) then 1 else 0) := by
+    ((memAir N).interactions publics inst).countP q =
+      (if q (Mem.pullStart.eval ((memAir N).env publics inst) 0) then 1 else 0) +
+        (if q (Mem.pushEnd.eval ((memAir N).env publics inst) 0) then 1 else 0) := by
   have hterms : (memAir N).instanceTerms = [Mem.pullStart, Mem.pushEnd] := by
     simp [Air.instanceTerms, memAir, Mem.pullStart, Mem.pushEnd, Mem.proveAccess]
-  have hrows : ((List.range (memAir N).N).flatMap ((memAir N).rowInteractions inst)).countP q =
+  have hrows : ((List.range (memAir N).N).flatMap
+    ((memAir N).rowInteractions publics inst)).countP q =
       0 := by
     rw [List.countP_eq_zero]
     intro x hx hqx
@@ -1322,7 +1329,7 @@ theorem memAir_countP_continuation (q : Interaction (ZMod p) → Bool)
 /-- Mem's interactions once per instance are on its continuation bus. -/
 theorem memAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
     (hq : ∀ x, q x = true → x.busId = MEMORY_BUS_ID) :
-    ((memAir N).instanceInteractions inst).countP q = 0 := by
+    ((memAir N).instanceInteractions publics inst).countP q = 0 := by
   rw [List.countP_eq_zero]
   intro x hx hqx
   have := hq x hqx
@@ -1334,17 +1341,17 @@ variable [Fact p.Prime]
 
 /-- On one row, Mem pushes its access, if it is selected, to the memory bus, and pulls nothing
 there. -/
-theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold inst) {i : ℕ}
+theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold publics inst) {i : ℕ}
     (hi : i < N) (m : Array (ZMod p)) :
-    ((memAir N).rowInteractions inst i).countP
+    ((memAir N).rowInteractions publics inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
       (if inst.witness 6 i = 1 ∧ accessMsg (toBytes (Mem.access inst i)) = m then 1 else 0) ∧
-    ((memAir N).rowInteractions inst i).countP
+    ((memAir N).rowInteractions publics inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
   have hi' : i < (memAir N).N := hi
   have one_ne := one_ne_neg_one (p := p) hp
   have bool (x : Expr) (hx : Mem.boolean x ∈ (memAir N).constraints) :
-      x.eval ((memAir N).env inst) i = 0 ∨ x.eval ((memAir N).env inst) i = 1 := by
+      x.eval ((memAir N).env publics inst) i = 0 ∨ x.eval ((memAir N).env publics inst) i = 1 := by
     have e := hc _ hx i hi'
     simp only [Mem.boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one,
       Int.cast_zero, sub_zero] at e
@@ -1354,7 +1361,7 @@ theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold i
   have bS := bool Mem.isAccess (by simp [memAir])
   have bW := bool Mem.wr (by simp [memAir])
   simp only [Mem.isAccess, Mem.wr, Air.eval_witness_cur _ _ hi'] at bS bW
-  have eP : Mem.proveAccess.eval ((memAir N).env inst) i =
+  have eP : Mem.proveAccess.eval ((memAir N).env publics inst) i =
       ⟨MEMORY_BUS_ID, inst.witness 6 i, accessMsg (toBytes (Mem.access inst i))⟩ := by
     rcases bW with hw | hw <;>
       simp [BusTerm.eval, Mem.proveAccess, BusKind.sign, accessMsg, toBytes, Mem.access, Mem.memOp, Mem.wr,
@@ -1366,12 +1373,12 @@ theorem memAir_countP_row_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold i
   rcases bS with hs | hs <;> simp [List.countP_cons, BusTerm.eval, hr, hs, one_ne, MEMORY_BUS_ID]
 
 /-- An instance of Mem pushes its accesses to the memory bus, and pulls nothing there. -/
-theorem memAir_countP_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold inst)
+theorem memAir_countP_memory (hp : 2 < p) (hc : (memAir N).ConstraintsHold publics inst)
     (m : Array (ZMod p)) :
-    ((memAir N).interactions inst).countP
+    ((memAir N).interactions publics inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
       ((Mem.accesses N inst).map fun x => accessMsg (toBytes x)).count m ∧
-    ((memAir N).interactions inst).countP
+    ((memAir N).interactions publics inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) = 0 := by
   rw [Air.interactions, List.countP_append, List.countP_append,
     memAir_countP_instance_memory _ (by simp_all), memAir_countP_instance_memory _ (by simp_all),
@@ -1400,29 +1407,33 @@ namespace Mem
 
 /-- What a Mem instance pushes on its counted buses: its accesses on the memory bus, and where its
 log ends on the continuation bus, unless it is the last segment. -/
-def pushes (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+def pushes (N : ℕ) (bus : ℕ) (publics : ℕ → ZMod p)
+    (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
   if bus = MEMORY_BUS_ID then (accesses N inst).map fun x => accessMsg (toBytes x)
   else if bus = MEMORY_CONTINUATION_BUS_ID ∧ inst.airval 2 ≠ 1 then
-    [(pushEnd.eval ((memAir N).env inst) 0).msg]
+    [(pushEnd.eval ((memAir N).env publics inst) 0).msg]
   else []
 
 /-- What a Mem instance pulls from its counted buses: where its log starts, on the continuation
 bus. -/
-def pulls (N : ℕ) (bus : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
-  if bus = MEMORY_CONTINUATION_BUS_ID then [(pullStart.eval ((memAir N).env inst) 0).msg] else []
+def pulls (N : ℕ) (bus : ℕ) (publics : ℕ → ZMod p)
+    (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  if bus = MEMORY_CONTINUATION_BUS_ID then
+    [(pullStart.eval ((memAir N).env publics inst) 0).msg] else []
 
 end Mem
 
-variable {N : ℕ} {inst : Instance (ZMod p)}
+variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
 
 /-- On the memory bus and its continuation bus, a Mem instance whose constraints hold, with rows,
 has multiplicities `0`, `1` and `-1` only, and pushes and pulls there what `Mem.pushes` and
 `Mem.pulls` say. -/
 theorem memAir_ledger (hp : 2 < p) (hN : 0 < N) {bus : ℕ}
-    (hbus : bus ∈ [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]) (hc : (memAir N).ConstraintsHold inst) :
-    UnitMultsOn bus ((memAir N).interactions inst) ∧
-    (pushesOn bus ((memAir N).interactions inst)).Perm (Mem.pushes N bus inst) ∧
-    (pullsOn bus ((memAir N).interactions inst)).Perm (Mem.pulls N bus inst) := by
+    (hbus : bus ∈ [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID])
+    (hc : (memAir N).ConstraintsHold publics inst) :
+    UnitMultsOn bus ((memAir N).interactions publics inst) ∧
+    (pushesOn bus ((memAir N).interactions publics inst)).Perm (Mem.pushes N bus publics inst) ∧
+    (pullsOn bus ((memAir N).interactions publics inst)).Perm (Mem.pulls N bus publics inst) := by
   have one_ne := one_ne_neg_one (p := p) hp
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hbus
   rcases hbus with rfl | rfl
@@ -1455,9 +1466,10 @@ theorem memAir_ledger (hp : 2 < p) (hN : 0 < N) {bus : ℕ}
       rcases mul_eq_zero.1 e with h | h
       · exact .inl h
       · exact .inr (sub_eq_zero.1 h).symm
-    have mult_pull : (Mem.pullStart.eval ((memAir N).env inst) 0).mult = -1 := by
+    have mult_pull : (Mem.pullStart.eval ((memAir N).env publics inst) 0).mult = -1 := by
       simp [BusTerm.eval, BusKind.sign, Mem.pullStart]
-    have mult_push : (Mem.pushEnd.eval ((memAir N).env inst) 0).mult = 1 - inst.airval 2 := by
+    have mult_push : (Mem.pushEnd.eval ((memAir N).env publics inst) 0).mult =
+      1 - inst.airval 2 := by
       simp [BusTerm.eval, BusKind.sign, Mem.pushEnd, Mem.isLast]
     have b3 : Mem.pullStart.busId = MEMORY_CONTINUATION_BUS_ID := rfl
     have b4 : Mem.pushEnd.busId = MEMORY_CONTINUATION_BUS_ID := rfl
@@ -1492,12 +1504,12 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
       memoryContinuation.toRaw) (hp : 2 < p) :
     FormalAir (ZMod p) channels where
   air := memAir N
-  Spec inst := MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst
+  Spec _ inst := MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst
   guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
   soundness := memAir_soundness N channels h16 h22 h_mem h_cont
   requirementBuses := []
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht _ inst _ i _
+    intro t ht _ _ inst _ i _
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
@@ -1508,7 +1520,7 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
   countedBuses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
   pushes := Mem.pushes N
   pulls := Mem.pulls N
-  ledger _ hbus _ hc _ := memAir_ledger hp hN hbus hc
+  ledger _ hbus _ _ hc _ := memAir_ledger hp hN hbus hc
 
 end
 

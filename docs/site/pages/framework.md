@@ -18,7 +18,7 @@ An instance of an AIR is a trace of `N` rows plus its air values and the public 
 - Its *interactions* are its row terms evaluated on every row, then its instance terms evaluated once ([[PilLean.Air.interactions]]). An interaction ([[PilLean.Interaction]]) is a bus, a multiplicity and a message, all values.
 - A list of interactions *balances* when, on each bus, every message has total multiplicity zero ([[PilLean.BalancedInteractions]]).
 
-A system accepts a witness when every instance satisfies its constraints, every bus balances including the global terms, and every instance sees the same public inputs ([[PilLean.System.Accepts]]).
+A system accepts a witness, for given public inputs, when every instance satisfies its constraints and every bus balances, including the global terms ([[PilLean.System.Accepts]]).
 
 In this vocabulary, a *pull* is an interaction with multiplicity `-1` and a *push* is any other non-zero multiplicity. What counts is the multiplicity's value.
 

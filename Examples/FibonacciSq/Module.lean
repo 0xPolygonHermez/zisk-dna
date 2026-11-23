@@ -112,15 +112,15 @@ theorem moduleAir_soundness (channels : Channels (ZMod p))
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h15 : channels (rangeBusId 0 (2 ^ 15 - 1)) = (rangeChannel 0 (2 ^ 15 - 1)).toRaw) :
     moduleAir.Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 15 - 1)]
-      fun _ => True := by
+      fun _ _ => True := by
   open ModuleAir in
   have hp := (Fact.out : 2 ^ 64 - 2 ^ 32 < p)
   apply Air.soundness_of_rows
-  · intro inst hc hg i hi y hy
+  · intro publics inst hc hg i hi y hy
     have r0 : rowAt (2 ^ 8) i 0 = i := rowAt_zero hi
     have r0' : rowAt 256 i 0 = i := rowAt_zero hi
     -- the row's constraints: `x = q * module + r` and `module = r + d + 1`
-    have hrow : ∀ e ∈ moduleAir.constraints, e.eval (moduleAir.env inst) i = 0 :=
+    have hrow : ∀ e ∈ moduleAir.constraints, e.eval (moduleAir.env publics inst) i = 0 :=
       fun e he => hc e he i hi
     simp only [moduleAir, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at hrow
@@ -164,7 +164,7 @@ theorem moduleAir_soundness (channels : Channels (ZMod p))
       x, r, ri, chunks, r0']
     norm_num at hrem ⊢
     exact hrem.2
-  · intro inst _ _ y hy
+  · intro _ inst _ _ y hy
     simp [Air.instanceInteractions, Air.instanceTerms, moduleAir, ModuleAir.proveRem] at hy
   · intros
     trivial
@@ -182,7 +182,7 @@ def moduleFormal (channels : Channels (ZMod p))
   -- a space after `[`: `[MOD` starts Mathlib's `a ≡ b [MOD n]` notation
   requirementBuses := [ MODULE_BUS_ID]
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ inst _ i _
+    intro t ht hQ _ inst _ i _
     simp only [moduleAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     any_goals (exact rangeCheck_requirements h16 _ _ _)

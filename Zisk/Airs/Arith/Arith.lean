@@ -782,7 +782,8 @@ theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBO
 set_option linter.unusedTactic false in
 /-- The constraint on `eq[k]` is the cast of its integer form, on the values of the columns, once
 `fab`, `na_fb` and `nb_fa` are what their constraints make them. -/
-theorem carried_eval {inst : Instance (ZMod p)} {i : ℕ} (hi : i < arithAir.N) {κ : ℕ → ℤ}
+theorem carried_eval {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
+    (hi : i < arithAir.N) {κ : ℕ → ℤ}
     (hκ : ∀ j < 7, (κ j : ZMod p) = inst.witness j i)
     (hfab : inst.witness 28 i = 1 - 2 * inst.witness 23 i - 2 * inst.witness 24 i +
       4 * inst.witness 23 i * inst.witness 24 i)
@@ -795,7 +796,7 @@ theorem carried_eval {inst : Instance (ZMod p)} {i : ℕ} (hi : i < arithAir.N) 
       (fun j => ((inst.witness (11 + j) i).val : ℤ)) (fun j => ((inst.witness (15 + j) i).val : ℤ))
       (fun j => ((inst.witness (19 + j) i).val : ℤ)) κ
       (fun j l => ((inst.witness (7 + j) i).val : ℤ) * ((inst.witness (11 + l) i).val : ℤ)) j : ℤ) :
-        ZMod p) = (carried j).eval (arithAir.env inst) i := by
+        ZMod p) = (carried j).eval (arithAir.env publics inst) i := by
   have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
   have k0 := hκ 0 (by norm_num); have k1 := hκ 1 (by norm_num); have k2 := hκ 2 (by norm_num)
   have k3 := hκ 3 (by norm_num); have k4 := hκ 4 (by norm_num); have k5 := hκ 5 (by norm_num)
@@ -826,9 +827,10 @@ open Arith in
 limbs it compares, sign-extended for a negative 32-bit value, are 32-bit, then `|d| < |b|`, as the
 comparison its signs choose says. -/
 theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
-    (h_op : channels OPERATION_BUS_ID = operation.toRaw) {inst : Instance (ZMod p)}
+    (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
+    {inst : Instance (ZMod p)}
     (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-      OPERATION_BUS_ID] inst ltMsgs)
+      OPERATION_BUS_ID] publics inst ltMsgs)
     {i : ℕ} (hi : i < arithAir.N)
     (bNr : inst.witness 38 i = 0 ∨ inst.witness 38 i = 1)
     (bNb : inst.witness 24 i = 0 ∨ inst.witness 24 i = 1)
@@ -856,7 +858,7 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   have hlt : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val < p := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hcmp
     rcases hcmp with h | h | h | h <;> rw [h] <;> simp [opcodes] <;> omega
-  have hopE : ltOp.eval (arithAir.env inst) i =
+  have hopE : ltOp.eval (arithAir.env publics inst) i =
       ((cmpOp (inst.witness 38 i).val (inst.witness 24 i).val : ℕ) : ZMod p) := by
     simp only [ltOp, nr, nb, Expr.eval_add, Expr.eval_mul, Expr.eval_sub, Expr.eval_one,
       Expr.eval_const, Expr.eval_witness, Air.env_witness, Air.env_N, r, Int.cast_natCast]
@@ -866,7 +868,7 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (by simp [ltCheck, Arith.div, divByZero, r, hdiv, hdz]) rfl
     (Air.guarantees_of_rowTerm_msg hg (t := ltCheck)
       (List.mem_filter.2 ⟨by simp [arithAir], by simp [ltCheck]⟩) (by simp [ltCheck]) hi
-      (fun _ => ⟨ltOp.eval (arithAir.env inst) i, by simp [ltCheck, BusTerm.eval],
+      (fun _ => ⟨ltOp.eval (arithAir.env publics inst) i, by simp [ltCheck, BusTerm.eval],
         by rw [hopE, val_natCast_of_lt hlt]; exact hcmp⟩))
   simp only [operation] at g
   simp [ltCheck, nr, nb, Arith.d, Arith.b, m32, r, hopE] at g
@@ -887,20 +889,26 @@ open Arith in
 /-- The push of a row meets its requirement once its result limbs are 32-bit and make what its
 operation, one of Arith's, computes on its operands, with its flag. -/
 theorem proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
-    (h_op : channels OPERATION_BUS_ID = operation.toRaw) {inst : Instance (ZMod p)} {i : ℕ}
+    (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
+    {inst : Instance (ZMod p)} {i : ℕ}
     (hi : i < arithAir.N) (hop : (inst.witness 34 i).val ∈ mulOps ++ divOps)
-    (hres0 : (busRes0.eval (arithAir.env inst) i).val < 2 ^ 32)
-    (hres1 : (busRes1.eval (arithAir.env inst) i).val < 2 ^ 32)
-    (hkey : (busRes0.eval (arithAir.env inst) i).val +
-        2 ^ 32 * (busRes1.eval (arithAir.env inst) i).val =
+    (hres0 : (busRes0.eval (arithAir.env publics inst) i).val < 2 ^ 32)
+    (hres1 : (busRes1.eval (arithAir.env publics inst) i).val < 2 ^ 32)
+    (hkey : (busRes0.eval (arithAir.env publics inst) i).val +
+        2 ^ 32 * (busRes1.eval (arithAir.env publics inst) i).val =
       opResult (inst.witness 34 i).val
-        (((busA 0).eval (arithAir.env inst) i).val + 2 ^ 32 * ((busA 1).eval (arithAir.env inst) i).val)
-        (((busB 0).eval (arithAir.env inst) i).val + 2 ^ 32 * ((busB 1).eval (arithAir.env inst) i).val))
+        (((busA 0).eval (arithAir.env publics inst) i).val + 2 ^ 32 *
+            ((busA 1).eval (arithAir.env publics inst) i).val)
+        (((busB 0).eval (arithAir.env publics inst) i).val + 2 ^ 32 *
+            ((busB 1).eval (arithAir.env publics inst) i).val))
     (hflag : inst.witness 41 i = (opFlag (inst.witness 34 i).val
-        (((busA 0).eval (arithAir.env inst) i).val + 2 ^ 32 * ((busA 1).eval (arithAir.env inst) i).val)
-        (((busB 0).eval (arithAir.env inst) i).val + 2 ^ 32 * ((busB 1).eval (arithAir.env inst) i).val) :
+        (((busA 0).eval (arithAir.env publics inst) i).val + 2 ^ 32 *
+            ((busA 1).eval (arithAir.env publics inst) i).val)
+        (((busB 0).eval (arithAir.env publics inst) i).val + 2 ^ 32 *
+            ((busB 1).eval (arithAir.env publics inst) i).val) :
           ZMod p)) :
-    (proveOp.eval (arithAir.env inst) i).Requirements (channels OPERATION_BUS_ID) inst.publics := by
+    (proveOp.eval (arithAir.env publics inst) i).Requirements
+        (channels OPERATION_BUS_ID) publics := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
   have hpub := arithOp_ne_pubout hop
@@ -957,26 +965,29 @@ open Arith in
 theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
-    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) {inst : Instance (ZMod p)}
-    (hc : arithAir.ConstraintsHold inst)
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) {publics : ℕ → ZMod p}
+    {inst : Instance (ZMod p)}
+    (hc : arithAir.ConstraintsHold publics inst)
     (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-      OPERATION_BUS_ID] inst ltMsgs)
+      OPERATION_BUS_ID] publics inst ltMsgs)
     {i : ℕ} (hi : i < arithAir.N) :
-    (proveOp.eval (arithAir.env inst) i).Requirements (channels OPERATION_BUS_ID) inst.publics := by
+    (proveOp.eval (arithAir.env publics inst) i).Requirements
+        (channels OPERATION_BUS_ID) publics := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
   -- the constraints of the row
-  have holds (e : Expr) (he : e ∈ arithAir.constraints) : e.eval (arithAir.env inst) i = 0 :=
+  have holds (e : Expr) (he : e ∈ arithAir.constraints) : e.eval
+    (arithAir.env publics inst) i = 0 :=
     hc e he i hi
   have bool (x : Expr) (hx : boolean x ∈ arithAir.constraints) :
-      x.eval (arithAir.env inst) i = 0 ∨ x.eval (arithAir.env inst) i = 1 := by
+      x.eval (arithAir.env publics inst) i = 0 ∨ x.eval (arithAir.env publics inst) i = 1 := by
     have e := holds _ hx
     simp only [boolean, Expr.eval_mul, Expr.eval_sub, Expr.eval_one] at e
     rcases mul_eq_zero.1 e with h | h
     · exact .inl h
     · exact .inr (sub_eq_zero.1 h).symm
   have bool' (x : Expr) (hx : x * (x - 1) ∈ arithAir.constraints) :
-      x.eval (arithAir.env inst) i = 0 ∨ x.eval (arithAir.env inst) i = 1 := by
+      x.eval (arithAir.env publics inst) i = 0 ∨ x.eval (arithAir.env publics inst) i = 1 := by
     have e := holds _ hx
     simp only [Expr.eval_mul, Expr.eval_sub, Expr.eval_one] at e
     rcases mul_eq_zero.1 e with h | h
@@ -1022,7 +1033,7 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
       (t := arithRangeCheck rid v) (List.mem_filter.2 ⟨ht, by simp⟩) (by simp) hi
       (ltMsgs_of_ne (by simp [OPERATION_BUS_ID, ARITH_RANGE_TABLE_BUS_ID]) _))
   have r16 (v : Expr) (ht : arithRangeCheck (.const ARITH_RANGE_16_BITS) v ∈ arithAir.busTerms) :
-      (v.eval (arithAir.env inst) i).val < 2 ^ 16 :=
+      (v.eval (arithAir.env publics inst) i).val < 2 ^ 16 :=
     (InArithRange.of_slot (s := 3) (by omega) (by norm_num) (by simp [ARITH_RANGE_16_BITS])
       (rg _ _ ht)).lt
   have hk (j : ℕ) (hj : j < 7) :
@@ -1040,14 +1051,14 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   have vMul := val_bool bMul; have vMd := val_bool bMd; have vSigned := val_bool bSigned
   have vRz := val_bool bRz; have vRemz := val_bool bRemz; have vDz := val_bool bDz
   have vDov := val_bool bDov; have vDiv := val_bool bDiv
-  have hF : (flags.eval (arithAir.env inst) i).val = (inst.witness 27 i).val +
+  have hF : (flags.eval (arithAir.env publics inst) i).val = (inst.witness 27 i).val +
       2 * (inst.witness 39 i).val + 4 * (inst.witness 23 i).val + 8 * (inst.witness 24 i).val +
       16 * (inst.witness 25 i).val + 32 * (inst.witness 38 i).val + 64 * (inst.witness 26 i).val +
       128 * (inst.witness 41 i).val + 256 * (inst.witness 42 i).val +
       512 * (inst.witness 31 i).val + 1024 * (inst.witness 40 i).val +
       2048 * (inst.witness 32 i).val + 4096 * (inst.witness 33 i).val +
       8192 * (inst.witness 43 i).val := by
-    have e : flags.eval (arithAir.env inst) i = (((inst.witness 27 i).val +
+    have e : flags.eval (arithAir.env publics inst) i = (((inst.witness 27 i).val +
         2 * (inst.witness 39 i).val + 4 * (inst.witness 23 i).val + 8 * (inst.witness 24 i).val +
         16 * (inst.witness 25 i).val + 32 * (inst.witness 38 i).val +
         64 * (inst.witness 26 i).val + 128 * (inst.witness 41 i).val +
@@ -1062,7 +1073,7 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   have spec := rowSpec_of_mem gt
   simp only [RowSpec] at spec
   obtain ⟨-, sAB, sCD, spec⟩ := spec
-  generalize (flags.eval (arithAir.env inst) i).val = F at *
+  generalize (flags.eval (arithAir.env publics inst) i).val = F at *
   have bits : bit F 0 = (inst.witness 27 i).val ∧ bit F 1 = (inst.witness 39 i).val ∧
       bit F 2 = (inst.witness 23 i).val ∧ bit F 3 = (inst.witness 24 i).val ∧
       bit F 4 = (inst.witness 25 i).val ∧ bit F 5 = (inst.witness 38 i).val ∧
@@ -1077,8 +1088,8 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     at spec
   -- the ranges of the chunks: at the slots of the table, or 16-bit
   have slot (rid v : Expr) (s : ℕ) (hs : s < 20) (ht : arithRangeCheck rid v ∈ arithAir.busTerms)
-      (hrid : rid.eval (arithAir.env inst) i = (s : ZMod p)) :
-      InArithRange (slotRange s) (v.eval (arithAir.env inst) i).val :=
+      (hrid : rid.eval (arithAir.env publics inst) i = (s : ZMod p)) :
+      InArithRange (slotRange s) (v.eval (arithAir.env publics inst) i).val :=
     InArithRange.of_slot (by omega) hs hrid (rg rid v ht)
   have ia1 := slot (rangeAB + 1) (a 1) ((inst.witness 36 i).val + 1) (by omega)
     (by simp [arithAir, chunkChecks]) (by simp [rangeAB, r])
@@ -1184,13 +1195,13 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
       Nat.reduceAdd] at e
     exact zero_of_sum4 id0 hd1 id2 hd3 e
   -- the high limbs of the operands of a 32-bit operation are 0
-  have hhiA : (inst.witness 27 i).val = 1 → ((busA 1).eval (arithAir.env inst) i).val = 0 :=
+  have hhiA : (inst.witness 27 i).val = 1 → ((busA 1).eval (arithAir.env publics inst) i).val = 0 :=
     fun h => by
       have e := ev (m32 * busA 1) (by simp [arithAir])
       simp only [Expr.eval_mul, m32, Expr.eval_witness, Air.env_witness, Air.env_N, r,
         one_of_val h, one_mul] at e
       rw [e, ZMod.val_zero]
-  have hhiB : (inst.witness 27 i).val = 1 → ((busB 1).eval (arithAir.env inst) i).val = 0 :=
+  have hhiB : (inst.witness 27 i).val = 1 → ((busB 1).eval (arithAir.env publics inst) i).val = 0 :=
     fun h => by
       have e := ev (m32 * busB 1) (by simp [arithAir])
       simp only [Expr.eval_mul, m32, Expr.eval_witness, Air.env_witness, Air.env_N, r,
@@ -1205,31 +1216,31 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
         Air.env_witness, Air.env_N, r, one_of_val h, one_mul, Nat.reduceAdd] at e
       exact zero_of_sum4 ia2 ha3 id2 hd3 e
   -- the limbs on the bus
-  have eA0 : ((busA 0).eval (arithAir.env inst) i).val = if (inst.witness 39 i).val = 1 then
+  have eA0 : ((busA 0).eval (arithAir.env publics inst) i).val = if (inst.witness 39 i).val = 1 then
       (inst.witness 15 i).val + 2 ^ 16 * (inst.witness 16 i).val
       else (inst.witness 7 i).val + 2 ^ 16 * (inst.witness 8 i).val := by
     simp only [busA, Arith.div, Arith.a, Arith.c, Expr.eval_add, Expr.eval_sub, Expr.eval_mul,
       Expr.eval_one, Expr.eval_ofNat, Expr.eval_witness, Air.env_witness, Air.env_N, r,
       Nat.reduceAdd, Nat.reduceMul]
     exact val_busA bDiv ia0 ha1 ic0 hc1
-  have eA1 : ((busA 1).eval (arithAir.env inst) i).val = if (inst.witness 39 i).val = 1 then
+  have eA1 : ((busA 1).eval (arithAir.env publics inst) i).val = if (inst.witness 39 i).val = 1 then
       (inst.witness 17 i).val + 2 ^ 16 * (inst.witness 18 i).val
       else (inst.witness 9 i).val + 2 ^ 16 * (inst.witness 10 i).val := by
     simp only [busA, Arith.div, Arith.a, Arith.c, Expr.eval_add, Expr.eval_sub, Expr.eval_mul,
       Expr.eval_one, Expr.eval_ofNat, Expr.eval_witness, Air.env_witness, Air.env_N, r,
       Nat.reduceAdd, Nat.reduceMul]
     exact val_busA bDiv ia2 ha3 ic2 hc3
-  have eB0 : ((busB 0).eval (arithAir.env inst) i).val =
+  have eB0 : ((busB 0).eval (arithAir.env publics inst) i).val =
       (inst.witness 11 i).val + 2 ^ 16 * (inst.witness 12 i).val := by
     simp only [busB, Arith.b, Expr.eval_add, Expr.eval_mul, Expr.eval_ofNat, Expr.eval_witness,
       Air.env_witness, Air.env_N, r, Nat.reduceAdd, Nat.reduceMul]
     exact val_limb16 ib0 hb1
-  have eB1 : ((busB 1).eval (arithAir.env inst) i).val =
+  have eB1 : ((busB 1).eval (arithAir.env publics inst) i).val =
       (inst.witness 13 i).val + 2 ^ 16 * (inst.witness 14 i).val := by
     simp only [busB, Arith.b, Expr.eval_add, Expr.eval_mul, Expr.eval_ofNat, Expr.eval_witness,
       Air.env_witness, Air.env_N, r, Nat.reduceAdd, Nat.reduceMul]
     exact val_limb16 ib2 hb3
-  have eR0 : (busRes0.eval (arithAir.env inst) i).val = if (inst.witness 31 i).val = 1 then
+  have eR0 : (busRes0.eval (arithAir.env publics inst) i).val = if (inst.witness 31 i).val = 1 then
       (inst.witness 15 i).val + 2 ^ 16 * (inst.witness 16 i).val
       else if (inst.witness 40 i).val = 1 then
         (inst.witness 7 i).val + 2 ^ 16 * (inst.witness 8 i).val
@@ -1243,7 +1254,8 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
       dSx⟩, -⟩
     · exact sSx h
     · exact dSx h
-  have eR1 : (busRes1.eval (arithAir.env inst) i).val = (inst.witness 26 i).val * (2 ^ 32 - 1) +
+  have eR1 : (busRes1.eval (arithAir.env publics inst) i).val = (inst.witness 26 i).val *
+    (2 ^ 32 - 1) +
       (1 - (inst.witness 27 i).val) * (if (inst.witness 31 i).val = 1 then
         (inst.witness 17 i).val + 2 ^ 16 * (inst.witness 18 i).val
       else if (inst.witness 40 i).val = 1 then
@@ -1252,9 +1264,9 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     simp only [busRes1, Expr.eval_witness, Air.env_witness, Air.env_N, r]
     rw [hres1]
     exact val_res1 bSext bM32 bMul bMd hmmd hsx ia2 ha3 ic2 hc3 id2 hd3
-  have lR0 : (busRes0.eval (arithAir.env inst) i).val < 2 ^ 32 := by
+  have lR0 : (busRes0.eval (arithAir.env publics inst) i).val < 2 ^ 32 := by
     rw [eR0]; split_ifs <;> omega
-  have lR1 : (busRes1.eval (arithAir.env inst) i).val < 2 ^ 32 := by
+  have lR1 : (busRes1.eval (arithAir.env publics inst) i).val < 2 ^ 32 := by
     rw [eR1]
     exact res1_lt vSext vM32 hsx (by split_ifs <;> omega)
   -- the chunk equations, on integers
@@ -1570,11 +1582,12 @@ end Arith
 open Arith in
 /-- The remainder check is a pull: its selector, `div · (1 - div_by_zero)`, is 0 or 1. -/
 theorem ltCheck_requirements {channels : Channels (ZMod p)}
-    (h_op : channels OPERATION_BUS_ID = operation.toRaw) {inst : Instance (ZMod p)}
-    (hc : arithAir.ConstraintsHold inst) {i : ℕ} (hi : i < arithAir.N) :
-    (ltCheck.eval (arithAir.env inst) i).Requirements (channels ltCheck.busId) inst.publics := by
+    (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
+    {inst : Instance (ZMod p)}
+    (hc : arithAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < arithAir.N) :
+    (ltCheck.eval (arithAir.env publics inst) i).Requirements (channels ltCheck.busId) publics := by
   have holds (x : Expr) (hx : boolean x ∈ arithAir.constraints) :
-      x.eval (arithAir.env inst) i = 0 ∨ x.eval (arithAir.env inst) i = 1 := by
+      x.eval (arithAir.env publics inst) i = 0 ∨ x.eval (arithAir.env publics inst) i = 1 := by
     have e := hc _ hx i hi
     simp only [boolean, Expr.eval_mul, Expr.eval_sub, Expr.eval_one] at e
     rcases mul_eq_zero.1 e with h | h
@@ -1596,10 +1609,10 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
     arithAir.Soundness channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, OPERATION_BUS_ID]
-      (fun _ => True) ltMsgs := by
+      (fun _ _ => True) ltMsgs := by
   have hp := (Fact.out : 2 ^ 36 < p)
   apply Air.soundness_of_rows
-  · intro inst hc hg i hi x hx
+  · intro _ inst hc hg i hi x hx
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
     simp only [Air.rowTerms, List.mem_filter, decide_eq_true_eq] at ht
     obtain ⟨ht, hs⟩ := ht
@@ -1615,7 +1628,7 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
       | exact arithRangeCheck_requirements h_range _ _ _ _
       | exact arithTableLookup_requirements h_table _ _ _ _ _ _
   · -- the padding: it pulls `padding_size` copies of `0 * 0 = 0`, which is true
-    intro inst _ _ x hx
+    intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, arithAir, padding, proveOp, ltCheck,
       carryChecks, chunkChecks, lookupTable] at hx
     subst hx
@@ -1646,7 +1659,7 @@ def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
   soundness := arithAir_soundness channels h_op h_table h_range
   requirementBuses := [OPERATION_BUS_ID]
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ inst _ i _
+    intro t ht hQ _ inst _ i _
     simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
       chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
       or_assoc] at ht
@@ -1662,7 +1675,7 @@ def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
   groundBuses := [ARITH_TABLE_BUS_ID]
   requirementMsgs_complete := by
     have hp := (Fact.out : 2 ^ 36 < p)
-    intro inst hc hg m hm _ hmsg
+    intro _ inst hc hg m hm _ hmsg
     obtain ⟨t, ht, ⟨hs, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hm
     · simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
         chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
