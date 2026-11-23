@@ -119,9 +119,7 @@ the public inputs `publics`, and is numbered by its place; the first starts at `
 structure Rows (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (m : ℕ)
     (I : ℕ → Instance (ZMod p)) : Prop where
   /-- Every segment establishes `MainSpec`. -/
-  spec : ∀ s < m, MainSpec N prog (I s)
-  /-- Every segment sees the public inputs `publics`. -/
-  publics : ∀ s < m, (I s).publics = publics
+  spec : ∀ s < m, MainSpec N prog publics (I s)
   /-- Segment `s` has segment number `s`. -/
   seg : ∀ s < m, ((I s).airval 1).val = s
   /-- The first segment starts at `BOOT_ADDR`. -/
@@ -303,7 +301,7 @@ theorem rows_step (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
     ext <;> simp [hpc, hc]
   refine ⟨c0, c1, ?_, ?_, ?_, ?_, xa0, xa1⟩
   · rw [Function.iterate_succ_apply', hσ, e]
-  · rw [← rows.publics _ hsm]; exact out
+  · exact out
   · rw [ha, hc]
   · rw [hb, hc]
 
@@ -1145,7 +1143,6 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
   obtain ⟨f5, f6, f7⟩ := hfin _ (hI _ (by omega)).1 hlastI
   have rows : Rows N prog publics m I :=
     { spec := fun s hs => (main s hs).1
-      publics := fun s hs => (main s hs).2.2
       seg := fun s hs => (hI s hs).2
       startPc := by
         obtain ⟨e2, -, -⟩ := h0 _ (hI 0 hm).1 (hI 0 hm).2
@@ -1305,7 +1302,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     rw [← e] at hA' hB' hpcσ
     rw [← hpcσ]
     -- the row runs a `PUBOUT`, external
-    obtain ⟨hv, hE, hO, -⟩ := (e ▸ rows.spec s hs : MainSpec N prog inst).reads j hj
+    obtain ⟨hv, hE, hO, -⟩ := (e ▸ rows.spec s hs : MainSpec N prog publics inst).reads j hj
     have hext' : (prog.at (pcVal inst j)).external = true := by
       by_contra h
       simp only [Bool.not_eq_true] at h

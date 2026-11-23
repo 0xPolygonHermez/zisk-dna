@@ -75,10 +75,10 @@ open Square in
 `padding_size` the prover chose. -/
 theorem squareAir_soundness (channels : Channels F)
     (h_sq : channels SQUARE_BUS_ID = squareChannel.toRaw) :
-    squareAir.Soundness channels [] fun _ => True := by
+    squareAir.Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
   · -- each row proves `[x, y]`, and its constraint gives `y = x²`
-    intro inst hc _ r hr z hz
+    intro _ inst hc _ r hr z hz
     simp [Air.rowInteractions, Air.rowTerms, squareAir, proveSquare, padding] at hz
     subst hz
     have e : rowAt 16 r 0 = r := rowAt_zero hr
@@ -90,7 +90,7 @@ theorem squareAir_soundness (channels : Channels F)
     simpa [BusTerm.eval, Channel.toRaw, squareChannel, Interaction.msgVector, Expr.eval, Air.env,
       squareAir, x, y, e] using h
   · -- the padding term carries `[0, 0]`, and `0 = 0²` whatever its multiplicity
-    intro inst _ _ z hz
+    intro _ inst _ _ z hz
     simp [Air.instanceInteractions, Air.instanceTerms, squareAir, proveSquare, padding] at hz
     subst hz
     show Interaction.Requirements (channels SQUARE_BUS_ID) _ _

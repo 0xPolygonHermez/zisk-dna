@@ -159,16 +159,20 @@ end Witness
 buses `counted`, what an instance of each AIR pushes and pulls there, when every accepted witness
 meets the guarantees of all its interactions and the spec of every instance, and on every counted
 bus pushes the messages it pulls, up to order, fewer than the characteristic. -/
-def Soundness (channels : Channels F) (sys : System) (Spec : Fin sys.airs.length → Instance F → Prop)
+def Soundness (channels : Channels F) (sys : System)
+    (Spec : Fin sys.airs.length → (ℕ → F) → Instance F → Prop)
     (counted : List ℕ := [])
-    (pushes : Fin sys.airs.length → ℕ → Instance F → List (Array F) := fun _ _ _ => [])
-    (pulls : Fin sys.airs.length → ℕ → Instance F → List (Array F) := fun _ _ _ => []) : Prop :=
+    (pushes : Fin sys.airs.length → ℕ → (ℕ → F) → Instance F → List (Array F) :=
+      fun _ _ _ _ => [])
+    (pulls : Fin sys.airs.length → ℕ → (ℕ → F) → Instance F → List (Array F) :=
+      fun _ _ _ _ => []) : Prop :=
   ∀ (publics : ℕ → F) (w : sys.Witness F), sys.Accepts publics w →
     (∀ x ∈ w.interactions publics, x.Guarantees (channels x.busId) publics) ∧
-    (∀ k, ∀ inst ∈ w.instances k, Spec k inst) ∧
+    (∀ k, ∀ inst ∈ w.instances k, Spec k publics inst) ∧
     ∀ bus ∈ counted,
-      (w.pushed publics bus fun k => pushes k bus).Perm (w.pulled publics bus fun k => pulls k bus) ∧
-      ((w.pulled publics bus fun k => pulls k bus).length < ringChar F ∨ ringChar F = 0)
+      (w.pushed publics bus fun k => pushes k bus publics).Perm
+        (w.pulled publics bus fun k => pulls k bus publics) ∧
+      ((w.pulled publics bus fun k => pulls k bus publics).length < ringChar F ∨ ringChar F = 0)
 
 end System
 
@@ -257,13 +261,13 @@ structure Ordered (fs : FormalSystem F) : Prop where
 instances get their guarantees on their grounded buses, the messages pushed are the messages
 pulled, up to order, as the global terms and the AIRs' ledgers give them. -/
 theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witness F)
-    (constraints : w.ConstraintsHold) (balanced : w.Balanced publics)
+    (constraints : w.ConstraintsHold publics) (balanced : w.Balanced publics)
     (hground : ∀ k, ∀ inst ∈ w.instances k,
-      (fs.formal k).air.Guarantees fs.channels (fs.formal k).groundBuses inst)
+      (fs.formal k).air.Guarantees fs.channels (fs.formal k).groundBuses publics inst)
     {bus : ℕ} (h_bus : bus ∈ fs.countedBuses) :
-    (w.pushed publics bus fun k => (fs.formal k).ledgerPushes bus).Perm
-        (w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus) ∧
-      ((w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus).length < ringChar F ∨
+    (w.pushed publics bus fun k => (fs.formal k).ledgerPushes bus publics).Perm
+        (w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus publics) ∧
+      ((w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus publics).length < ringChar F ∨
         ringChar F = 0) := by
   -- an AIR that uses the bus counts it
   have h_counted : ∀ k, bus ∈ fs.system.airs[k].buses → bus ∈ (fs.formal k).countedBuses := by
@@ -272,19 +276,20 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
     exact fs.counted _ (List.getElem_mem _) bus h_bus h
   -- its constraints and its grounded guarantees give its ledger
   have ledger : ∀ k, bus ∈ (fs.formal k).countedBuses → ∀ inst ∈ w.instances k,
-      UnitMultsOn bus (fs.system.airs[k].interactions inst) ∧
-      (pushesOn bus (fs.system.airs[k].interactions inst)).Perm
-        ((fs.formal k).ledgerPushes bus inst) ∧
-      (pullsOn bus (fs.system.airs[k].interactions inst)).Perm
-        ((fs.formal k).ledgerPulls bus inst) := by
+      UnitMultsOn bus (fs.system.airs[k].interactions publics inst) ∧
+      (pushesOn bus (fs.system.airs[k].interactions publics inst)).Perm
+        ((fs.formal k).ledgerPushes bus publics inst) ∧
+      (pullsOn bus (fs.system.airs[k].interactions publics inst)).Perm
+        ((fs.formal k).ledgerPulls bus publics inst) := by
     intro k hk inst h_inst
-    have := (fs.formal k).ledger bus hk inst (by rw [formal_air]; exact constraints k inst h_inst)
+    have := (fs.formal k).ledger bus hk publics inst
+      (by rw [formal_air]; exact constraints k inst h_inst)
       (hground k inst h_inst)
     rw [formal_air] at this
     simpa [FormalAir.ledgerPushes, FormalAir.ledgerPulls, hk] using this
   -- an instance of an AIR that does not count the bus does not use it
   have unused : ∀ k, bus ∉ (fs.formal k).countedBuses → ∀ inst : Instance F,
-      ∀ x ∈ fs.system.airs[k].interactions inst, x.busId ≠ bus :=
+      ∀ x ∈ fs.system.airs[k].interactions publics inst, x.busId ≠ bus :=
     fun k hk inst x hx hxb => hk (h_counted k (hxb ▸ Air.bus_mem_buses hx))
   -- every multiplicity on the bus is `0`, `1` or `-1`
   have unit : UnitMultsOn bus (w.interactions publics) := by
@@ -296,7 +301,7 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
       · exact absurd hxb (unused k hk inst x hx)
   -- the bus, as the global terms' interactions, then every instance's, given by the ledgers
   have epush : (pushesOn bus (w.interactions publics)).Perm
-      (w.pushed publics bus fun k => (fs.formal k).ledgerPushes bus) := by
+      (w.pushed publics bus fun k => (fs.formal k).ledgerPushes bus publics) := by
     rw [System.Witness.interactions, pushesOn_append, System.Witness.airInteractions,
       pushesOn_flatMap, System.Witness.pushed]
     refine List.Perm.append_left _ (List.Perm.flatMap_left _ fun k _ => ?_)
@@ -304,9 +309,9 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
     refine List.Perm.flatMap_left _ fun inst h_inst => ?_
     by_cases hk : bus ∈ (fs.formal k).countedBuses
     · exact (ledger k hk inst h_inst).2.1
-    · rw [FormalAir.ledgerPushes_of_not_mem _ hk, pushesOn_eq_nil (unused k hk inst)]
+    · rw [FormalAir.ledgerPushes_of_not_mem _ hk publics, pushesOn_eq_nil (unused k hk inst)]
   have epull : (pullsOn bus (w.interactions publics)).Perm
-      (w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus) := by
+      (w.pulled publics bus fun k => (fs.formal k).ledgerPulls bus publics) := by
     rw [System.Witness.interactions, pullsOn_append, System.Witness.airInteractions,
       pullsOn_flatMap, System.Witness.pulled]
     refine List.Perm.append_left _ (List.Perm.flatMap_left _ fun k _ => ?_)
@@ -314,7 +319,7 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
     refine List.Perm.flatMap_left _ fun inst h_inst => ?_
     by_cases hk : bus ∈ (fs.formal k).countedBuses
     · exact (ledger k hk inst h_inst).2.2
-    · rw [FormalAir.ledgerPulls_of_not_mem _ hk, pullsOn_eq_nil (unused k hk inst)]
+    · rw [FormalAir.ledgerPulls_of_not_mem _ hk publics, pullsOn_eq_nil (unused k hk inst)]
   -- balance, read as counts
   refine ⟨epush.symm.trans ((pushesOn_perm_pullsOn (balanced bus) unit).trans epull), ?_⟩
   rw [← epull.length_eq]
@@ -333,7 +338,7 @@ the rest (`matched`). -/
 theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     fs.system.Soundness fs.channels (fun k => (fs.formal k).Spec) fs.countedBuses
       (fun k => (fs.formal k).ledgerPushes) (fun k => (fs.formal k).ledgerPulls) := by
-  intro publics w ⟨constraints, balanced, hpub⟩
+  intro publics w ⟨constraints, balanced⟩
   -- the global terms meet their requirements
   have global : ∀ y ∈ fs.system.globalInteractions publics,
       y.Requirements (fs.channels y.busId) publics := by
@@ -354,11 +359,11 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     exact reqs y hy.1 hy.2
   -- an AIR that relies on nothing meets its requirements by its constraints alone
   have unguarded : ∀ k, (fs.formal k).guaranteeBuses = [] → ∀ inst ∈ w.instances k,
-      fs.system.airs[k].Requirements fs.channels inst := by
+      fs.system.airs[k].Requirements fs.channels publics inst := by
     intro k hk inst h_inst
     have sound := (fs.formal k).soundness
     rw [formal_air] at sound
-    refine (sound inst (constraints k inst h_inst) fun x _ h => ?_).1
+    refine (sound publics inst (constraints k inst h_inst) fun x _ h => ?_).1
     rw [hk] at h
     exact absurd h List.not_mem_nil
   -- phase 0: the guarantees of a grounded bus hold, as every push there comes from the global
@@ -371,15 +376,15 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
     rw [← hy_bus]
     rcases System.Witness.mem_interactions.1 hy with hy' | ⟨k', inst', h_inst', hy'⟩
     · exact global y hy'
-    rw [← hpub k' inst' h_inst']
     by_cases h_req : y.busId ∈ (fs.formal k').requirementBuses
     · exact unguarded k' (h_ground k' (hy_bus ▸ h_req)) inst' h_inst' y hy'
-    · exact (fs.formal k').requirementBuses_complete inst' (by
+    · exact (fs.formal k').requirementBuses_complete publics inst' (by
         rw [formal_air]; exact constraints k' inst' h_inst') y (by rwa [formal_air]) h_req
   -- phase 1: every instance of the AIR at position `k` meets its requirements and its spec,
   -- by strong induction on `k`
   have key : ∀ n (k : Fin fs.system.airs.length), k.val = n → ∀ inst ∈ w.instances k,
-      fs.system.airs[k].Requirements fs.channels inst ∧ (fs.formal k).Spec inst := by
+      fs.system.airs[k].Requirements fs.channels publics inst ∧
+        (fs.formal k).Spec publics inst := by
     intro n
     induction n using Nat.strong_induction_on with
     | _ n ih =>
@@ -395,28 +400,25 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
       intro y hy h_relied h_msg
       rcases System.Witness.mem_interactions.1 hy with hy' | ⟨k', inst', h_inst', hy'⟩
       · exact global y hy'
-      rw [← hpub k' inst' h_inst']
-      have hc : (fs.formal k').air.ConstraintsHold inst' := by
+      have hc : (fs.formal k').air.ConstraintsHold publics inst' := by
         rw [formal_air]; exact constraints k' inst' h_inst'
-      have hy'' : y ∈ (fs.formal k').air.interactions inst' := by rwa [formal_air]
+      have hy'' : y ∈ (fs.formal k').air.interactions publics inst' := by rwa [formal_air]
       by_cases h_req : y.busId ∈ (fs.formal k').requirementBuses
       · by_cases h_req_msg : (fs.formal k').requirementMsgs y.busId y.msg
         · -- an AIR that may add requirements to this message comes earlier
           exact (ih k'.val (hk ▸ ordered.order k k' y.busId h_relied h_req y.msg h_msg h_req_msg)
             k' rfl inst' h_inst').1 y hy'
         · -- an AIR that leaves the message out meets them with its grounded guarantees
-          refine (fs.formal k').requirementMsgs_complete inst' hc (fun x hx h_bus _ => ?_) y hy''
-            h_req h_req_msg
+          refine (fs.formal k').requirementMsgs_complete publics inst' hc
+            (fun x hx h_bus _ => ?_) y hy'' h_req h_req_msg
           rw [formal_air] at hx
-          rw [hpub k' inst' h_inst']
           exact grounded x (System.Witness.mem_interactions.2 (.inr ⟨k', inst', h_inst', hx⟩))
             (ordered.grounded k' x.busId h_bus)
       · -- any other AIR meets them by its constraints alone
-        exact (fs.formal k').requirementBuses_complete inst' hc y hy'' h_req
+        exact (fs.formal k').requirementBuses_complete publics inst' hc y hy'' h_req
     intro inst h_inst
-    refine sound inst (constraints k inst h_inst) ?_
+    refine sound publics inst (constraints k inst h_inst) ?_
     intro x hx h_relied h_msg
-    rw [hpub k inst h_inst]
     apply guarantees_of_pushes x (System.Witness.mem_interactions.2 (.inr ⟨k, inst, h_inst, hx⟩))
     intro y hy hy_bus hy_msg _ _
     rw [← hy_bus]
@@ -424,10 +426,9 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   -- phase 2: every requirement holds, so every guarantee does
   -- every instance gets its guarantees on its grounded buses
   have hground : ∀ k, ∀ inst ∈ w.instances k,
-      (fs.formal k).air.Guarantees fs.channels (fs.formal k).groundBuses inst := by
+      (fs.formal k).air.Guarantees fs.channels (fs.formal k).groundBuses publics inst := by
     intro k inst h_inst x hx h_bus _
     rw [formal_air] at hx
-    rw [hpub k inst h_inst]
     exact grounded x (System.Witness.mem_interactions.2 (.inr ⟨k, inst, h_inst, hx⟩))
       (ordered.grounded k x.busId h_bus)
   refine ⟨fun x hx => ?_, fun k inst h_inst => (key _ k rfl inst h_inst).2,
@@ -437,8 +438,7 @@ theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :
   rw [← hy_bus]
   rcases System.Witness.mem_interactions.1 hy with hy' | ⟨k, inst, h_inst, hy'⟩
   · exact global y hy'
-  · rw [← hpub k inst h_inst]
-    exact (key _ k rfl inst h_inst).1 y hy'
+  · exact (key _ k rfl inst h_inst).1 y hy'
 
 end FormalSystem
 

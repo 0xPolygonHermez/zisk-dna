@@ -483,9 +483,9 @@ def memAlignRomAir : Air where
 line `i`, whatever its multiplicity. -/
 theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) :
-    memAlignRomAir.Soundness channels [] fun _ => True := by
+    memAlignRomAir.Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, memAlignRomAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_rom rfl rfl
@@ -494,7 +494,7 @@ theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
     refine ⟨i, hi, ?_⟩
     simp [memAlignRom, BusTerm.msgOn, Air.env, r]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, memAlignRomAir] at hx
   · intros
     trivial

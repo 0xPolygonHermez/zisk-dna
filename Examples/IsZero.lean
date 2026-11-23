@@ -51,13 +51,13 @@ def IsZeroSpec (inst : Instance F) : Prop :=
 open IsZeroAir in
 /-- IsZero is sound over any field: its constraints alone give the spec. -/
 theorem isZeroAir_soundness (channels : Channels F) :
-    isZeroAir.Soundness channels [] IsZeroSpec := by
+    isZeroAir.Soundness channels [] fun _ => IsZeroSpec := by
   apply Air.soundness_of_rows
-  · intro inst _ _ r _ y hy
+  · intro _ inst _ _ r _ y hy
     simp [Air.rowInteractions, Air.rowTerms, isZeroAir] at hy
-  · intro inst _ _ y hy
+  · intro _ inst _ _ y hy
     simp [Air.instanceInteractions, Air.instanceTerms, isZeroAir] at hy
-  · intro inst hc _ r hr
+  · intro _ inst hc _ r hr
     have h1 := hc (.sub z (.sub (.const 1) (.mul x inv))) (by simp [isZeroAir]) r hr
     have h2 := hc (.sub (.mul x z) (.const 0)) (by simp [isZeroAir]) r hr
     have e : rowAt 16 r 0 = r := rowAt_zero hr

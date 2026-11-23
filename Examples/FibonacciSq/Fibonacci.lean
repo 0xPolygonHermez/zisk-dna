@@ -101,7 +101,7 @@ def fibonacciSquareAir : Air where
 
 namespace FibonacciSquare
 
-variable [Fact p.Prime] {inst : Instance (ZMod p)} {i : ℕ}
+variable [Fact p.Prime] {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
 
 omit [Fact p.Prime] in
 theorem hL1 : fibonacciSquareAir.fixed[0]? = some firstRow := rfl
@@ -112,8 +112,8 @@ theorem hN : fibonacciSquareAir.N = 256 := rfl
 requirement. -/
 theorem pullRem_requirements {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i < fibonacciSquareAir.N) :
-    (pullRem.eval (fibonacciSquareAir.env inst) i).Requirements (channels MODULE_BUS_ID)
-      inst.publics :=
+    (pullRem.eval (fibonacciSquareAir.env publics inst) i).Requirements (channels MODULE_BUS_ID)
+      publics :=
   BusTerm.assumes_requirements h_mod rfl
     (by rw [pullRem, permutationAssumes, Expr.eval_sub', L1', eval_firstRow_next hL1 hi]
         split <;> simp)
@@ -122,10 +122,10 @@ theorem pullRem_requirements {channels : Channels (ZMod p)}
 of `a² + b²`. -/
 theorem pullRem_guarantees {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i + 1 < fibonacciSquareAir.N)
-    (g : (pullRem.eval (fibonacciSquareAir.env inst) i).Guarantees (channels MODULE_BUS_ID)
-      inst.publics) :
+    (g : (pullRem.eval (fibonacciSquareAir.env publics inst) i).Guarantees (channels MODULE_BUS_ID)
+      publics) :
     inst.witness 1 (i + 1) =
-      (fibStep (inst.publics MODULE) (inst.witness 0 i, inst.witness 1 i)).2 := by
+      (fibStep (publics MODULE) (inst.witness 0 i, inst.witness 1 i)).2 := by
   have hi' : i < fibonacciSquareAir.N := by omega
   have g := BusTerm.assumes_guarantees h_mod rfl
     (by rw [pullRem, permutationAssumes, Expr.eval_sub', L1', eval_firstRow_next hL1 hi']
@@ -133,17 +133,17 @@ theorem pullRem_guarantees {channels : Channels (ZMod p)}
   simp [moduleChannel, pullRem, a, b, b', Air.eval_witness_cur _ _ hi',
     Air.eval_witness_next _ _ hi] at g
   show inst.witness 1 (i + 1) = (((inst.witness 0 i * inst.witness 0 i +
-    inst.witness 1 i * inst.witness 1 i).val % (inst.publics MODULE).val : ℕ) : ZMod p)
+    inst.witness 1 i * inst.witness 1 i).val % (publics MODULE).val : ℕ) : ZMod p)
   rw [← g, ZMod.natCast_zmod_val]
 
 /-- Every row holds the step it is at: row `i` is `(a, b)` after `i` steps from
 `(a_first, b_first)`. -/
 theorem fib_rows {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
-    (hc : fibonacciSquareAir.ConstraintsHold inst)
-    (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] inst) :
+    (hc : fibonacciSquareAir.ConstraintsHold publics inst)
+    (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] publics inst) :
     ∀ i < 256, (inst.witness 0 i, inst.witness 1 i) =
-      (fibStep (inst.publics MODULE))^[i] (inst.airval 0, inst.airval 1) := by
+      (fibStep (publics MODULE))^[i] (inst.airval 0, inst.airval 1) := by
   intro i
   induction i with
   | zero =>
@@ -173,10 +173,10 @@ establish that `b_last` is `b` after `255` steps from `(a_first, b_first)`. -/
 theorem pushIO_requirements {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h_io : channels IO_BUS_ID = ioChannel.toRaw)
-    (hc : fibonacciSquareAir.ConstraintsHold inst)
-    (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] inst) :
-    (pushIO.eval (fibonacciSquareAir.env inst) 0).Requirements (channels IO_BUS_ID)
-      inst.publics := by
+    (hc : fibonacciSquareAir.ConstraintsHold publics inst)
+    (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] publics inst) :
+    (pushIO.eval (fibonacciSquareAir.env publics inst) 0).Requirements (channels IO_BUS_ID)
+      publics := by
   -- `b_last` is `b` on the last row, which is the last step
   have hlast : 255 < fibonacciSquareAir.N := by rw [hN]; omega
   have e3 := hc (.sub (.mul L1' (.sub b bLast)) (.const 0)) (by simp [fibonacciSquareAir]) _ hlast
@@ -186,7 +186,7 @@ theorem pushIO_requirements {channels : Channels (ZMod p)}
   -- the push has multiplicity 1, and its message is `[a_first, b_first, b_last]`
   apply BusTerm.proves_requirements h_io rfl rfl
   intro _
-  show inst.airval 2 = ((fibStep (inst.publics MODULE))^[255] (inst.airval 0, inst.airval 1)).2
+  show inst.airval 2 = ((fibStep (publics MODULE))^[255] (inst.airval 0, inst.airval 1)).2
   rw [← hrow, ← e3]
 
 end FibonacciSquare
@@ -199,15 +199,15 @@ their meanings. -/
 theorem fibonacciSquareAir_soundness (channels : Channels (ZMod p))
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h_io : channels IO_BUS_ID = ioChannel.toRaw) :
-    fibonacciSquareAir.Soundness channels [ MODULE_BUS_ID] fun _ => True := by
+    fibonacciSquareAir.Soundness channels [ MODULE_BUS_ID] fun _ _ => True := by
   apply Air.soundness_of_rows
   · -- the only interaction of a row is its pull, with no requirement
-    intro inst _ _ i hi y hy
+    intro _ inst _ _ i hi y hy
     simp [Air.rowInteractions, Air.rowTerms, fibonacciSquareAir, pullRem, pushIO] at hy
     subst hy
     exact pullRem_requirements h_mod hi
   · -- the push of the inputs and the output
-    intro inst hc hg y hy
+    intro _ inst hc hg y hy
     simp [Air.instanceInteractions, Air.instanceTerms, fibonacciSquareAir, pullRem, pushIO] at hy
     subst hy
     exact pushIO_requirements h_mod h_io hc hg
@@ -225,7 +225,7 @@ def fibonacciSquareFormal (channels : Channels (ZMod p))
   soundness := fibonacciSquareAir_soundness channels h_mod h_io
   requirementBuses := [IO_BUS_ID]
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ inst _ r hr
+    intro t ht hQ _ inst _ r hr
     simp only [fibonacciSquareAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl
     · exact pullRem_requirements h_mod (hr rfl)

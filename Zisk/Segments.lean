@@ -54,12 +54,13 @@ def segEndMsg (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) := #[0, 1, b.1, 
 
 /-- What a Main instance of an accepted proof establishes: its spec and its constraints, with the
 proof's public inputs. -/
-theorem ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+theorem ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (mainIndex N M hM prog hprog)) :
-    MainSpec N prog inst ∧ (mainAir N).ConstraintsHold inst ∧ inst.publics = publics :=
-  ⟨ziskSystem_main_spec accepts inst hinst, accepts.1 _ inst hinst, accepts.2.2 _ inst hinst⟩
+    MainSpec N prog publics inst ∧ (mainAir N).ConstraintsHold publics inst :=
+  ⟨ziskSystem_main_spec accepts inst hinst, accepts.1 _ inst hinst⟩
 
 /-- The segments of an accepted proof form one chain: its Main instances are numbered
 `0, …, n - 1`, one each; segment 0 starts at `BOOT_ADDR` with `c = 0`; each starts where the one
@@ -93,7 +94,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
     omega
   have hbool : ∀ inst ∈ L, inst.airval 0 = 0 ∨ inst.airval 0 = 1 := by
     intro inst hinst
-    have hc := (ziskSystem_main N M hM prog hprog publics w accepts hinst).2.1
+    have hc := (ziskSystem_main N M hM prog hprog publics w accepts hinst).2
     simpa [isLastSegment] using eval_bool hc (x := isLastSegment) (by simp [mainAir]) hN
   have hK : MAX_STEPS / N < p := by
     have := Nat.div_le_self MAX_STEPS N
@@ -103,14 +104,17 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
   -- by the ledgers, the global start and every segment's end are pushed on the continuation bus,
   -- and the global end and every segment's start are pulled
   have hother : ∀ j, j ≠ mainIndex N M hM prog hprog → ∀ inst,
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MAIN_CONTINUATION_BUS_ID inst = [] ∧
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_BUS_ID inst = [] :=
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MAIN_CONTINUATION_BUS_ID
+        publics inst = [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_BUS_ID
+        publics inst = [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide) (absurd · hj)
-      (fun _ => by decide) (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide) publics
   have epush : w.pushed publics MAIN_CONTINUATION_BUS_ID (fun k =>
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MAIN_CONTINUATION_BUS_ID) =
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
+        MAIN_CONTINUATION_BUS_ID publics) =
       segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) ::
-        L.map fun inst => (pushEnd.eval ((mainAir N).env inst) 0).msg := by
+        L.map fun inst => (pushEnd.eval ((mainAir N).env publics inst) 0).msg := by
     have hg : pushesOn MAIN_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
         [segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0)] := by
@@ -119,8 +123,8 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
         Mem.memoryStart, publicOutputTerm, segStartMsg, System.globalEnv, one_ne.symm,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
-        (mainIndex N M hM prog hprog)).ledgerPushes MAIN_CONTINUATION_BUS_ID =
-        fun inst => [(pushEnd.eval ((mainAir N).env inst) 0).msg] := by
+        (mainIndex N M hM prog hprog)).ledgerPushes MAIN_CONTINUATION_BUS_ID publics =
+        fun inst => [(pushEnd.eval ((mainAir N).env publics inst) 0).msg] := by
       funext inst
       simp [FormalAir.ledgerPushes, (ziskSystem_formal_main N M hM prog hprog).1,
         (ziskSystem_formal_main N M hM prog hprog).2.1, Main.pushes]
@@ -128,9 +132,10 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
       ← List.map_eq_flatMap]
     rfl
   have epull : w.pulled publics MAIN_CONTINUATION_BUS_ID (fun k =>
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls MAIN_CONTINUATION_BUS_ID) =
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
+        MAIN_CONTINUATION_BUS_ID publics) =
       segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) ::
-        L.map fun inst => (pullStart.eval ((mainAir N).env inst) 0).msg := by
+        L.map fun inst => (pullStart.eval ((mainAir N).env publics inst) 0).msg := by
     have hg : pullsOn MAIN_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
         [segEndMsg ((END_PC_ADDR : ZMod p), 0, 0)] := by
@@ -139,8 +144,8 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
         Mem.memoryStart, publicOutputTerm, segEndMsg, System.globalEnv, one_ne,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
-        (mainIndex N M hM prog hprog)).ledgerPulls MAIN_CONTINUATION_BUS_ID =
-        fun inst => [(pullStart.eval ((mainAir N).env inst) 0).msg] := by
+        (mainIndex N M hM prog hprog)).ledgerPulls MAIN_CONTINUATION_BUS_ID publics =
+        fun inst => [(pullStart.eval ((mainAir N).env publics inst) 0).msg] := by
       funext inst
       simp [FormalAir.ledgerPulls, (ziskSystem_formal_main N M hM prog hprog).1,
         (ziskSystem_formal_main N M hM prog hprog).2.2, Main.pulls]
@@ -150,9 +155,9 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
   -- on the continuation bus, every message is pushed as many times as it is pulled
   have hcount : ∀ m : Array (ZMod p),
       (if segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
-          L.countP (fun inst => (pushEnd.eval ((mainAir N).env inst) 0).msg = m) =
+          L.countP (fun inst => (pushEnd.eval ((mainAir N).env publics inst) 0).msg = m) =
         (if segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
-          L.countP (fun inst => (pullStart.eval ((mainAir N).env inst) 0).msg = m) := by
+          L.countP (fun inst => (pullStart.eval ((mainAir N).env publics inst) 0).msg = m) := by
     intro m
     have h := ((ziskSystem_matched accepts (bus := MAIN_CONTINUATION_BUS_ID) (by simp)).1).count_eq m
     rw [epush, epull, List.count_cons, List.count_cons, count_map_eq_countP,
@@ -176,11 +181,11 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
     simp only [segStartMsg, segEndMsg, Array.mk.injEq, List.cons.injEq] at h
     exact zero_ne_one h.2.1
   -- what each Main instance pulls and pushes
-  have hpull : ∀ inst ∈ L, (pullStart.eval ((mainAir N).env inst) 0).msg =
+  have hpull : ∀ inst ∈ L, (pullStart.eval ((mainAir N).env publics inst) 0).msg =
       segStartMsg (inst.airval 1).val (inst.airval 2, inst.airval 3, inst.airval 4) := by
     intro inst _
     simp [BusTerm.eval, pullStart, segStartMsg, segmentNumber, segmentInitialPc, segmentPreviousC]
-  have hpush : ∀ inst ∈ L, (pushEnd.eval ((mainAir N).env inst) 0).msg =
+  have hpush : ∀ inst ∈ L, (pushEnd.eval ((mainAir N).env publics inst) 0).msg =
       if decide (inst.airval 0 = 1) then segEndMsg (inst.airval 5, inst.airval 6, inst.airval 7)
       else segStartMsg ((inst.airval 1).val + 1) (inst.airval 5, inst.airval 6, inst.airval 7) := by
     intro inst hinst
@@ -194,8 +199,8 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
     (fun inst => (inst.airval 2, inst.airval 3, inst.airval 4))
     (fun inst => (inst.airval 5, inst.airval 6, inst.airval 7))
     segStartMsg segEndMsg
-    (fun inst => (pullStart.eval ((mainAir N).env inst) 0).msg)
-    (fun inst => (pushEnd.eval ((mainAir N).env inst) 0).msg)
+    (fun inst => (pullStart.eval ((mainAir N).env publics inst) 0).msg)
+    (fun inst => (pushEnd.eval ((mainAir N).env publics inst) 0).msg)
     ((BOOT_ADDR : ZMod p), 0, 0) ((END_PC_ADDR : ZMod p), 0, 0)
     hseg hinj hend_inj hne hpull hpush hcount
   refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_,
@@ -219,7 +224,7 @@ theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
-    MemBounds M inst ∧ MemLastStep M inst ∧ (memAir M).ConstraintsHold inst :=
+    MemBounds M inst ∧ MemLastStep M inst ∧ (memAir M).ConstraintsHold publics inst :=
   ⟨(ziskSystem_mem_bounds accepts inst hinst).1, (ziskSystem_mem_bounds accepts inst hinst).2.2,
     accepts.1 _ inst hinst⟩
 
@@ -252,16 +257,20 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   -- by the ledgers, the memory start and the end of every segment but the last are pushed on the
   -- memory continuation bus, and the start of every segment is pulled
   have hother : ∀ j, j ≠ memIndex N M hM prog hprog → ∀ inst,
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_CONTINUATION_BUS_ID inst =
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_CONTINUATION_BUS_ID
+        publics inst =
         [] ∧
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID inst =
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID
+        publics inst =
         [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
-      (fun _ => by decide) (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide) publics
   have epush : w.pushed publics MEMORY_CONTINUATION_BUS_ID (fun k =>
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes MEMORY_CONTINUATION_BUS_ID) =
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
+        MEMORY_CONTINUATION_BUS_ID publics) =
       memStartMsg 0 (1, 0, 0, 0, 0) :: L.flatMap fun inst =>
-        if inst.airval 2 = 1 then [] else [(Mem.pushEnd.eval ((memAir M).env inst) 0).msg] := by
+        if inst.airval 2 =
+          1 then [] else [(Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg] := by
     have hg : pushesOn MEMORY_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
         [memStartMsg 0 (1, 0, 0, 0, 0)] := by
@@ -270,8 +279,9 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
         Mem.memoryStart, publicOutputTerm, memStartMsg, System.globalEnv,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
-        (memIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_BUS_ID = fun inst =>
-        if inst.airval 2 = 1 then [] else [(Mem.pushEnd.eval ((memAir M).env inst) 0).msg] := by
+        (memIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_BUS_ID publics = fun inst =>
+        if inst.airval 2 =
+          1 then [] else [(Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg] := by
       funext inst
       by_cases h : inst.airval 2 = 1 <;>
         simp [FormalAir.ledgerPushes, (ziskSystem_formal_mem N M hM prog hprog).1,
@@ -280,8 +290,9 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
     rw [System.Witness.pushed_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).1, hg, hl]
     rfl
   have epull : w.pulled publics MEMORY_CONTINUATION_BUS_ID (fun k =>
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls MEMORY_CONTINUATION_BUS_ID) =
-      L.map fun inst => (Mem.pullStart.eval ((memAir M).env inst) 0).msg := by
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
+        MEMORY_CONTINUATION_BUS_ID publics) =
+      L.map fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg := by
     have hg : pullsOn MEMORY_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) = [] := by
       simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
@@ -289,8 +300,8 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
         Mem.memoryStart, publicOutputTerm, one_ne, MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID,
         OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
-        (memIndex N M hM prog hprog)).ledgerPulls MEMORY_CONTINUATION_BUS_ID =
-        fun inst => [(Mem.pullStart.eval ((memAir M).env inst) 0).msg] := by
+        (memIndex N M hM prog hprog)).ledgerPulls MEMORY_CONTINUATION_BUS_ID publics =
+        fun inst => [(Mem.pullStart.eval ((memAir M).env publics inst) 0).msg] := by
       funext inst
       simp [FormalAir.ledgerPulls, (ziskSystem_formal_mem N M hM prog hprog).1,
         (ziskSystem_formal_mem N M hM prog hprog).2.2, Mem.pulls]
@@ -301,8 +312,8 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   have hcount : ∀ m : Array (ZMod p),
       (if memStartMsg 0 (1, 0, 0, 0, 0) = m then 1 else 0) +
           L.countP (fun inst => decide (inst.airval 2 = 1) = false ∧
-            (Mem.pushEnd.eval ((memAir M).env inst) 0).msg = m) =
-        L.countP (fun inst => (Mem.pullStart.eval ((memAir M).env inst) 0).msg = m) := by
+            (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg = m) =
+        L.countP (fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg = m) := by
     intro m
     have h := ((ziskSystem_matched accepts (bus := MEMORY_CONTINUATION_BUS_ID) (by simp)).1).count_eq m
     rw [epush, epull, List.count_cons, count_flatMap_ite, count_map_eq_countP] at h
@@ -327,14 +338,14 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
     exact ⟨natCast_inj (by omega) (by omega) h1,
       Prod.ext h2 (Prod.ext h3 (Prod.ext h4 (Prod.ext h5 h6)))⟩
   -- what each Mem instance pulls and pushes
-  have hpull : ∀ inst ∈ L, (Mem.pullStart.eval ((memAir M).env inst) 0).msg =
+  have hpull : ∀ inst ∈ L, (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg =
       memStartMsg (inst.airval 0).val
         (inst.airval 1, inst.airval 5, inst.airval 6, inst.airval 3, inst.airval 4) := by
     intro inst _
     simp [BusTerm.eval, Mem.pullStart, memStartMsg, Mem.segmentNumber, Mem.isFirst,
       Mem.segmentPreviousAddr,
       Mem.segmentPreviousStep, Mem.segmentPreviousValue]
-  have hpush : ∀ inst ∈ L, (Mem.pushEnd.eval ((memAir M).env inst) 0).msg =
+  have hpush : ∀ inst ∈ L, (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg =
       memStartMsg ((inst.airval 0).val + 1)
         (0, inst.airval 9, inst.airval 10, inst.airval 7, inst.airval 8) := by
     intro inst _
@@ -346,8 +357,8 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
     (fun inst => (inst.airval 1, inst.airval 5, inst.airval 6, inst.airval 3, inst.airval 4))
     (fun inst => (0, inst.airval 9, inst.airval 10, inst.airval 7, inst.airval 8))
     memStartMsg
-    (fun inst => (Mem.pullStart.eval ((memAir M).env inst) 0).msg)
-    (fun inst => (Mem.pushEnd.eval ((memAir M).env inst) 0).msg)
+    (fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg)
+    (fun inst => (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg)
     (1, 0, 0, 0, 0) hseg hlen hinj hwrap hpull hpush hcount
   refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_⟩
   · simpa [Prod.ext_iff] using h0 inst hinst hs

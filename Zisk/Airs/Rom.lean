@@ -309,9 +309,9 @@ def romAir (prog : Program) : Air where
 pushes the program's row `r`, whatever its multiplicity. -/
 theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) :
-    (romAir prog).Soundness channels [] fun _ => True := by
+    (romAir prog).Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, romAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_rom rfl rfl
@@ -319,7 +319,7 @@ theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p))
     refine ⟨i, hi, ?_⟩
     simp [romChannel, Air.env, rowAt_zero (show i < prog.size from hi)]
     refine ⟨?_, ?_, ?_⟩ <;> norm_cast
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, romAir] at hx
   · intros
     trivial

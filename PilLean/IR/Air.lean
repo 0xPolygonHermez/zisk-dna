@@ -21,20 +21,20 @@ structure FixedColumn where
   /-- The value of the column at each row. -/
   value : ℕ → ℤ
 
-/-- How a bus term contributes to its bus. -/
-inductive BusKind where
-  /-- A term whose multiplicity counts positively, written `proves` in PIL. -/
-  | proves
-  /-- A term whose multiplicity counts negatively, written `assumes` in PIL. -/
-  | assumes
-  deriving Repr, DecidableEq
-
 /-- Whether a bus term is added once per row or once per AIR instance. -/
 inductive BusScope where
   /-- The term is added once per row. -/
   | row
   /-- The term is added once per AIR instance. -/
   | instance
+  deriving Repr, DecidableEq
+
+/-- How a bus term contributes to its bus. -/
+inductive BusKind where
+  /-- A term whose multiplicity counts positively, written `proves` in PIL. -/
+  | proves
+  /-- A term whose multiplicity counts negatively, written `assumes` in PIL. -/
+  | assumes
   deriving Repr, DecidableEq
 
 /-- A bus term in the AIR. -/

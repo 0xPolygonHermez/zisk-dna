@@ -133,14 +133,14 @@ their meanings. -/
 theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) :
-    binaryAddAir.Soundness channels [rangeBusId 0 (2 ^ 16 - 1)] fun _ => True := by
+    binaryAddAir.Soundness channels [rangeBusId 0 (2 ^ 16 - 1)] fun _ _ => True := by
   open BinaryAdd in
   apply Air.soundness_of_rows
-  · intro inst hc hg i hi x hx
+  · intro publics inst hc hg i hi x hx
     have r : rowAt (2 ^ 21) i 0 = i := rowAt_zero hi
     have r' : rowAt 2097152 i 0 = i := rowAt_zero hi
     -- the row's constraints
-    have hrow : ∀ e ∈ binaryAddAir.constraints, e.eval (binaryAddAir.env inst) i = 0 :=
+    have hrow : ∀ e ∈ binaryAddAir.constraints, e.eval (binaryAddAir.env publics inst) i = 0 :=
       fun e he => hc e he i hi
     simp only [binaryAddAir, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at hrow
@@ -174,7 +174,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
       ⟨?_, ?_, opPublic_of_ne (by simp [opcodes])⟩⟩
     · rw [this.2.2, (opResult_of_alu hadd).1]; simp [aluResult, opcodes]
     · rw [(opResult_of_alu hadd).2]; simp [cmpOps, opcodes]
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
@@ -201,7 +201,7 @@ def binaryAddFormal (channels : Channels (ZMod p))
   soundness := binaryAddAir_soundness channels h_op h_range
   requirementBuses := [OPERATION_BUS_ID]
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ inst _ i _
+    intro t ht hQ _ inst _ i _
     simp only [binaryAddAir, List.mem_cons, List.not_mem_nil, or_false] at ht
     rcases ht with rfl | rfl | rfl | rfl | rfl | rfl
     any_goals (exact rangeCheck_requirements h_range _ _ _)

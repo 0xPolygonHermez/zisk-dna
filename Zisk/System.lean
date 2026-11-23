@@ -520,7 +520,7 @@ variable {N M : ℕ} {hM : 0 < M} {prog : Program} {hprog : prog.Valid p} {publi
 
 /-- In every accepted witness, every Main instance establishes `MainSpec`. -/
 theorem ziskSystem_main_spec (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
-    ∀ inst ∈ w.instances (mainIndex N M hM prog hprog), MainSpec N prog inst :=
+    ∀ inst ∈ w.instances (mainIndex N M hM prog hprog), MainSpec N prog publics inst :=
   ((ziskSystem (p := p) N M hM prog hprog).soundness (ziskSystem_ordered N M hM prog hprog) publics w
     accepts).2.1 (mainIndex N M hM prog hprog)
 
@@ -538,11 +538,11 @@ theorem ziskSystem_matched
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) {bus : ℕ}
     (hbus : bus ∈ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]) :
     (w.pushed publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
-        bus).Perm
+        bus publics).Perm
       (w.pulled publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
-        bus) ∧
+        bus publics) ∧
     ((w.pulled publics bus fun k => ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
-        bus).length < p) := by
+        bus publics).length < p) := by
   have hcounted : (ziskSystem (p := p) N M hM prog hprog).countedBuses =
       [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID, MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID,
         MEMORY_BUS_ID, MEMORY_BUS_ID] := rfl
@@ -585,9 +585,9 @@ theorem ziskSystem_formal_memAlignByte (N M : ℕ) (hM : 0 < M) (prog : Program)
     ((ziskSystem (p := p) N M hM prog hprog).formal
         (memAlignByteIndex N M hM prog hprog)).countedBuses = [MEMORY_BUS_ID] ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (memAlignByteIndex N M hM prog hprog)).pushes =
-      MemAlignByte.pushes ∧
+      (fun bus _ => MemAlignByte.pushes bus) ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (memAlignByteIndex N M hM prog hprog)).pulls =
-      MemAlignByte.pulls :=
+      (fun bus _ => MemAlignByte.pulls bus) :=
   ⟨rfl, rfl, rfl⟩
 
 /-- MemAlign's ledger: it counts the memory bus, and pushes and pulls there what
@@ -628,9 +628,9 @@ theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hpro
     (hmain : k = mainIndex N M hM prog hprog → bus ∉ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
     (hbyte : k = memAlignByteIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID])
     (halign : k = memAlignIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID])
-    (inst : Instance (ZMod p)) :
-    ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes bus inst = [] ∧
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls bus inst = [] := by
+    (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
+    ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes bus publics inst = [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls bus publics inst = [] := by
   have h : bus ∉ ((ziskSystem (p := p) N M hM prog hprog).formal k).countedBuses := by
     by_cases hk : k = memIndex N M hM prog hprog
     · rw [hk, (ziskSystem_formal_mem N M hM prog hprog).1]
@@ -646,7 +646,8 @@ theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hpro
       exact halign hk'''
     rw [ziskSystem_countedBuses_other N M hM prog hprog k hk hk' hk'' hk''']
     simp
-  exact ⟨FormalAir.ledgerPushes_of_not_mem _ h inst, FormalAir.ledgerPulls_of_not_mem _ h inst⟩
+  exact ⟨FormalAir.ledgerPushes_of_not_mem _ h publics inst,
+    FormalAir.ledgerPulls_of_not_mem _ h publics inst⟩
 
 /-! ## Every public output is pulled -/
 
@@ -720,12 +721,12 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
   -- the guarantees of every instance, from those of the system
   have guar : ∀ k, ∀ inst ∈ w.instances k, ∀ buses : List ℕ,
       ((ziskSystem (p := p) N M hM prog hprog).system.airs[k]).Guarantees
-        (channels prog) buses inst := by
+        (channels prog) buses publics inst := by
     intro k inst hinst buses y hy _ _
-    rw [accepts.2.2 k inst hinst]
     exact sound.1 y (System.Witness.mem_interactions.2 (.inr ⟨k, inst, hinst, hy⟩))
   -- the operation bus balances, and the global terms carry output `i` once: an instance carries it
-  have hbal := (accepts.2.1 OPERATION_BUS_ID).2 ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg
+  have hbal := (accepts.2 OPERATION_BUS_ID).2
+    ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg
   rw [System.Witness.interactions, List.filter_append] at hbal
   obtain ⟨x, hx, hxmsg, hxmult⟩ :=
     exists_of_balance_one hbal (globalBalance_publicOutput N M hM prog hprog publics hi)
@@ -769,9 +770,9 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
   · -- Binary carries the table's operations only: by its lookups, its op code is one of them
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨12, hk⟩ : Fin _)] = binaryAir by
       simp [FormalSystem.system, ziskSystem, binaryFormal]] at hx
-    have hgB : binaryAir.Guarantees (channels prog) [BINARY_TABLE_BUS_ID] inst :=
+    have hgB : binaryAir.Guarantees (channels prog) [BINARY_TABLE_BUS_ID] publics inst :=
       guar ⟨12, hk⟩ inst hinst _
-    have hcB : binaryAir.ConstraintsHold inst := by
+    have hcB : binaryAir.ConstraintsHold publics inst := by
       have := accepts.1 ⟨12, hk⟩ inst hinst
       simpa [FormalSystem.system, ziskSystem, binaryFormal] using this
     have hadd := hpub_ne OP_ADD (by simp [OP_ADD]) (by simp [OP_ADD, OP_PUBOUT])
@@ -798,7 +799,8 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨13, hk⟩ : Fin _)] =
         binaryExtensionAir by
       simp [FormalSystem.system, ziskSystem, binaryExtensionFormal]] at hx
-    have hgE : binaryExtensionAir.Guarantees (channels prog) [BINARY_EXTENSION_TABLE_BUS_ID] inst :=
+    have hgE : binaryExtensionAir.Guarantees (channels prog) [BINARY_EXTENSION_TABLE_BUS_ID]
+      publics inst :=
       guar ⟨13, hk⟩ inst hinst _
     have hsext := hpub_ne OP_SIGNEXTEND_B (by simp [OP_SIGNEXTEND_B])
       (by simp [OP_SIGNEXTEND_B, OP_PUBOUT])
@@ -830,8 +832,9 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
     -- its push is one of the first two, and the comparison it pulls is chosen by its signs
     rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨14, hk⟩ : Fin _)] = arithAir by
       simp [FormalSystem.system, ziskSystem, arithFormal]] at hx
-    have hgA : arithAir.Guarantees (channels prog) [ARITH_TABLE_BUS_ID] inst := guar ⟨14, hk⟩ inst hinst _
-    have hcA : arithAir.ConstraintsHold inst := by
+    have hgA : arithAir.Guarantees (channels prog) [ARITH_TABLE_BUS_ID] publics inst :=
+      guar ⟨14, hk⟩ inst hinst _
+    have hcA : arithAir.ConstraintsHold publics inst := by
       have := accepts.1 ⟨14, hk⟩ inst hinst
       simpa [FormalSystem.system, ziskSystem, arithFormal] using this
     have hmulu := hpub_ne OP_MULU (by simp [OP_MULU]) (by simp [OP_MULU, OP_PUBOUT])
@@ -857,7 +860,8 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
       · -- the remainder check: a comparison
         have r0 : rowAt arithAir.N r 0 = r := rowAt_zero hr
         have bool (e : Expr) (he : Arith.boolean e ∈ arithAir.constraints) :
-            e.eval (arithAir.env inst) r = 0 ∨ e.eval (arithAir.env inst) r = 1 := by
+            e.eval (arithAir.env publics inst) r = 0 ∨
+              e.eval (arithAir.env publics inst) r = 1 := by
           have h := hcA _ he r hr
           simp only [Arith.boolean, Expr.eval_mul, Expr.eval_sub, Expr.eval_one] at h
           rcases mul_eq_zero.1 h with h | h
@@ -869,10 +873,10 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
         have hcmp := Arith.cmpOp_ltMsgs (nr := (inst.witness 38 r).val)
           (nb := (inst.witness 24 r).val)
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hcmp
-        have e0 : (Arith.ltCheck.eval (arithAir.env inst) r).msg[0]? =
-            some (Arith.ltOp.eval (arithAir.env inst) r) := by
+        have e0 : (Arith.ltCheck.eval (arithAir.env publics inst) r).msg[0]? =
+            some (Arith.ltOp.eval (arithAir.env publics inst) r) := by
           simp [Arith.ltCheck, BusTerm.eval]
-        have hopE : Arith.ltOp.eval (arithAir.env inst) r =
+        have hopE : Arith.ltOp.eval (arithAir.env publics inst) r =
             ((Arith.cmpOp (inst.witness 38 r).val (inst.witness 24 r).val : ℕ) : ZMod p) := by
           simp only [Arith.ltOp, Arith.nr, Arith.nb, Expr.eval_add, Expr.eval_mul, Expr.eval_sub,
             Expr.eval_one, Expr.eval_const, Expr.eval_witness, Air.env_witness, Air.env_N, r0,

@@ -79,9 +79,9 @@ def liarChannel (P : (ℕ → F) → F → Prop) : Channel F where
 push needs `P x`, which its pull gives it. -/
 theorem liarAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels F)
     (h : channels LIAR_BUS_ID = (liarChannel P).toRaw) :
-    liarAir.Soundness channels [LIAR_BUS_ID] fun _ => True := by
+    liarAir.Soundness channels [LIAR_BUS_ID] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ hg i hi y hy
+  · intro _ inst _ hg i hi y hy
     -- the guarantee of the pull on the row
     have g := BusTerm.assumes_guarantees h rfl (by simp [pull]) rfl
       (Air.guarantees_of_rowTerm hg (t := pull) (by simp [Air.rowTerms, liarAir, pull])
@@ -92,14 +92,14 @@ theorem liarAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels 
       exact BusTerm.assumes_requirements h rfl (by simp)
     · -- the push: its requirement is the pull's guarantee, on the same message
       exact BusTerm.proves_requirements h rfl rfl fun _ => g
-  · intro inst _ _ y hy
+  · intro _ inst _ _ y hy
     simp [Air.instanceInteractions, Air.instanceTerms, liarAir, pull, push] at hy
   · intros
     trivial
 
 /-- What a Consumer instance establishes: what it pulled has the bus's meaning. -/
-def ConsumerSpec (P : (ℕ → F) → F → Prop) (inst : Instance F) : Prop :=
-  ∀ r < consumerAir.N, P inst.publics (inst.witness 0 r)
+def ConsumerSpec (P : (ℕ → F) → F → Prop) (publics : ℕ → F) (inst : Instance F) : Prop :=
+  ∀ r < consumerAir.N, P publics (inst.witness 0 r)
 
 /-- The Consumer is locally sound whatever the bus means: it only pulls, and its spec is the
 guarantee of its pull. -/
@@ -107,13 +107,13 @@ theorem consumerAir_soundness (P : (ℕ → F) → F → Prop) (channels : Chann
     (h : channels LIAR_BUS_ID = (liarChannel P).toRaw) :
     consumerAir.Soundness channels [LIAR_BUS_ID] (ConsumerSpec P) := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i _ y hy
+  · intro _ inst _ _ i _ y hy
     simp [Air.rowInteractions, Air.rowTerms, consumerAir, pullY] at hy
     subst hy
     exact BusTerm.assumes_requirements h rfl (by simp)
-  · intro inst _ _ y hy
+  · intro _ inst _ _ y hy
     simp [Air.instanceInteractions, Air.instanceTerms, consumerAir, pullY] at hy
-  · intro inst _ hg r hr
+  · intro _ inst _ hg r hr
     have g := BusTerm.assumes_guarantees h rfl (by simp [pullY]) rfl
       (Air.guarantees_of_rowTerm hg (t := pullY) (by simp [Air.rowTerms, consumerAir, pullY])
         (by simp [pullY]) hr)
@@ -137,7 +137,7 @@ def consumerFormal (P : (ℕ → F) → F → Prop) : FormalAir F fun _ => (liar
   requirementBuses_complete :=
     Air.requirements_of_terms (channels := fun _ => (liarChannel P).toRaw) (air := consumerAir)
       (Q := []) (by
-      intro t ht _ inst _ r _
+      intro t ht _ _ inst _ r _
       simp only [consumerAir, List.mem_singleton] at ht
       subst ht
       exact BusTerm.assumes_requirements (channels := fun _ => (liarChannel P).toRaw) (t := pullY)
@@ -174,13 +174,11 @@ abbrev isPrime : (ℕ → ZMod 5) → ZMod 5 → Prop := fun _ x => Nat.Prime x.
 
 /-- The Liar's instance: `x = 4`, pushed with multiplicity `mul = 2`. -/
 def liarInst : Instance (ZMod 5) where
-  publics _ := 0
   witness c _ := if c = 0 then 4 else 2
   airval _ := 0
 
 /-- The Consumer's instance: `y = 4`. -/
 def consumerInst : Instance (ZMod 5) where
-  publics _ := 0
   witness _ _ := 4
   airval _ := 0
 
@@ -201,7 +199,7 @@ theorem witness_interactions :
 /-- The verifier accepts it: neither AIR has constraints, and on `[4]` the multiplicities add up
 to `-1 + 2 - 1 = 0`. -/
 theorem witness_accepts : (liarSystem isPrime).system.Accepts (fun _ => 0) witness := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · -- neither AIR has constraints
     intro k inst _ c hc
     have hk := k.2
@@ -218,16 +216,13 @@ theorem witness_accepts : (liarSystem isPrime).system.Accepts (fun _ => 0) witne
     · by_cases hb : LIAR_BUS_ID = bus <;> by_cases hm : #[(4 : ZMod 5)] = msg <;>
         simp [balanceOf, hb, hm]
       decide
-  · intro k inst h
-    simp only [witness] at h
-    split at h <;> simp at h <;> rw [h] <;> rfl
 
 /-- The Consumer is the second AIR. -/
 def consumerIndex : Fin (liarSystem isPrime).system.airs.length :=
   ⟨1, by simp [FormalSystem.system, liarSystem]⟩
 
 /-- In the accepted witness, the Consumer believes that 4 is prime. -/
-theorem consumer_believes_four_is_prime : ¬ ConsumerSpec isPrime consumerInst := by
+theorem consumer_believes_four_is_prime : ¬ ConsumerSpec isPrime (fun _ => 0) consumerInst := by
   intro h
   have := h 0 (by simp [consumerAir])
   exact absurd this (by decide)

@@ -148,8 +148,8 @@ open BinaryExtension in
 /-- The lookups of a row, read back as rows of the table. -/
 theorem binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
-    {inst : Instance (ZMod p)} {buses : List ℕ}
-    (hg : binaryExtensionAir.Guarantees channels buses inst)
+    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {buses : List ℕ}
+    (hg : binaryExtensionAir.Guarantees channels buses publics inst)
     (hbus : BINARY_EXTENSION_TABLE_BUS_ID ∈ buses) {i : ℕ}
     (hi : i < binaryExtensionAir.N) (j : ℕ) (hj : j < 8) :
     ExtRow (inst.witness 0 i).val ((j : ZMod p) + 8 * (inst.witness 26 i + 2 * inst.witness 30 i +
@@ -166,8 +166,8 @@ theorem binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
 
 open BinaryExtension in
 /-- The flag columns of a row are bits. -/
-theorem binaryExtensionAir_row_bits [Fact p.Prime] {inst : Instance (ZMod p)}
-    (hc : binaryExtensionAir.ConstraintsHold inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
+theorem binaryExtensionAir_row_bits [Fact p.Prime] {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+    (hc : binaryExtensionAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
     (inst.witness 26 i = 0 ∨ inst.witness 26 i = 1) ∧ (inst.witness 27 i = 0 ∨ inst.witness 27 i = 1) ∧
       (inst.witness 28 i = 0 ∨ inst.witness 28 i = 1) ∧
       (inst.witness 29 i = 0 ∨ inst.witness 29 i = 1) ∧
@@ -187,8 +187,8 @@ open BinaryExtension in
 /-- The byte chains of a row: where `op_is_chain` is 1, the count entering byte 0 is 0, and each
 next one is the one before plus the part of the byte before; where `op_is_chain_rev` is 1, the same
 from byte 7 down. -/
-theorem binaryExtensionAir_row_chains {inst : Instance (ZMod p)}
-    (hc : binaryExtensionAir.ConstraintsHold inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
+theorem binaryExtensionAir_row_chains {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+    (hc : binaryExtensionAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
     inst.witness 30 i * inst.witness 11 i = 0 ∧
       (∀ j < 7, inst.witness 30 i * (inst.witness (10 + 2 * (j + 1) + 1) i -
         inst.witness (10 + 2 * j + 1) i - inst.witness (10 + 2 * j) i) = 0) ∧
@@ -196,7 +196,7 @@ theorem binaryExtensionAir_row_chains {inst : Instance (ZMod p)}
       (∀ j < 7, inst.witness 31 i * (inst.witness (10 + 2 * j + 1) i -
         inst.witness (10 + 2 * (j + 1) + 1) i - inst.witness (10 + 2 * (j + 1)) i) = 0) := by
   have cst (e : Expr) (he : e ∈ binaryExtensionAir.constraints) :
-      e.eval (binaryExtensionAir.env inst) i = 0 := hc e he i hi
+      e.eval (binaryExtensionAir.env publics inst) i = 0 := hc e he i hi
   refine ⟨?_, fun j hj => ?_, ?_, fun j hj => ?_⟩
   · simpa [isChain, freeC, Air.eval_witness_cur _ _ hi] using
       cst (isChain * freeC 0 1) (by simp [binaryExtensionAir, chainFwd])
@@ -278,10 +278,10 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
     (h_range : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
     (hp : 2 ^ 32 < p) :
     binaryExtensionAir.Soundness channels
-      [BINARY_EXTENSION_TABLE_BUS_ID, rangeBusId 0 (2 ^ 24 - 1)] fun _ => True := by
+      [BINARY_EXTENSION_TABLE_BUS_ID, rangeBusId 0 (2 ^ 24 - 1)] fun _ _ => True := by
   open BinaryExtension in
   apply Air.soundness_of_rows
-  · intro inst hc hg i hi x hx
+  · intro publics inst hc hg i hi x hx
     have hp8 : 2 ^ 8 < p := by omega
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
     have ht' := (List.mem_filter.1 ht).1
@@ -300,10 +300,10 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       intro _ _ _
       simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, proveOp, lookupProves]
       have : Fact (1 < p) := ⟨by omega⟩
-      have ev (c : ℕ) : (Expr.witness c 0).eval (binaryExtensionAir.env inst) i =
+      have ev (c : ℕ) : (Expr.witness c 0).eval (binaryExtensionAir.env publics inst) i =
           inst.witness c i := Air.eval_witness_cur _ _ hi
       intro hm _ _ _ _
-      rw [show op.eval (binaryExtensionAir.env inst) i = inst.witness 0 i from ev 0] at hm ⊢
+      rw [show op.eval (binaryExtensionAir.env publics inst) i = inst.witness 0 i from ev 0] at hm ⊢
       -- the lookups, decoded
       have hv (c : ℕ) (h : inst.witness c i = 0 ∨ inst.witness c i = 1) :
           (inst.witness c i).val ≤ 1 := by
@@ -328,10 +328,10 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       set c1 : ℕ → ℕ := fun j => (inst.witness (10 + 2 * j + 1) i).val with hc1
       have ha (j : ℕ) (hj : j < 8) : av j < 256 := (d j hj).2.1
       -- the field elements the message carries
-      have eA0 : (aHalf 0).eval (binaryExtensionAir.env inst) i =
+      have eA0 : (aHalf 0).eval (binaryExtensionAir.env publics inst) i =
           inst.witness 1 i + 256 * inst.witness 2 i + 65536 * inst.witness 3 i +
             16777216 * inst.witness 4 i := by simp [aHalf, freeA, ev]
-      have eA1 : (aHalf 1).eval (binaryExtensionAir.env inst) i =
+      have eA1 : (aHalf 1).eval (binaryExtensionAir.env publics inst) i =
           inst.witness 5 i + 256 * inst.witness 6 i + 65536 * inst.witness 7 i +
             16777216 * inst.witness 8 i := by simp [aHalf, freeA, ev]
       have bytes (j : ℕ) (hj : j < 8) : (inst.witness (1 + j) i).val < 2 ^ 8 := ha j hj
@@ -346,7 +346,7 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       have eBytes : bytesN av 8 = av 0 + 256 * av 1 + 65536 * av 2 + 16777216 * av 3 +
           2 ^ 32 * (av 4 + 256 * av 5 + 65536 * av 6 + 16777216 * av 7) := by
         simp only [bytesN]; ring
-      have eC0 : (cSum 0).eval (binaryExtensionAir.env inst) i = inst.witness 10 i +
+      have eC0 : (cSum 0).eval (binaryExtensionAir.env publics inst) i = inst.witness 10 i +
           inst.witness 12 i + inst.witness 14 i + inst.witness 16 i + inst.witness 18 i +
           inst.witness 20 i + inst.witness 22 i + inst.witness 24 i := by simp [cSum, freeC, ev]
       -- no operation of the table is `PUBOUT`
@@ -370,43 +370,44 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
           exact ⟨e0, e1⟩
         -- the operands, by family
         have hAB : if extFlags (inst.witness 0 i).val = 1 then
-            limbs (opA0.eval (binaryExtensionAir.env inst) i)
-              (opA1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 ∧
-            limbs (opB0.eval (binaryExtensionAir.env inst) i)
-              (opB1.eval (binaryExtensionAir.env inst) i) % 64 = s
+            limbs (opA0.eval (binaryExtensionAir.env publics inst) i)
+              (opA1.eval (binaryExtensionAir.env publics inst) i) = bytesN av 8 ∧
+            limbs (opB0.eval (binaryExtensionAir.env publics inst) i)
+              (opB1.eval (binaryExtensionAir.env publics inst) i) % 64 = s
           else if extFlags (inst.witness 0 i).val = 8 then
-            limbs (opA0.eval (binaryExtensionAir.env inst) i)
-              (opA1.eval (binaryExtensionAir.env inst) i) % 2 ^ 32 = bytesN av 4 ∧
-            limbs (opB0.eval (binaryExtensionAir.env inst) i)
-              (opB1.eval (binaryExtensionAir.env inst) i) % 2 ^ 32 = bytesN (fun j => av (j + 4)) 4
-          else limbs (opB0.eval (binaryExtensionAir.env inst) i)
-              (opB1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 := by
+            limbs (opA0.eval (binaryExtensionAir.env publics inst) i)
+              (opA1.eval (binaryExtensionAir.env publics inst) i) % 2 ^ 32 = bytesN av 4 ∧
+            limbs (opB0.eval (binaryExtensionAir.env publics inst) i)
+              (opB1.eval (binaryExtensionAir.env publics inst) i) % 2 ^ 32 =
+                bytesN (fun j => av (j + 4)) 4
+          else limbs (opB0.eval (binaryExtensionAir.env publics inst) i)
+              (opB1.eval (binaryExtensionAir.env publics inst) i) = bytesN av 8 := by
           obtain hE | hE | hE := hF01
           · -- a sign extension, `REV8`, `ORC_B` or a population count: `b` is the bytes
             rw [ite_eq_right (by omega), ite_eq_right (by omega)]
             have h26 : inst.witness 26 i = 0 := z 26 b26 (by omega)
             have h27 : inst.witness 27 i = 0 := z 27 b27 (by omega)
-            have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
-                (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+            have eB0 : opB0.eval (binaryExtensionAir.env publics inst) i =
+                (aHalf 0).eval (binaryExtensionAir.env publics inst) i := by
               simp [opB0, isShift, isCombine, ev, h26, h27]
-            have eB1 : opB1.eval (binaryExtensionAir.env inst) i =
-                (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+            have eB1 : opB1.eval (binaryExtensionAir.env publics inst) i =
+                (aHalf 1).eval (binaryExtensionAir.env publics inst) i := by
               simp [opB1, isShift, isCombine, ev, h26, h27]
             rw [limbs, eB0, eB1, eA0, eA1, vA0, vA1, eBytes]
           · -- a shift: `a` is the bytes, and the low 6 bits of `b` are `free_in_b`
             rw [ite_eq_left hE]
             have h26 : inst.witness 26 i = 1 := o 26 b26 (by omega)
             have h27 : inst.witness 27 i = 0 := z 27 b27 (by omega)
-            have eA0' : opA0.eval (binaryExtensionAir.env inst) i =
-                (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+            have eA0' : opA0.eval (binaryExtensionAir.env publics inst) i =
+                (aHalf 0).eval (binaryExtensionAir.env publics inst) i := by
               simp [opA0, isShift, isCombine, ev, h26, h27]
-            have eA1' : opA1.eval (binaryExtensionAir.env inst) i =
-                (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+            have eA1' : opA1.eval (binaryExtensionAir.env publics inst) i =
+                (aHalf 1).eval (binaryExtensionAir.env publics inst) i := by
               simp [opA1, isShift, isCombine, ev, h26, h27]
-            have eB0 : opB0.eval (binaryExtensionAir.env inst) i = inst.witness 9 i +
+            have eB0 : opB0.eval (binaryExtensionAir.env publics inst) i = inst.witness 9 i +
                 inst.witness 28 i * 64 + inst.witness 29 i * 128 + 256 * inst.witness 32 i := by
               simp [opB0, shiftModeB, isShift, isCombine, freeB, bit6, bit7, bHalf, ev, h26, h27]
-            have eB1 : opB1.eval (binaryExtensionAir.env inst) i = inst.witness 33 i := by
+            have eB1 : opB1.eval (binaryExtensionAir.env publics inst) i = inst.witness 33 i := by
               simp [opB1, isShift, isCombine, bHalf, ev, h26, h27]
             -- bits 8 to 31 of the shift amount, range-checked where `op_is_shift` is 1
             have hr := rangeCheck_guarantees_sel h_range (e := bHalf 0) (sel := isShift)
@@ -431,11 +432,11 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
             rw [ite_eq_right (by omega), ite_eq_left hE]
             have h26 : inst.witness 26 i = 0 := z 26 b26 (by omega)
             have h27 : inst.witness 27 i = 1 := o 27 b27 (by omega)
-            have eA0' : opA0.eval (binaryExtensionAir.env inst) i =
-                (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+            have eA0' : opA0.eval (binaryExtensionAir.env publics inst) i =
+                (aHalf 0).eval (binaryExtensionAir.env publics inst) i := by
               simp [opA0, isShift, isCombine, ev, h26, h27]
-            have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
-                (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+            have eB0 : opB0.eval (binaryExtensionAir.env publics inst) i =
+                (aHalf 1).eval (binaryExtensionAir.env publics inst) i := by
               simp [opB0, isShift, isCombine, ev, h26, h27]
             have e4 : bytesN av 4 = av 0 + 256 * av 1 + 65536 * av 2 + 16777216 * av 3 := by
               simp only [bytesN]; ring
@@ -452,7 +453,7 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
         obtain ⟨l0, l1, l⟩ := laneOk_sums (lane_ext hlane ha hs hAB) (c0 := c0) (c1 := c1)
           (fun j hj => (hpart j hj).1) (fun j hj => (hpart j hj).2)
         simp only [hc0, hc1, Nat.reduceMul, Nat.reduceAdd] at l0 l1 l
-        have eC1 : cRes1.eval (binaryExtensionAir.env inst) i = inst.witness 11 i +
+        have eC1 : cRes1.eval (binaryExtensionAir.env publics inst) i = inst.witness 11 i +
             inst.witness 13 i + inst.witness 15 i + inst.witness 17 i + inst.witness 19 i +
             inst.witness 21 i + inst.witness 23 i + inst.witness 25 i := by
           simp [cRes1, cSum, freeC, isChain, isChainRev, ev, h30, h31]
@@ -501,21 +502,23 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
               (inst.witness (10 + 2 * (k + 1) + 1) i).val + (inst.witness (10 + 2 * (k + 1)) i).val
             rw [e, ZMod.val_add_of_lt (by simp only [hc0, hc1] at this; omega)]
         -- `b` is the bytes
-        have eB0 : opB0.eval (binaryExtensionAir.env inst) i =
-            (aHalf 0).eval (binaryExtensionAir.env inst) i := by
+        have eB0 : opB0.eval (binaryExtensionAir.env publics inst) i =
+            (aHalf 0).eval (binaryExtensionAir.env publics inst) i := by
           simp [opB0, isShift, isCombine, ev, h26, h27]
-        have eB1 : opB1.eval (binaryExtensionAir.env inst) i =
-            (aHalf 1).eval (binaryExtensionAir.env inst) i := by
+        have eB1 : opB1.eval (binaryExtensionAir.env publics inst) i =
+            (aHalf 1).eval (binaryExtensionAir.env publics inst) i := by
           simp [opB1, isShift, isCombine, ev, h26, h27]
-        have hB : limbs (opB0.eval (binaryExtensionAir.env inst) i)
-            (opB1.eval (binaryExtensionAir.env inst) i) = bytesN av 8 := by
+        have hB : limbs (opB0.eval (binaryExtensionAir.env publics inst) i)
+            (opB1.eval (binaryExtensionAir.env publics inst) i) = bytesN av 8 := by
           rw [limbs, eB0, eB1, eA0, eA1, vA0, vA1, eBytes]
-        have hsum := chain_ext hchain (A := limbs (opA0.eval (binaryExtensionAir.env inst) i)
-          (opA1.eval (binaryExtensionAir.env inst) i)) ha hB hch fun k hk => (hpart k hk).2.2
+        have hsum := chain_ext hchain
+          (A := limbs (opA0.eval (binaryExtensionAir.env publics inst) i)
+          (opA1.eval (binaryExtensionAir.env publics inst) i)) ha hB hch fun k hk =>
+            (hpart k hk).2.2
         simp only [Finset.sum_range_succ, Finset.sum_range_zero, zero_add, hc0, Nat.reduceMul,
           Nat.reduceAdd] at hsum
         -- the high half of the result is 0: one of the chains is on
-        have eC1 : cRes1.eval (binaryExtensionAir.env inst) i = 0 := by
+        have eC1 : cRes1.eval (binaryExtensionAir.env publics inst) i = 0 := by
           have h3031 : inst.witness 30 i + inst.witness 31 i = 1 := by
             rcases hF24 with hE | hE
             · rw [o 30 b30 (by omega), z 31 b31 (by omega), add_zero]
@@ -536,7 +539,7 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       simp [padding, Air.rowTerms] at ht
   · -- the padding: it pulls `padding_size` copies of `SIGNEXTEND_B(0, 0) = 0`; whatever its
     -- multiplicity, that message is true
-    intro inst _ _ x hx
+    intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryExtensionAir, lookupByte, rangeB0,
       proveOp, padding] at hx
     subst hx
@@ -565,7 +568,7 @@ def binaryExtensionFormal [Fact p.Prime] (channels : Channels (ZMod p))
   soundness := binaryExtensionAir_soundness channels h_op h_table h_range hp
   requirementBuses := [OPERATION_BUS_ID]
   requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ inst hc i hi
+    intro t ht hQ _ inst hc i hi
     simp only [binaryExtensionAir, List.mem_append, List.mem_map, List.mem_range, List.mem_cons,
       List.not_mem_nil, or_false] at ht
     rcases ht with ⟨j, hj, rfl⟩ | rfl | rfl | rfl

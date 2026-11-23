@@ -377,9 +377,9 @@ multiplicity. The columns are natural numbers read back from the field, which ne
 below `p`: they are below `2¹⁰`, so `2¹⁰ < p` suffices. -/
 theorem binaryTableAir_soundness (channels : Channels (ZMod p))
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 10 < p) :
-    binaryTableAir.Soundness channels [] fun _ => True := by
+    binaryTableAir.Soundness channels [] fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro inst _ _ i hi x hx
+  · intro _ inst _ _ i hi x hx
     simp [Air.rowInteractions, Air.rowTerms, binaryTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -417,7 +417,7 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show (tableOut i).c < p by unfold tableOut; omega),
       Nat.mod_eq_of_lt (show rowFlags (tableOp i) (tableOut i) < p by omega)]
     exact ⟨hOp, hPos, hCin, hA, hB, tableR i, hR, rfl, rfl⟩
-  · intro inst _ _ x hx
+  · intro _ inst _ _ x hx
     simp [Air.instanceInteractions, Air.instanceTerms, binaryTableAir] at hx
   · intros
     trivial

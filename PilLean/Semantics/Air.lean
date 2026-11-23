@@ -7,7 +7,7 @@ import PilLean.Semantics.Interaction
 # Semantics of an AIR
 
 An AIR instance is a trace of `N` rows plus its air values. Expressions are evaluated in any
-commutative ring; rows wrap around, so offset `+1` on the last row reads row `0`.
+commutative ring; rows wrap around.
 
 The constraints of an instance hold when every constraint evaluates to zero on every row. Its
 interactions are its row-scope bus terms evaluated on every row, followed by its
@@ -18,10 +18,8 @@ namespace PilLean
 
 variable {F : Type} [CommRing F]
 
-/-- The prover's part of one AIR instance. -/
+/-- The prover's part of one AIR instance: its trace and its air values. -/
 structure Instance (F : Type) where
-  /-- The public inputs, as this instance sees them. -/
-  publics : ℕ → F
   /-- The witness values of the instance, indexed by column and row. -/
   witness : ℕ → ℕ → F
   /-- The AIR values of the instance, indexed by their identifier. -/
@@ -71,14 +69,15 @@ structure Env (F : Type) where
   /-- The public inputs. -/
   publics : ℕ → F
 
-/-- What the expressions of `air` read on the instance `inst`: the AIR's row count and fixed
-columns, and the instance's witness, air values and public inputs. -/
-def Air.env (air : Air) (inst : Instance F) : Env F where
+/-- What the expressions of `air` read on the instance `inst`, with the public inputs `publics`:
+the AIR's row count and fixed columns, the instance's witness and air values, and the public
+inputs. -/
+def Air.env (air : Air) (publics : ℕ → F) (inst : Instance F) : Env F where
   N := air.N
   fixed c i := ((air.fixed[c]?.map (·.value i)).getD 0 : ℤ)
   witness := inst.witness
   airval := inst.airval
-  publics := inst.publics
+  publics := publics
 
 namespace Expr
 
@@ -182,49 +181,51 @@ namespace Air
 
 /-! ## Reading an instance
 
-What an expression reads in an instance: the AIR's row count and fixed columns, and the instance's
-witness, air values and public inputs. -/
+What an expression reads in an instance: the AIR's row count and fixed columns, the instance's
+witness and air values, and the public inputs. -/
+
+variable {publics : ℕ → F}
 
 /-- An instance of `air` has the row count of `air`. -/
-@[simp] theorem env_N (air : Air) (inst : Instance F) : (air.env inst).N = air.N := rfl
+@[simp] theorem env_N (air : Air) (inst : Instance F) : (air.env publics inst).N = air.N := rfl
 /-- The witness columns an expression reads are those of the instance. -/
 @[simp] theorem env_witness (air : Air) (inst : Instance F) :
-    (air.env inst).witness = inst.witness := rfl
+    (air.env publics inst).witness = inst.witness := rfl
 /-- The air values an expression reads are those of the instance. -/
 @[simp] theorem env_airval (air : Air) (inst : Instance F) :
-    (air.env inst).airval = inst.airval := rfl
-/-- The public inputs an expression reads are those the instance sees. -/
+    (air.env publics inst).airval = inst.airval := rfl
+/-- The public inputs an expression reads are those of the proof. -/
 @[simp] theorem env_publics (air : Air) (inst : Instance F) :
-    (air.env inst).publics = inst.publics := rfl
+    (air.env publics inst).publics = publics := rfl
 
 /-- A witness column at offset 0 reads the current row. -/
 theorem eval_witness_cur (air : Air) (inst : Instance F) {c r : ℕ} (hr : r < air.N) :
-    (Expr.witness c 0).eval (air.env inst) r = inst.witness c r := by
+    (Expr.witness c 0).eval (air.env publics inst) r = inst.witness c r := by
   simp [rowAt_zero hr]
 
 /-- A witness column at offset 1 reads the next row, off the last row. -/
 theorem eval_witness_next (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
-    (Expr.witness c 1).eval (air.env inst) r = inst.witness c (r + 1) := by
+    (Expr.witness c 1).eval (air.env publics inst) r = inst.witness c (r + 1) := by
   show inst.witness c (rowAt air.N r 1) = _
   rw [show rowAt air.N r 1 = r + 1 from rowAt_of_lt hr]
 
 /-- A witness column at offset -1 reads the previous row, off the first row. -/
 theorem eval_witness_prev (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
-    (Expr.witness c (-1)).eval (air.env inst) (r + 1) = inst.witness c r := by
+    (Expr.witness c (-1)).eval (air.env publics inst) (r + 1) = inst.witness c r := by
   show inst.witness c (rowAt air.N (r + 1) (-1)) = _
   rw [rowAt_prev hr]
 
 /-- Every constraint vanishes on every row. -/
-def ConstraintsHold (air : Air) (inst : Instance F) : Prop :=
-  ∀ c ∈ air.constraints, ∀ i < air.N, c.eval (air.env inst) i = 0
+def ConstraintsHold (air : Air) (publics : ℕ → F) (inst : Instance F) : Prop :=
+  ∀ c ∈ air.constraints, ∀ i < air.N, c.eval (air.env publics inst) i = 0
 
 /-- The constraints that hold on one row. -/
-def RowHolds (air : Air) (inst : Instance F) (i : ℕ) : Prop :=
-  ∀ c ∈ air.constraints, c.eval (air.env inst) i = 0
+def RowHolds (air : Air) (publics : ℕ → F) (inst : Instance F) (i : ℕ) : Prop :=
+  ∀ c ∈ air.constraints, c.eval (air.env publics inst) i = 0
 
 /-- The constraints hold on an instance exactly when they hold on each of its rows. -/
 lemma constraintsHold_iff_rowHolds (air : Air) (inst : Instance F) :
-    air.ConstraintsHold inst ↔ ∀ i < air.N, air.RowHolds inst i := by
+    air.ConstraintsHold publics inst ↔ ∀ i < air.N, air.RowHolds publics inst i := by
   constructor
   · intro h i hi c hc
     exact h c hc i hi
@@ -232,26 +233,30 @@ lemma constraintsHold_iff_rowHolds (air : Air) (inst : Instance F) :
     exact h i hi c hc
 
 /-- The interactions of row `i`. -/
-def rowInteractions (air : Air) (inst : Instance F) (i : ℕ) : List (Interaction F) :=
-  air.rowTerms.map (·.eval (air.env inst) i)
+def rowInteractions (air : Air) (publics : ℕ → F) (inst : Instance F) (i : ℕ) :
+    List (Interaction F) :=
+  air.rowTerms.map (·.eval (air.env publics inst) i)
 
 /-- The interactions added once for the instance. Their terms read no column, so the row they
 are evaluated on does not matter. -/
-def instanceInteractions (air : Air) (inst : Instance F) : List (Interaction F) :=
-  air.instanceTerms.map (·.eval (air.env inst) 0)
+def instanceInteractions (air : Air) (publics : ℕ → F) (inst : Instance F) :
+    List (Interaction F) :=
+  air.instanceTerms.map (·.eval (air.env publics inst) 0)
 
-/-- Everything one instance adds to the buses. -/
-def interactions (air : Air) (inst : Instance F) : List (Interaction F) :=
-  (List.range air.N).flatMap (air.rowInteractions inst) ++ air.instanceInteractions inst
+/-- Everything one instance adds to the buses, with the public inputs `publics`. -/
+def interactions (air : Air) (publics : ℕ → F) (inst : Instance F) : List (Interaction F) :=
+  (List.range air.N).flatMap (air.rowInteractions publics inst) ++
+    air.instanceInteractions publics inst
 
 /-- The interactions of any row of the instance are among its interactions. -/
 theorem mem_interactions_of_row (air : Air) (inst : Instance F) {i : ℕ} (hi : i < air.N)
-    {x : Interaction F} (hx : x ∈ air.rowInteractions inst i) : x ∈ air.interactions inst :=
+    {x : Interaction F} (hx : x ∈ air.rowInteractions publics inst i) :
+    x ∈ air.interactions publics inst :=
   List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, hx⟩)
 
 /-- The interactions added once for the instance are among its interactions. -/
 theorem mem_interactions_of_instance (air : Air) (inst : Instance F) {x : Interaction F}
-    (hx : x ∈ air.instanceInteractions inst) : x ∈ air.interactions inst :=
+    (hx : x ∈ air.instanceInteractions publics inst) : x ∈ air.interactions publics inst :=
   List.mem_append_right _ hx
 
 end Air
