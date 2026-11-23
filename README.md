@@ -13,10 +13,6 @@ The proof is built on **PIL Lean**, a framework for proving AIRs written in
 [PIL](https://github.com/0xPolygonHermez/pil2-compiler) sound, which lives in this repository too
 (`PilLean/`).
 
-This work started from [zisk-fv](https://github.com/eth-act/zisk-fv), which formally verifies
-ZisK's circuit, in Lean 4, against the [Sail RISC-V specification](https://github.com/riscv/sail-riscv)
-for RV64IM. See [Credits](#credits).
-
 ## The Result
 
 Everything builds up to one theorem, in [`Zisk/Correct.lean`](Zisk/Correct.lean):
@@ -332,8 +328,7 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
    it accepted none, the theorem would hold and say nothing.
 2. **The machine.** `State.step` and everything it uses, down to `opResult` and `opFlag`, define
    what “the program ran” means. They are an interpreter written for this proof, so compare them
-   with ZisK's emulator, operation by operation. Relating them to the RISC-V specification, as
-   zisk-fv does, would take them out of the trust base.
+   with ZisK's emulator, operation by operation.
 3. **The AIRs.** Every AIR is copied by hand from ZisK's PIL: compare each one with its PIL, and
    each table's fixed columns with ZisK's generator. Each “Differences from ZisK” section of a
    docstring is a place where the theorem is about a variant of ZisK: decide whether the variant is
