@@ -1,24 +1,43 @@
-# PIL Lean
+# Formal Verification of ZisK
 
-A Lean 4 framework for proving that AIRs written in [PIL](https://github.com/0xPolygonHermez/pil2-compiler) are *sound*.
+A machine-checked proof, in Lean 4, that ZisK's constraint system is sound: if the verifier
+accepts a proof for a program, the program really ran to its end. The model covers a simplified ZisK: the full structure of its argument, on a reduced
+set of AIRs.
+
+The proof is built on **PIL Lean**, a framework for proving AIRs written in
+[PIL](https://github.com/0xPolygonHermez/pil2-compiler) sound, which lives in this repository too
+(`PilLean/`).
+
+This work started from [zisk-fv](https://github.com/eth-act/zisk-fv), which formally verifies
+ZisK's circuit, in Lean 4, against the [Sail RISC-V specification](https://github.com/riscv/sail-riscv)
+for RV64IM. See [Credits](#credits).
+
+## The Result
+
+Everything builds up to one theorem, in [`Zisk/Correct.lean`](Zisk/Correct.lean):
+
+```lean
+theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
+    (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    ∃ n ≤ MAX_STEPS,
+      ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
+      ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
+      ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput (p := p) prog k i (publicOutput publics i)
+```
+
+If the verifier accepts the ZisK system of a valid program, with Main instances of `N` rows and
+Mem instances of `M` rows, then the program, run from its boot address with an empty memory, stops
+at `END_PC_ADDR` within `MAX_STEPS` steps, and the public outputs are exactly what it writes on the
+way. That holds however many segments the prover splits the run into. The field only needs room
+for the row counts: Goldilocks meets `M · 2³⁹ + 2⁴⁰ < p` for `M ≤ 2²⁴`.
+
+## The Framework
 
 The verifier of a proof system only checks polynomial identities and bus balance. PIL Lean states
 what an AIR is *meant* to establish, and proves that every witness the verifier accepts
-establishes it. For ZisK the final statement is about public inputs only: if the verifier
-accepts, the public output is what the program computes.
-
-## Status
-
-- `lake build` succeeds, with no `sorry`; CI runs it on every push, with warnings as errors. The
-  framework's main theorems depend only on Lean's standard axioms (`propext`, `Classical.choice`,
-  `Quot.sound`), which `PilLean/Axioms.lean` checks as part of the build.
-- AIRs are written by hand in the IR, transcribed from their PIL source, which is quoted in each
-  file's docstring. There is no PIL front end yet.
-- Not modelled yet: the PIOP (balance is taken as something the verifier checks, as a lookup
-  argument such as LogUp establishes), airgroups, proof values, global constraints, and
-  completeness.
-
-## The idea
+establishes it.
 
 1. **An AIR is data** (`IR/`): witness and fixed columns, air values, polynomial constraints with
    row offsets, and bus terms (`proves` / `assumes`, once per row or once per instance). The IR
@@ -39,49 +58,265 @@ accepts, the public output is what the program computes.
    `FormalSystem.soundness`. Some buses carry no predicate and are *counted* instead: each AIR
    declares what its instances push and pull there (its *ledger*), and soundness adds that, on
    every counted bus, the messages pushed are the messages pulled, up to order.
+6. **Arguments on lists** (`Arguments/`): what counting on a balanced bus gives, with no AIR and
+   no field: segments that form one chain, the offline memory check, a step clock that does not
+   wrap around, and relays that resolve to what the roots hold.
 
 ## Layout
 
 Three Lean libraries, built together by `lake build`:
 
 ```
+Zisk/            ZisK, the goal
+  Buses.lean     the bus IDs
+  Operations.lean, OperationChannel.lean: the op codes, the operation bus and its meaning
+  Airs/          the AIRs, one file each, with their PIL in pil/ folders
+  System.lean    the system and its soundness
+  Segments.lean  the Main and Mem segments form chains
+  MemoryBus.lean, MemoryRelays.lean: Main's memory accesses resolve to words Mem holds
+  Correct.lean   what an accepted proof shows: the run, down to the public inputs
+  Programs/      running concrete programs, and some examples
 PilLean/         the framework
-  IR/            Expr.lean, Air.lean: expressions, bus terms and AIRs, as data
-  Semantics/     Interaction.lean: interactions and bus balance
-                 Air.lean: evaluating an AIR on an instance
-                 System.lean: systems, witnesses and what the verifier accepts
-  Security/      Channel.lean: channels, guarantees and requirements, normal channels
-                 Air.lean: soundness of one AIR, and splitting it into rows
-                 System.lean: soundness of an ordered system of AIRs
-  Arguments/     Chain.lean: segments that form one chain, by counting on a bus
-                 Memory.lean: the offline memory check, and what a machine reads
+  IR/            expressions, bus terms and AIRs, as data
+  Semantics/     interactions and bus balance, evaluating an AIR, what the verifier accepts
+  Security/      channels, soundness of one AIR, soundness of an ordered system
+  Arguments/     Chain, Memory, Clock, Relay: proof arguments on lists
   Std/           the PIL std library: lookups, permutations, direct updates, range checks,
                  range tables
   Utils/         arithmetic in ZMod p and on bytes
   Axioms.lean    the trust base of the framework's theorems, checked at build time
-Zisk/            ZisK, the goal
-  Buses.lean     the bus IDs
-  Operations.lean, OperationChannel.lean: the op codes, the operation bus and its meaning
-  Airs/          the various AIRs that compose the system
-  System.lean    the system and its soundness
-  Segments.lean  the Main and Mem segments form chains
-  MemoryBus.lean Main's memory accesses are those Mem holds
-  Correct.lean   what an accepted proof shows: the run, down to the public inputs
-  Programs/      Some example programs
-Examples/        small examples
+Examples/        small examples of the framework, one feature each
 docs/
-  presentation/  slides on the state of the project (Typst), see its README
+  site/          the website, see its README
+  presentation/  slides (Typst), see its README
 ```
 
 ## Building
 
-Install Lean with [elan](https://github.com/leanprover/elan); the toolchain is pinned in `lean-toolchain`. Then:
+Install Lean with [elan](https://github.com/leanprover/elan); the toolchain is pinned in
+`lean-toolchain`. Then:
 
 ```sh
 lake exe cache get   # download prebuilt Mathlib
 lake build
 ```
 
+## The Website
+
+[`docs/site`](docs/site) is a website that explains the proof: each page pairs plain prose with
+the Lean statements it is about, and every declaration is one click away, with its docstring, its
+statement, its proof and what it relies on. Its Explorer lists every module, with or without
+proofs. After `lake build`:
+
+```sh
+lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
+python3 docs/site/serve.py     # then open http://localhost:8000
+```
+
+## Reading the Code
+
+This is a route through the code for anyone who wants to understand all of it: what every
+definition says, and then why every theorem holds. It has two passes. The first reads only the
+*spec*: every definition, and the statement of every theorem, with no proofs. That is enough to
+know what is claimed, and what each part of the proof contributes. The second pass reads the
+proofs, from the framework's, which are short and general, to ZisK's.
+
+For the first pass, the [website](#the-website)'s Explorer shows any module with *Code, proofs
+hidden*: the module's own explanation, then each declaration with its docstring and its code,
+each theorem stopping at its statement. Click a name to see its proof and what it uses. For the
+second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
+the infoview shows the goal and the hypotheses at that point, which the text leaves out.
+
+### Pass 1: The Spec
+
+Steps 1 and 2 are the part of PIL Lean you have to trust, step 3 is the framework's method, and the
+rest are ZisK.
+
+**1. AIRs as data.** Read [`PilLean/IR/Expr.lean`](PilLean/IR/Expr.lean) and
+[`PilLean/IR/Air.lean`](PilLean/IR/Air.lean).
+
+- `Expr` is the constraint language. Its constants are integers, so an AIR does not depend on a
+  field, and a column is read at a row offset: `witness c 1` is column `c` on the next row.
+- `BusTerm` is a `lookup_proves` or `lookup_assumes` of PIL: a bus, a multiplicity and a message,
+  added on every row or once per instance.
+- `Air` is a table: its witness and fixed columns, its air values, its constraints and its bus
+  terms.
+
+Nothing here mentions fields or proofs. To see how a PIL `airtemplate` becomes an AIR, read
+[`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean):
+each quotes its PIL in its docstring, above the Lean value.
+
+**2. What the verifier checks.** Read [`PilLean/Semantics/Air.lean`](PilLean/Semantics/Air.lean),
+[`Interaction.lean`](PilLean/Semantics/Interaction.lean) and
+[`System.lean`](PilLean/Semantics/System.lean), skipping the lemmas.
+
+- `Instance` is one table filled in: witness values, air values, public inputs.
+- `Expr.eval` evaluates an expression on a row, in any ring. Rows wrap around (`rowAt`): offset
+  `+1` on the last row reads row `0`.
+- `Air.ConstraintsHold`: every constraint is zero on every row.
+- `Air.interactions` lists what an instance puts on the buses: every row term on every row, then
+  every instance term once. `BusTerm.eval` negates the multiplicity of an `assumes` term, so a
+  pull has multiplicity `-1`.
+- `BalancedInteractions`: on a bus, the multiplicities of each message add up to zero, and there
+  are fewer than `p` interactions. That bound is assumed: without it, `p` pulls of a message
+  would balance with no push.
+- `System`, `System.Witness` and `System.Accepts`: a system is a list of AIRs and global terms; a
+  witness has any number of instances of each AIR; the verifier accepts when all constraints hold,
+  every bus balances and every instance sees the same public inputs.
+
+Steps 1 and 2 are the whole model of PIL and its verifier. The rest of `PilLean` is a method for
+proving things about it, and none of it appears in the final statement.
+
+**3. Meanings, and how they compose.** Read
+[`PilLean/Security/Channel.lean`](PilLean/Security/Channel.lean),
+[`Air.lean`](PilLean/Security/Air.lean) and [`System.lean`](PilLean/Security/System.lean).
+[PIL Lean, the Framework](#pil-lean-the-framework) above is the short version.
+
+- `Channel` gives a bus a meaning: a predicate on its messages. Through `Channel.toRaw`, a push
+  must establish it and a pull may assume it. A `Channel.counted` bus has no predicate: its
+  meaning comes from counting.
+- `Air.Soundness` is soundness of one AIR: on any instance whose constraints hold, the guarantees
+  of its pulls imply the requirements of its pushes, and its spec.
+- `FormalAir` is an AIR with its soundness proof. Read the docstrings of its fields: they are the
+  vocabulary of the whole repository (`guaranteeBuses`, `requirementBuses`, the narrowing to some
+  messages, `groundBuses`, and the ledger of a counted bus).
+- `FormalSystem` and `FormalSystem.Ordered`: AIRs on one channel assignment, in an order where no
+  AIR relies on a message that it, or a later AIR, adds requirements to.
+- `System.Soundness`, and the two theorems that conclude it: `FormalSystem.soundness` and
+  `FormalSystem.matched`.
+
+Then read the examples that motivate the conditions. [`Examples/Liar.lean`](Examples/Liar.lean)
+shows why the order is needed: without it, local soundness and balance prove nothing.
+[`Examples/SharedBus.lean`](Examples/SharedBus.lean) narrows a bus to some messages.
+[`Examples/FibonacciSq/`](Examples/FibonacciSq) is a complete small system, from its AIRs to what
+an accepted proof shows.
+
+**4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
+ZisK's ISA specification. Compare it with ZisK's emulator.
+
+- In [`Zisk/Airs/Rom.lean`](Zisk/Airs/Rom.lean), up to the AIR: an instruction (`Instr`), when it
+  is valid (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an
+  address (`Program.at`).
+- At the top of [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean): the state (`State`), memory
+  (`load8`, `loadN`, `store8`, `storeN`), one step (`Instr.srcA`, `Instr.srcB`, `Instr.result`,
+  `Instr.flag`, `Instr.store`, `nextPc`, `State.step`), and the outputs (`OutputsAgree`,
+  `WritesOutput`).
+- The op codes, in [`Zisk/Operations.lean`](Zisk/Operations.lean), and what each operation
+  computes, in [`Zisk/OperationChannel.lean`](Zisk/OperationChannel.lean) up to `opResult` and
+  `opFlag`.
+
+**5. The statement.** Read `ziskSystem_run` again, with the website's *The Statement, Unfolded*
+beside it. Then read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
+only its `.system`: the list of AIRs, built from the program, and the global terms. At this point
+you have read every trusted definition except the AIRs themselves.
+
+**6. The AIRs.** Each AIR is a transcription of ZisK's PIL, and checking it is a comparison. For
+each one, put side by side its PIL, its Lean value, and the “Differences from ZisK” section of its
+docstring. Smallest first:
+
+| AIR | Lean | PIL |
+|---|---|---|
+| Range tables | `rangeTableAir`, `dualRangeAir` | quoted in [`PilLean/Std/RangeTable.lean`](PilLean/Std/RangeTable.lean), [`Zisk/Airs/DualRange.lean`](Zisk/Airs/DualRange.lean) |
+| ROM | `romAir` | quoted in [`Zisk/Airs/Rom.lean`](Zisk/Airs/Rom.lean) |
+| BinaryAdd | `binaryAddAir` | [`binary_add.pil`](Zisk/Airs/Binary/pil/binary_add.pil) |
+| Binary | `binaryAir`, `binaryTableAir` | [`binary.pil`](Zisk/Airs/Binary/pil/binary.pil), [`binary_table.pil`](Zisk/Airs/Binary/pil/binary_table.pil) |
+| BinaryExtension | `binaryExtensionAir`, `binaryExtensionTableAir` | [`binary_extension.pil`](Zisk/Airs/Binary/pil/binary_extension.pil), [`binary_extension_table.pil`](Zisk/Airs/Binary/pil/binary_extension_table.pil) |
+| Arith | `arithAir`, `arithTableAir`, `arithRangeTableAir` | [`Arith/pil/`](Zisk/Airs/Arith/pil) |
+| Main | `mainAir` | quoted in [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean) |
+| Mem | `memAir` | [`mem.pil`](Zisk/Airs/Mem/pil/mem.pil) |
+| MemAlignByte | `memAlignByteAir` | [`mem_align_byte.pil`](Zisk/Airs/Mem/pil/mem_align_byte.pil) |
+| MemAlign | `memAlignAir`, `memAlignRomAir` | [`mem_align.pil`](Zisk/Airs/Mem/pil/mem_align.pil), [`mem_align_rom.pil`](Zisk/Airs/Mem/pil/mem_align_rom.pil) |
+
+The tables' fixed columns are Lean functions written from ZisK's generators, so they are part of
+the comparison too (`binaryTable`, `extOut`, `arithTableRows`).
+
+**7. The intermediate specs.** These are not trusted: a wrong one would make a proof fail, not the
+theorem lie. But they are the skeleton of the proof, and reading them first makes the proofs
+readable.
+
+- The operation bus: `operation`, `OpSpec` and `modelledOps`. A message promises the result of a
+  modelled operation on 32-bit limbs.
+- Main: `MainSpec`, with `Main.RowReads` and `Main.LoadsFrom`. Every row is one step of the
+  machine, from any memory its loads agree with.
+- Memory, as lists: `MemAccess` and `LogFrom` in
+  [`PilLean/Arguments/Memory.lean`](PilLean/Arguments/Memory.lean), and Mem's own bounds
+  (`MemBounds`).
+- Segments: the statement of `chain_of_counts` in
+  [`PilLean/Arguments/Chain.lean`](PilLean/Arguments/Chain.lean).
+- Relays: `MemOp`, `Tree` and the statement of `resolve` in
+  [`PilLean/Arguments/Relay.lean`](PilLean/Arguments/Relay.lean).
+- The run: `Rows` and `RowStarts` in [`Zisk/Correct.lean`](Zisk/Correct.lean).
+
+### Pass 2: The Proofs
+
+In the order in which they build on each other. Most long proofs name their steps in `--`
+comments; read those first, then the steps you doubt.
+
+**1. The framework.**
+
+- `RawChannel.guarantees_of_pushes`: on a balanced bus, a pull's guarantee holds once every push
+  of its message meets its requirement. It rests on `exists_push_of_pull`: a pull has a push of
+  the same message.
+- `FormalSystem.soundness`, in three phases that its comments name. Phase 0: on a grounded bus,
+  every push meets its requirement, since its providers rely on nothing. Phase 1: by strong
+  induction on an AIR's position, each AIR gets its guarantees from AIRs before it, so its
+  soundness gives its requirements and its spec. Phase 2: every requirement holds, so every
+  guarantee does.
+- `FormalSystem.matched`: on a counted bus, balance is counting (`pushesOn_perm_pullsOn`), and each
+  AIR's ledger says what it pushes and pulls there.
+- `fibonacciSq_correct` uses the framework end to end on something small.
+
+**2. One AIR.** `binaryAddAir_soundness` is the template: `Air.soundness_of_rows` reduces
+soundness to one row, and the row is arithmetic on two limbs and a carry. `romAir_soundness` is
+the same for a table. `mainAir_step` is the largest proof of this kind: every row of Main is one
+step of the machine.
+
+**3. Arguments on lists.** No field and no AIR: lists and natural numbers.
+
+- `chain_of_counts`: counting on a continuation bus makes segments one chain.
+- `reads_of_log` and `loads_of_log`: the offline memory check.
+- `steps_distinct`: steps do not wrap around the field.
+- `resolve` and `closed_no_store`: relays resolve to what the roots hold.
+
+**4. The system.**
+
+- `ziskSystem_ordered`: the order condition, checked AIR by AIR.
+- `ziskSystem_segments` and `ziskSystem_memLog`: the arguments on lists, applied to Main's and
+  Mem's segments.
+- `ziskSystem_resolve`, `load_tree` and `store_tree`: every access of Main resolves through
+  MemAlign and MemAlignByte to words Mem holds.
+
+**5. The run.** `run_of_rows` is an induction on the rows: if row `t` starts from the run's state
+after `t` steps and its loads read the run's memory, row `t + 1` does too. `ziskSystem_run`
+assembles everything above.
+
+**6. The arithmetic.** `arithAir_row`,
+[`BinaryExtensionOps.lean`](Zisk/Airs/Binary/BinaryExtensionOps.lean) and
+[`BinaryRun.lean`](Zisk/Airs/Binary/BinaryRun.lean) show that chunk and byte equations compute
+the operations of `opResult`. They are long case analyses, and their module docstrings and
+statements say more than their proofs. Leave them for last.
+
+## Status
+
+- `lake build` succeeds with no `sorry`; CI runs it on every push, with warnings as errors. The
+  main theorems depend only on Lean's standard axioms (`propext`, `Classical.choice`,
+  `Quot.sound`), which [`PilLean/Axioms.lean`](PilLean/Axioms.lean) checks as part of the build.
+- Modelled: a simplified Main (one instruction per row, no registers), the program ROM, the
+  operations of Binary, BinaryAdd, BinaryExtension and Arith with their tables, memory through
+  Mem, MemAlign and MemAlignByte with their tables, and continuations for Main and Mem.
+- Not modelled yet: Main's registers and lanes, ZisK's memory regions (RAM, `InputData`,
+  `RomData`), the precompiles, and custom columns. The AIRs are copied by hand from their PIL:
+  there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,
+  the commitments and Fiat–Shamir are not modelled either.
+
 ## Credits
 
-We thank [Clean](https://github.com/Verified-zkEVM/clean) for inspiration and foundational ideas.
+This work builds on [zisk-fv](https://github.com/eth-act/zisk-fv), which was its starting point.
+zisk-fv is a Lean 4 verification of ZisK's zkVM circuit against the
+[Sail RISC-V specification](https://github.com/riscv/sail-riscv), restricted to RV64IM: its
+soundness theorem gives, for every accepted step of the ZisK circuit it models, the RISC-V step it
+corresponds to. It has already found bugs in ZisK v0.17.0.
+We thank its authors.
+
+We also thank [Clean](https://github.com/Verified-zkEVM/clean) for inspiration and foundational
+ideas.

@@ -98,17 +98,32 @@ partial def dropDoc (s : String) : String :=
     | _ => t
   else t
 
-/-- The statement of a theorem as written, up to the `:=` that starts its proof: the first one
-outside brackets. -/
+/-- The statement of a theorem as written, up to where its proof starts, outside brackets: the
+first `:=`, a `where`, or a line starting with `| `, for a proof by equations. -/
 def header (s : String) : String := Id.run do
   let cs := s.toList.toArray
+  let upTo (i : Nat) : String := (String.ofList (cs.extract 0 i).toList).trimAsciiEnd.toString
+  let at? (i : Nat) (w : String) : Bool := (String.ofList (cs.extract i (i + w.length)).toList) == w
   let mut depth : Int := 0
+  let mut comment := false
   for i in [0:cs.size] do
     let c := cs[i]!
-    if c == '(' || c == '[' || c == '{' || c == '⟨' then depth := depth + 1
+    -- a `--` comment runs to the end of its line, and its brackets do not count
+    if comment then
+      if c == '\n' then comment := false
+      else continue
+    if c == '-' && at? i "--" then comment := true
+    else if c == '(' || c == '[' || c == '{' || c == '⟨' then depth := depth + 1
     else if c == ')' || c == ']' || c == '}' || c == '⟩' then depth := depth - 1
-    else if c == ':' && depth == 0 && i + 1 < cs.size && cs[i+1]! == '=' then
-      return (String.ofList (cs.extract 0 i).toList).trimAsciiEnd.toString
+    else if depth == 0 then
+      if c == ':' && at? i ":=" then return upTo i
+      if (c == ' ' || c == '\n') && (at? (i + 1) "where\n" || at? (i + 1) "where ") then
+        return upTo i
+      if c == '\n' then
+        -- a line `| …` after the statement: the first equation of the proof
+        let mut j := i + 1
+        while j < cs.size && cs[j]! == ' ' do j := j + 1
+        if at? j "| " then return upTo i
   return s
 
 /-- Prints `e` as Lean would in the namespace of `n`, with `PilLean` and `Zisk` open. -/

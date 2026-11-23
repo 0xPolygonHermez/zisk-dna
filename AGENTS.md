@@ -1,6 +1,7 @@
 # AGENTS.md
 
-Guidance for coding agents working on PIL Lean. See `README.md` for what the project is.
+Guidance for coding agents working on the formal verification of ZisK and on PIL Lean, its
+framework. See `README.md` for what the project is.
 
 ## Checks
 
@@ -16,7 +17,8 @@ lake build --wfail   # warnings fail, including `sorry`
 - A statement may be left as `sorry` while work is in progress, but not on `main`.
 - CI also extracts the declarations for the website and runs `docs/site/check.py`, which fails if
   a page of `docs/site/pages/` cites a declaration that no longer exists. When you rename or delete
-  a declaration, fix the pages that cite it (see `docs/site/README.md`).
+  a declaration, fix the pages that cite it (see `docs/site/README.md`), and the reading guide in
+  `README.md`, which `check.py` does not check.
 - To try a statement without touching the repo, write a scratch file outside it and run
   `lake env lean <file>`.
 

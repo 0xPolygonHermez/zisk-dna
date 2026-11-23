@@ -1,7 +1,7 @@
 // The website of the ZisK verification. Everything it shows about the code comes from
 // `data/decls.json`, which `Extract.lean` writes from the built Lean libraries; the prose comes
 // from `pages/*.md`. In the prose, `[[Name]]` links a declaration, and a line `{{directive args}}`
-// inserts a component: `decl`, `list`, `graph`, `trust`, `differences` or `stats`.
+// inserts a component: `decl`, `list`, `graph`, `trust`, `differences`, `stats` or `longest`.
 'use strict';
 
 // Where the source is browsable, e.g. 'https://github.com/<org>/pil-lean/blob/main'. While it is
@@ -157,6 +157,12 @@ function preprocess(text) {
     .replace(/^\{\{(\w+)([^}]*)\}\}[ \t]*$/gm, (_, dir, arg) =>
       `\n<div class="dir" data-dir="${dir}" data-arg="${esc(arg.trim())}"></div>\n`)
     .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, name, label) => {
+      // `[[PilLean/IR/Expr.lean]]` opens a module, proofs hidden
+      if (name.trim().endsWith('.lean')) {
+        const m = name.trim().replace(/\.lean$/, '').replace(/\//g, '.');
+        if (!DB.modByName.has(m)) return `<a class="ref broken" title="no such module">${esc(label || name)}</a>`;
+        return `<a class="ref mod" data-module="${esc(m)}" data-spec="1" title="Read ${esc(m)}, proofs hidden">${esc(label || name.trim())}</a>`;
+      }
       const n = resolveRef(name);
       if (!n) return `<a class="ref broken" title="not found">${esc(label || name)}</a>`;
       return refLink(n, label || name.trim());
@@ -397,6 +403,25 @@ function renderStats(el) {
   </div>`;
 }
 
+// How the lines split between the spec and the proofs, and the `n` longest proofs.
+function renderLongest(el, args) {
+  const n = parseInt(args[0], 10) || 15;
+  const lines = (t) => t.split('\n').length;
+  const thms = DB.decls.filter((d) => d.kind === 'theorem');
+  const proof = (d) => lines(d.source) - lines(d.header);
+  const proofLines = thms.reduce((k, d) => k + proof(d), 0);
+  const specLines = DB.decls.filter((d) => d.kind !== 'field' && d.kind !== 'constructor')
+    .reduce((k, d) => k + lines(d.kind === 'theorem' ? d.header : d.source), 0);
+  const top = thms.slice().sort((a, b) => proof(b) - proof(a)).slice(0, n);
+  el.innerHTML = `<div class="stat-row">
+      <div class="stat"><b>${specLines.toLocaleString('en')}</b><span>lines of spec: definitions and statements</span></div>
+      <div class="stat"><b>${proofLines.toLocaleString('en')}</b><span>lines of proof</span></div>
+    </div>
+    <table><thead><tr><th>Proof</th><th>Module</th><th>Lines</th></tr></thead><tbody>
+    ${top.map((d) => `<tr><td>${refLink(d.name)}</td><td><a data-module="${esc(d.module)}" data-spec="1">${esc(moduleFile(d.module))}</a></td><td>${proof(d)}</td></tr>`).join('')}
+    </tbody></table>`;
+}
+
 function renderList(el, args) {
   el.innerHTML = args.map(resolveRef).filter(Boolean).map((n) => rowDecl(DB.byName.get(n))).join('');
 }
@@ -412,6 +437,7 @@ function renderDirectives(root) {
     else if (dir === 'trust') renderTrust(el, args);
     else if (dir === 'differences') renderDifferences(el);
     else if (dir === 'stats') renderStats(el);
+    else if (dir === 'longest') renderLongest(el, args);
     else if (dir === 'list') renderList(el, args);
   }
 }
@@ -466,7 +492,7 @@ async function showPage(id) {
 // ---------------------------------------------------------------------------------------------
 // Explorer
 
-const explorer = { module: 'Zisk.Correct', query: '', theoremsOnly: false };
+const explorer = { module: 'Zisk.Correct', query: '', theoremsOnly: false, spec: false };
 
 function rowDecl(d) {
   const firstPara = (d.doc || '').split(/\n\n/)[0];
@@ -474,6 +500,17 @@ function rowDecl(d) {
     <span class="kind ${esc(d.kind)}">${esc(kindLabel(d.kind))}</span>
     <a class="rd-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a>
     <div class="rd-doc">${firstPara ? md(firstPara) : '<p>No docstring.</p>'}</div>
+  </div>`;
+}
+
+// A declaration as the spec shows it: its docstring and its code, a theorem without its proof.
+function specDecl(d) {
+  const code = d.kind === 'theorem' ? d.header : d.source;
+  return `<div class="spec-decl">
+    <div class="sd-head"><span class="kind ${esc(d.kind)}">${esc(kindLabel(d.kind))}</span>
+      <a class="rd-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a></div>
+    ${d.doc ? `<div class="sd-doc">${md(d.doc)}</div>` : ''}
+    <pre class="decl-code">${highlight(code, d)}</pre>
   </div>`;
 }
 
@@ -503,6 +540,7 @@ function showExplorer() {
         <div class="filters">
           <input type="search" id="ex-q" placeholder="Filter by name or docstring, across all modules" value="${esc(explorer.query)}" aria-label="Filter declarations">
           <label><input type="checkbox" id="ex-thm" ${explorer.theoremsOnly ? 'checked' : ''}> Theorems only</label>
+          <label title="Show every definition in full and every theorem's statement, without its proof"><input type="checkbox" id="ex-spec" ${explorer.spec ? 'checked' : ''}> Code, proofs hidden</label>
         </div>
         <div id="ex-body"></div>
       </div>
@@ -511,6 +549,7 @@ function showExplorer() {
   renderExplorerBody();
   $('#ex-q').addEventListener('input', (e) => { explorer.query = e.target.value; renderExplorerBody(); });
   $('#ex-thm').addEventListener('change', (e) => { explorer.theoremsOnly = e.target.checked; renderExplorerBody(); });
+  $('#ex-spec').addEventListener('change', (e) => { explorer.spec = e.target.checked; renderExplorerBody(); });
 }
 
 function renderExplorerBody() {
@@ -524,16 +563,22 @@ function renderExplorerBody() {
   const m = DB.modByName.get(explorer.module) || DB.modules[0];
   const items = [];
   for (const b of m.docs) items.push({ line: b.line, html: `<div class="mod-doc">${md(b.doc)}</div>` });
-  for (const d of DB.byModule.get(m.name) || []) if (visibleDecl(d)) items.push({ line: d.line, html: rowDecl(d) });
+  const decls = (DB.byModule.get(m.name) || []).filter(visibleDecl);
+  for (const d of decls) items.push({ line: d.line, html: explorer.spec ? specDecl(d) : rowDecl(d) });
   items.sort((a, b) => a.line - b.line);
+  // what the spec view leaves out
+  const hidden = decls.filter((d) => d.kind === 'theorem')
+    .reduce((n, d) => n + d.source.split('\n').length - d.header.split('\n').length, 0);
+  const note = explorer.spec && hidden ? `<p class="muted">${hidden} lines of proof hidden.</p>` : '';
   const href = SOURCE_URL ? `<a href="${esc(`${SOURCE_URL}/${moduleFile(m.name)}`)}" target="_blank" rel="noopener">Source ↗</a>` : '';
   const imports = m.imports.length ? `<p class="muted">Imports ${m.imports.map((i) => `<a data-module="${esc(i)}">${esc(i)}</a>`).join(', ')}.</p>` : '';
-  body.innerHTML = `<h2 style="margin-top:0"><span class="mono" style="font-size:0.8em">${esc(moduleFile(m.name))}</span></h2>${imports}${href}${items.map((i) => i.html).join('')}`;
+  body.innerHTML = `<h2 style="margin-top:0"><span class="mono" style="font-size:0.8em">${esc(moduleFile(m.name))}</span></h2>${imports}${note}${href}${items.map((i) => i.html).join('')}`;
 }
 
-function openModule(name) {
+function openModule(name, spec) {
   explorer.module = name;
   explorer.query = '';
+  if (spec !== undefined) explorer.spec = spec;
   if (location.hash !== '#explorer') location.hash = 'explorer';
   else showExplorer();
   window.scrollTo(0, 0);
@@ -616,7 +661,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   const mod = e.target.closest('[data-module]');
-  if (mod) { e.preventDefault(); openModule(mod.dataset.module); return; }
+  if (mod) { e.preventDefault(); openModule(mod.dataset.module, mod.dataset.spec ? true : undefined); return; }
   const ref = e.target.closest('[data-decl]');
   if (ref && DB.byName.has(ref.dataset.decl)) { e.preventDefault(); openDrawer(ref.dataset.decl); }
 });

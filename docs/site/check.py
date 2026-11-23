@@ -7,7 +7,8 @@ Run from the root of the repository, after the extractor:
 Every `[[Name]]` in `docs/site/pages/*.md`, and every name a `{{decl …}}`, `{{list …}}`,
 `{{graph …}}` or `{{trust …}}` line gives, must name exactly one declaration of
 `docs/site/data/decls.json`: its full name, or the end of exactly one full name. The site resolves
-names the same way. The check fails, and lists the names, if any does not.
+names the same way. A `[[Path/To/Module.lean]]` must name a module. The check fails, and lists the
+names, if any does not.
 """
 
 import json
@@ -34,6 +35,7 @@ def resolve(name, names):
 def main():
     data = json.loads((SITE / "data" / "decls.json").read_text())
     names = {d["name"] for d in data["decls"]}
+    modules = {m["name"] for m in data["modules"]}
     errors = []
     cited = 0
     for page in sorted((SITE / "pages").glob("*.md")):
@@ -45,7 +47,11 @@ def main():
                 refs += args[:1] if m.group(1) == "decl" else args
         for ref in refs:
             cited += 1
-            _, why = resolve(ref, names)
+            if ref.endswith(".lean"):
+                module = ref[: -len(".lean")].replace("/", ".")
+                why = None if module in modules else "is not a module"
+            else:
+                _, why = resolve(ref, names)
             if why:
                 errors.append(f"{page.name}: [[{ref}]] {why}")
     if errors:

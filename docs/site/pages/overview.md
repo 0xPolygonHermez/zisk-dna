@@ -16,6 +16,10 @@ The theorem depends only on Lean's three standard axioms ([`propext`](https://le
 
 {{stats}}
 
+About a third of those lines are the spec: definitions, and the statements of theorems. The rest are proofs, and these are the longest. The repository's README has a route through the code, spec first.
+
+{{longest 10}}
+
 ## What You Have to Trust
 
 A proof in Lean removes the need to trust the proof, but not the statement. You still have to read the definitions the statement uses and agree that they say what ZisK means.

@@ -1,4 +1,4 @@
-# The website
+# The Website
 
 A static site that explains the verification: each page pairs plain prose with the Lean
 statements it is about, and every declaration is one click away, with its docstring, its
@@ -17,7 +17,7 @@ declaration that no longer exists.
 - `index.html`, `style.css`, `app.js`: the site. It loads `marked` and `dagre` from cdnjs.
 - `check.py`: checks that every declaration the pages cite exists.
 
-## Building and viewing
+## Building and Viewing
 
 From the root of the repository, after `lake build`:
 
@@ -31,17 +31,19 @@ python3 docs/site/serve.py                     # then open http://localhost:8000
 `style.css` or `app.js` shows on a normal reload. `data/decls.json` is generated, and not
 committed.
 
-## Writing pages
+## Writing Pages
 
 Pages are Markdown, with three additions:
 
 - `[[Name]]` or `[[Name|label]]` links a declaration. `Name` is a full name
-  (`Zisk.ziskSystem_run`) or the end of exactly one (`ziskSystem_run`).
+  (`Zisk.ziskSystem_run`) or the end of exactly one (`ziskSystem_run`). `[[PilLean/IR/Expr.lean]]`
+  links a module: it opens in the Explorer with its proofs hidden.
 - A line `{{decl Name}}` shows a declaration's card; `{{decl Name source}}` opens it on its source.
 - A line `{{list A B …}}` lists declarations with the first paragraph of their docstrings;
   `{{graph A B …}}` draws which of them each proof uses; `{{trust A B …}}` lists the definitions
   reachable from them, through definitions only; `{{differences}}` collects the "Differences from
-  ZisK" sections of every module; `{{stats}}` counts the declarations.
+  ZisK" sections of every module; `{{stats}}` counts the declarations; `{{longest 15}}` splits the
+  lines between spec and proofs, and lists the 15 longest proofs.
 
 Raw HTML passes through, which the pages use for figures (inline SVG, styled by the `.fig`
 classes of `style.css`) and callouts (`<div class="callout trusted">`, `proved` or `missing`).

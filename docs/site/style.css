@@ -436,6 +436,12 @@ details.group-list .chips a.ref { font-size: 12.5px; }
 .row-decl .rd-name { font-family: var(--font-mono); font-size: 13px; word-break: break-word; }
 .row-decl .rd-doc { grid-column: 2; color: var(--muted); font-size: 13.5px; }
 .row-decl .rd-doc p { margin: 0; }
+.spec-decl { padding: 10px 0 6px; border-bottom: 1px solid var(--line); }
+.spec-decl .sd-head { display: flex; gap: 12px; align-items: baseline; }
+.spec-decl .rd-name { font-family: var(--font-mono); font-size: 13px; word-break: break-word; }
+.spec-decl .sd-doc { font-size: 14px; margin: 4px 0 0; }
+.spec-decl .sd-doc p { margin: 4px 0; }
+.spec-decl .decl-code { max-height: none; margin: 6px 0 4px; }
 .muted { color: var(--muted); }
 .empty { color: var(--muted); padding: 24px 0; }
 
