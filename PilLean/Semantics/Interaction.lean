@@ -43,22 +43,30 @@ def pullsOn (bus : ℕ) (l : List (Interaction F)) : List (Array F) :=
 def UnitMultsOn (bus : ℕ) (l : List (Interaction F)) : Prop :=
   ∀ x ∈ l, x.busId = bus → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1
 
+/-- No interactions push nothing. -/
 @[simp] theorem pushesOn_nil (bus : ℕ) : pushesOn bus ([] : List (Interaction F)) = [] := rfl
 
+/-- No interactions pull nothing. -/
 @[simp] theorem pullsOn_nil (bus : ℕ) : pullsOn bus ([] : List (Interaction F)) = [] := rfl
 
+/-- The pushes of two lists of interactions, one after the other, are the pushes of the first, then
+those of the second. -/
 @[simp] theorem pushesOn_append (bus : ℕ) (l₁ l₂ : List (Interaction F)) :
     pushesOn bus (l₁ ++ l₂) = pushesOn bus l₁ ++ pushesOn bus l₂ := by
   simp [pushesOn]
 
+/-- The pulls of two lists of interactions, one after the other, are the pulls of the first, then
+those of the second. -/
 @[simp] theorem pullsOn_append (bus : ℕ) (l₁ l₂ : List (Interaction F)) :
     pullsOn bus (l₁ ++ l₂) = pullsOn bus l₁ ++ pullsOn bus l₂ := by
   simp [pullsOn]
 
+/-- The pushes of a concatenation of lists of interactions are the concatenation of their pushes. -/
 theorem pushesOn_flatMap {α : Type} (bus : ℕ) (l : List α) (f : α → List (Interaction F)) :
     pushesOn bus (l.flatMap f) = l.flatMap fun a => pushesOn bus (f a) := by
   simp [pushesOn, List.filter_flatMap, List.map_flatMap]
 
+/-- The pulls of a concatenation of lists of interactions are the concatenation of their pulls. -/
 theorem pullsOn_flatMap {α : Type} (bus : ℕ) (l : List α) (f : α → List (Interaction F)) :
     pullsOn bus (l.flatMap f) = l.flatMap fun a => pullsOn bus (f a) := by
   simp [pullsOn, List.filter_flatMap, List.map_flatMap]

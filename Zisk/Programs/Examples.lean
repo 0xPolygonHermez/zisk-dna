@@ -19,8 +19,11 @@ open Zisk
 /-- Where an operand comes from: an immediate, the word of memory at a byte address, or the last
 result `c`. -/
 inductive Src
+  /-- The immediate `v`. -/
   | imm (v : ℕ)
+  /-- The word of memory at the byte address `addr`. -/
   | mem (addr : ℕ)
+  /-- The result `c` of the last instruction. -/
   | c
 
 /-- Whether the operand is an immediate. -/
@@ -76,17 +79,18 @@ def sumProg : Program := Program.ofList <|
     (0x2000, instr OP_PUBOUT true (.imm 0) .c 0 4)] ++ epilogue
 
 omit [Fact p.Prime] in
+/-- `sumProg` is a valid program Main can run. -/
 theorem sumProg_valid : sumProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
 /-- Every accepted proof of `sumProg` has public output 0 equal to 5, and the others 0. -/
-theorem sumProg_outputs (hp : 2 ^ 40 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+theorem sumProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 5 else 0 :=
-  outputs_of_run sumProg_valid hp (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
+  outputs_of_run sumProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A branch -/
@@ -105,18 +109,19 @@ def maxProg : Program := Program.ofList <|
     (0x3000, instr OP_PUBOUT true (.imm 0) (.imm 3) 0 (0x2004 - 0x3000))] ++ epilogue
 
 omit [Fact p.Prime] in
+/-- `maxProg` is a valid program Main can run. -/
 theorem maxProg_valid : maxProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
 /-- Every accepted proof of `maxProg` has public output 0 equal to 7, and the others 0: the branch
 is taken. -/
-theorem maxProg_outputs (hp : 2 ^ 40 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+theorem maxProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 7 else 0 :=
-  outputs_of_run maxProg_valid hp (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
+  outputs_of_run maxProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A computed jump -/
@@ -135,18 +140,19 @@ def jumpProg : Program := Program.ofList <|
     (0x3010, instr OP_PUBOUT true (.imm 0) .c 0 (0x2004 - 0x3010))] ++ epilogue
 
 omit [Fact p.Prime] in
+/-- `jumpProg` is a valid program Main can run. -/
 theorem jumpProg_valid : jumpProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
 /-- Every accepted proof of `jumpProg` has public output 0 equal to `0x3010`, and the others 0:
 the jump lands where the program computed. -/
-theorem jumpProg_outputs (hp : 2 ^ 40 < p) (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Accepts publics w) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 0x3010 else 0 :=
-  outputs_of_run jumpProg_valid hp (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
+  outputs_of_run jumpProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A loop -/
@@ -172,6 +178,7 @@ def loopProg : Program := Program.ofList <|
     (0x2000, instr OP_PUBOUT true (.imm 0) (.mem 8) 0 4)] ++ epilogue
 
 omit [Fact p.Prime] in
+/-- `loopProg` is a valid program Main can run. -/
 theorem loopProg_valid : loopProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)

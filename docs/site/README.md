@@ -1,0 +1,57 @@
+# The website
+
+A static site that explains the verification: each page pairs plain prose with the Lean
+statements it is about, and every declaration is one click away, with its docstring, its
+statement, its proof and what it relies on.
+
+Everything the site shows about the code comes from the built Lean libraries, so it cannot drift
+from them. Only the prose in `pages/` is written by hand, and `check.py` fails if it cites a
+declaration that no longer exists.
+
+## Files
+
+- `Extract.lean`: loads `PilLean`, `Zisk` and `Examples` and writes `data/decls.json`: every
+  declaration with its kind, docstring, statement (as written and as Lean prints it), source,
+  location and the declarations it uses; and every module with its docstrings.
+- `pages/*.md`: the prose, one file per page. The list of pages is `PAGES` in `app.js`.
+- `index.html`, `style.css`, `app.js`: the site. It loads `marked` and `dagre` from cdnjs.
+- `check.py`: checks that every declaration the pages cite exists.
+
+## Building and viewing
+
+From the root of the repository, after `lake build`:
+
+```sh
+lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
+python3 docs/site/check.py
+python3 docs/site/serve.py                     # then open http://localhost:8000
+```
+
+`serve.py` is a plain static server that tells the browser not to cache, so an edit to a page,
+`style.css` or `app.js` shows on a normal reload. `data/decls.json` is generated, and not
+committed.
+
+## Writing pages
+
+Pages are Markdown, with three additions:
+
+- `[[Name]]` or `[[Name|label]]` links a declaration. `Name` is a full name
+  (`Zisk.ziskSystem_run`) or the end of exactly one (`ziskSystem_run`).
+- A line `{{decl Name}}` shows a declaration's card; `{{decl Name source}}` opens it on its source.
+- A line `{{list A B …}}` lists declarations with the first paragraph of their docstrings;
+  `{{graph A B …}}` draws which of them each proof uses; `{{trust A B …}}` lists the definitions
+  reachable from them, through definitions only; `{{differences}}` collects the "Differences from
+  ZisK" sections of every module; `{{stats}}` counts the declarations.
+
+Raw HTML passes through, which the pages use for figures (inline SVG, styled by the `.fig`
+classes of `style.css`) and callouts (`<div class="callout trusted">`, `proved` or `missing`).
+Leave a blank line after an opening `<div>` so the Markdown inside it is rendered.
+
+Most of the explanation lives in the docstrings, which the cards show: when a card reads badly,
+improve the docstring rather than the page.
+
+## Publishing
+
+`SOURCE_URL` at the top of `app.js` turns on links to the source on GitHub once the repository is
+public. The site is static: serving `docs/site` with `data/decls.json` generated is enough, for
+instance from GitHub Pages.

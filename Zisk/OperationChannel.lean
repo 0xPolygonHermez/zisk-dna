@@ -104,9 +104,27 @@ def aluOps : List ℕ :=
     OP_AND, OP_OR, OP_XOR, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_BREV8, OP_ANDN, OP_ORN, OP_XNOR,
     OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_UNAL8]
 
-/-- The binary operations with a 32-bit variant. -/
-def wOps : List ℕ :=
+/-- The binary operations with a 32-bit variant, by their 64-bit op codes. -/
+def wBaseOps : List ℕ :=
   [OP_MINU, OP_MIN, OP_MAXU, OP_MAX, OP_LTU, OP_LT, OP_GT, OP_EQ, OP_ADD, OP_SUB, OP_LEU, OP_LE]
+
+/-- The 32-bit variants of the binary operations. -/
+def wOps : List ℕ :=
+  [OP_MINU_W, OP_MIN_W, OP_MAXU_W, OP_MAX_W, OP_LTU_W, OP_LT_W, OP_GT_W, OP_EQ_W, OP_ADD_W,
+    OP_SUB_W, OP_LEU_W, OP_LE_W]
+
+/-- The 64-bit operation of the 32-bit variant `op`. -/
+def wBase (op : ℕ) : ℕ := op - 0x10
+
+/-- The 32-bit variants are the operations of `wBaseOps`, each `0x10` above. -/
+theorem wOps_eq_map : wOps = wBaseOps.map (· + 0x10) := by decide
+
+/-- The 64-bit operation of the 32-bit variant of `op`, `0x10` above it, is `op`. -/
+@[simp] theorem wBase_add (op : ℕ) : wBase (op + 0x10) = op := by simp [wBase]
+
+/-- The 32-bit variant of an operation of `wBaseOps` is one of `wOps`. -/
+theorem add_mem_wOps {op : ℕ} (h : op ∈ wBaseOps) : op + 0x10 ∈ wOps := by
+  rw [wOps_eq_map]; exact List.mem_map_of_mem h
 
 /-- The binary operations whose result is a comparison, 0 or 1, returned as their flag too. -/
 def cmpOps : List ℕ :=
@@ -262,13 +280,13 @@ it. The lemmas `opResult_of_…` pick out each AIR's part. -/
 
 /-- The external operations modelled so far. -/
 def modelledOps : List ℕ :=
-  aluOps ++ wOps.map (· + 0x10) ++ [OP_PUBOUT] ++ mulOps ++ divOps ++ extOps
+  aluOps ++ wOps ++ [OP_PUBOUT] ++ mulOps ++ divOps ++ extOps
 
 /-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
 def opResult (op a b : ℕ) : ℕ :=
   if op = OP_PUBOUT then b
   else if op ∈ aluOps then aluResult 64 op a b
-  else if 0x10 ≤ op ∧ op - 0x10 ∈ wOps then wResult (op - 0x10) a b
+  else if op ∈ wOps then wResult (wBase op) a b
   else if op ∈ divOps then divResult op a b
   else if op ∈ extOps then extResult op a b
   else mulResult op a b
@@ -276,7 +294,7 @@ def opResult (op a b : ℕ) : ℕ :=
 /-- The flag operation `op` returns: its result for a comparison, or the 32-bit variant of one,
 whether it divides by zero for a division, and 0 otherwise. -/
 def opFlag (op a b : ℕ) : ℕ :=
-  if op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps) then opResult op a b
+  if op ∈ cmpOps ∨ (op ∈ wOps ∧ wBase op ∈ cmpOps) then opResult op a b
   else if op ∈ divOps then divFlag op b
   else 0
 
@@ -286,13 +304,13 @@ theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
   simp only [mulOps, List.mem_cons, List.not_mem_nil, or_false] at h
   have h1 : ¬ op = OP_PUBOUT := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h2 : ¬ op ∈ aluOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps) := by
+  have h3 : ¬ op ∈ wOps := by
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
+  have h4 : ¬ (op ∈ cmpOps ∨ (op ∈ wOps ∧ wBase op ∈ cmpOps)) := by
     rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h5 : ¬ op ∈ divOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h6 : ¬ op ∈ extOps := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  simp only [opResult, opFlag, h1, h2, h3, h4, h5, h6, ite_false, and_self]
+  simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h5, h6, ite_false, and_self]
 
 /-- On a division, the operation computes `divResult` and returns `divFlag`. -/
 theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
@@ -303,11 +321,11 @@ theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h2 : ¬ op ∈ aluOps := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps) := by
+  have h3 : ¬ op ∈ wOps := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
+  have h4 : ¬ (op ∈ cmpOps ∨ (op ∈ wOps ∧ wBase op ∈ cmpOps)) := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  simp only [opResult, opFlag, h1, h2, h3, h4, h, ite_false, ite_true, and_self]
+  simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h, ite_false, ite_true, and_self]
 
 /-- On an operation of Binary Extension, the operation computes `extResult` and returns flag 0. -/
 theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
@@ -322,11 +340,11 @@ theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl <;> decide
-  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps) := by
+  have h3 : ¬ op ∈ wOps := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl <;> decide
-  have h4 : ¬ (op ∈ cmpOps ∨ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps)) := by
+  have h4 : ¬ (op ∈ cmpOps ∨ (op ∈ wOps ∧ wBase op ∈ cmpOps)) := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl <;> decide
@@ -334,7 +352,7 @@ theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl <;> decide
-  simp only [opResult, opFlag, h1, h2, h3, h4, h5, h, ite_false, ite_true, and_self]
+  simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h5, h, ite_false, ite_true, and_self]
 
 /-- On a 64-bit binary operation, the operation computes `aluResult 64`, and returns it as its
 flag if it is a comparison. -/
@@ -346,7 +364,7 @@ theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
   have h1 : ¬ op = OP_PUBOUT := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have h3 : ¬ (0x10 ≤ op ∧ op - 0x10 ∈ wOps ∧ op - 0x10 ∈ cmpOps) := by
+  have h3 : ¬ (op ∈ wOps ∧ wBase op ∈ cmpOps) := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have hd : ¬ op ∈ divOps := by
@@ -358,27 +376,25 @@ theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
 
 /-- On the 32-bit variant of a binary operation, the operation computes `wResult`, and returns
 it as its flag if it is a comparison. -/
-theorem opResult_of_w {op a b : ℕ} (h : op ∈ wOps) :
+theorem opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
     opResult (op + 0x10) a b = wResult op a b ∧
       opFlag (op + 0x10) a b = if op ∈ cmpOps then wResult op a b else 0 := by
   have h' := h
-  simp only [wOps, List.mem_cons, List.not_mem_nil, or_false] at h'
+  simp only [wBaseOps, List.mem_cons, List.not_mem_nil, or_false] at h'
   have h1 : ¬ op + 0x10 = OP_PUBOUT := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h2 : ¬ op + 0x10 ∈ aluOps := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   have h4 : ¬ op + 0x10 ∈ cmpOps := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  have h3 : 0x10 ≤ op + 0x10 ∧ op + 0x10 - 0x10 ∈ wOps := ⟨by omega, by simpa using h⟩
+  have h3 : op + 0x10 ∈ wOps := add_mem_wOps h
   have e : opResult (op + 0x10) a b = wResult op a b := by
-    simp only [opResult, h1, h2, ite_false, Nat.add_sub_cancel, h, and_true,
-      show 0x10 ≤ op + 0x10 by omega, ite_true]
+    simp only [opResult, h1, h2, ite_false, h3, ite_true, wBase_add]
   have hd : ¬ op + 0x10 ∈ divOps := by
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   refine ⟨e, ?_⟩
   by_cases hc : op ∈ cmpOps <;>
-    simp only [opFlag, h4, hd, hc, false_or, Nat.add_sub_cancel, e, show 0x10 ≤ op + 0x10 by omega,
-      h, true_and, ite_true, ite_false]
+    simp only [opFlag, h4, hd, hc, false_or, wBase_add, e, h3, true_and, ite_true, ite_false]
 
 /-! ## The channel -/
 

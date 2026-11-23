@@ -514,7 +514,7 @@ def RunResult (op m : ℕ) (a b c carry cs : ℕ → ℕ) : Prop :=
   bytesN c (m + 1) + carry m = aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1)) ∧
     carry m = (if op ∈ cmpOps then
       aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1)) else 0) ∧
-    (op ∈ wOps → cs m =
+    (op ∈ wBaseOps → cs m =
       if op ∈ cmpOps then 0 else if bytesN c (m + 1) < 128 * 256 ^ m then 0 else 1)
 
 /-- The sign of a result is that of its highest byte. -/
@@ -543,7 +543,7 @@ theorem result_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = 
 
 /-- The operations with no 32-bit variant and a result that is all in the last carry: the
 comparisons of absolute values and `UNAL8`. -/
-theorem result_flag {op m : ℕ} (hw : op ∉ wOps) (hcmp : op ∈ cmpOps) {a b c carry cs : ℕ → ℕ}
+theorem result_flag {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∈ cmpOps) {a b c carry cs : ℕ → ℕ}
     (h : bytesN c (m + 1) = 0 ∧ cs m = 0 ∧
       carry m = aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1))) :
     RunResult op m a b c carry cs := by
@@ -552,7 +552,7 @@ theorem result_flag {op m : ℕ} (hw : op ∉ wOps) (hcmp : op ∈ cmpOps) {a b 
 
 /-- The operations with no 32-bit variant, no carry out and a result that is all in the result
 bytes: the bytewise ones and `SHsADD`. -/
-theorem result_bytes {op m : ℕ} (hw : op ∉ wOps) (hcmp : op ∉ cmpOps) {a b c carry cs : ℕ → ℕ}
+theorem result_bytes {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∉ cmpOps) {a b c carry cs : ℕ → ℕ}
     (e : carry m = 0)
     (eC : bytesN c (m + 1) = aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1))) :
     RunResult op m a b c carry cs :=
@@ -587,30 +587,30 @@ theorem binary_run {op m : ℕ} (hop : op ∈ aluOps) (hm : 1 ≤ m) {a b c carr
   · exact result_cmp (.inr (.inr (.inr (.inr (.inl rfl))))) h
   · exact result_cmp (.inr (.inr (.inr (.inr (.inr rfl))))) h
   · obtain ⟨e, -, eC⟩ := run_bit (.inl rfl) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
   · obtain ⟨e, -, eC⟩ := run_bit (.inr (.inl rfl)) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
   · obtain ⟨e, -, eC⟩ := run_bit (.inr (.inr (.inl rfl))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
-  · exact result_flag (by simp [wOps, opcodes]) (by simp [cmpOps]) (run_np hm h hcout)
-  · exact result_flag (by simp [wOps, opcodes]) (by simp [cmpOps]) (run_pn hm h)
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+  · exact result_flag (by simp [wBaseOps, opcodes]) (by simp [cmpOps]) (run_np hm h hcout)
+  · exact result_flag (by simp [wBaseOps, opcodes]) (by simp [cmpOps]) (run_pn hm h)
   · obtain ⟨e, -, eC⟩ := run_bit (.inr (.inr (.inr (.inr (.inr (.inr rfl)))))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
   · obtain ⟨e, -, eC⟩ := run_bit (.inr (.inr (.inr (.inl rfl)))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
   · obtain ⟨e, -, eC⟩ := run_bit (.inr (.inr (.inr (.inr (.inl rfl))))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
   · obtain ⟨e, -, eC⟩ := run_bit (.inr (.inr (.inr (.inr (.inr (.inl rfl)))))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e eC
   · obtain ⟨e, eC, -⟩ := run_add (s := 1) (.inr (.inl ⟨rfl, rfl⟩)) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e
       (by rw [eC]; simp [aluResult, opcodes, pow256])
   · obtain ⟨e, eC, -⟩ := run_add (s := 2) (.inr (.inr (.inl ⟨rfl, rfl⟩))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e
       (by rw [eC]; simp [aluResult, opcodes, pow256])
   · obtain ⟨e, eC, -⟩ := run_add (s := 3) (.inr (.inr (.inr ⟨rfl, rfl⟩))) h
-    exact result_bytes (by simp [wOps, opcodes]) (by simp [cmpOps, opcodes]) e
+    exact result_bytes (by simp [wBaseOps, opcodes]) (by simp [cmpOps, opcodes]) e
       (by rw [eC]; simp [aluResult, opcodes, pow256])
-  · exact result_flag (by simp [wOps, opcodes]) (by simp [cmpOps]) (run_unal hm h)
+  · exact result_flag (by simp [wBaseOps, opcodes]) (by simp [cmpOps]) (run_unal hm h)
 
 end Zisk

@@ -116,7 +116,9 @@ def LeafMsg (m : Array (ZMod p)) : Prop :=
 
 /-- An op of MemAlign or of MemAlignByte. -/
 inductive MemOp (p : ℕ) where
+  /-- An op of MemAlign. -/
   | align (op : AlignOp p)
+  /-- An op of MemAlignByte. -/
   | byte (op : ByteOp p)
 
 namespace MemOp
@@ -182,6 +184,8 @@ theorem children_four {C : List (Array (ZMod p) × List (Array (ZMod p)))}
 
 /-! ## The fields of the messages of ops -/
 
+/-- The fields of the message of a MemAlign op: its op code, its byte address `addr * 8 + offset`,
+its step, its width and its value, which is canonical exactly when both limbs are below `2³²`. -/
 @[simp] theorem AlignOp.msg_get (op : AlignOp p) :
     op.msg[0]! = AlignOp.opCode op.write ∧ op.msg[1]! = op.addr * 8 + (op.offset : ZMod p) ∧
       op.msg[2]! = op.step ∧ op.msg[3]! = (op.width : ZMod p) ∧
@@ -189,16 +193,22 @@ theorem children_four {C : List (Array (ZMod p) × List (Array (ZMod p)))}
       (Canon op.msg ↔ op.value.1.val < 2 ^ 32 ∧ op.value.2.val < 2 ^ 32) := by
   simp [AlignOp.msg, msgNum, Canon]
 
+/-- The fields of a word message of MemAlign: its op code, its byte address `a * 8`, its step and
+its width 8. -/
 @[simp] theorem AlignOp.wordMsg_get (w : Bool) (a s : ZMod p) (V : ℕ) :
     (AlignOp.wordMsg w a s V)[0]! = AlignOp.opCode w ∧ (AlignOp.wordMsg w a s V)[1]! = a * 8 ∧
       (AlignOp.wordMsg w a s V)[2]! = s ∧ (AlignOp.wordMsg w a s V)[3]! = 8 := by
   simp [AlignOp.wordMsg]
 
+/-- The fields of the message of a MemAlignByte op: its op code, its byte address `addr * 8 +
+offset`, its step, its width 1 and its value, the byte. -/
 @[simp] theorem ByteOp.msg_get (op : ByteOp p) :
     op.msg[0]! = ByteOp.opCode op.write ∧ op.msg[1]! = op.addr * 8 + (op.offset : ZMod p) ∧
       op.msg[2]! = op.step ∧ op.msg[3]! = 1 ∧ msgNum op.msg = (op.byte : ZMod p).val := by
   simp [ByteOp.msg, msgNum, limbs]
 
+/-- The fields of a word message of MemAlignByte: its op code, its byte address `a * 8`, its step,
+its width 8 and its value, which is canonical exactly when both limbs are below `2³²`. -/
 @[simp] theorem ByteOp.wordMsg_get (w : Bool) (a s : ZMod p) (v : ZMod p × ZMod p) :
     (ByteOp.wordMsg w a s v)[0]! = ByteOp.opCode w ∧ (ByteOp.wordMsg w a s v)[1]! = a * 8 ∧
       (ByteOp.wordMsg w a s v)[2]! = s ∧ (ByteOp.wordMsg w a s v)[3]! = 8 ∧

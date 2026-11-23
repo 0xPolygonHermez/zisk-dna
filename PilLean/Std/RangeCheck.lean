@@ -18,6 +18,7 @@ def rangeBusId (min max : ℕ) : ℕ := RANGE_BUS_ID_BASE + Nat.pair min max
 /-- The range a range bus ID belongs to. -/
 def rangeOf (busId : ℕ) : ℕ × ℕ := Nat.unpair (busId - RANGE_BUS_ID_BASE)
 
+/-- The range of the bus ID of `[min, max]` is `[min, max]`. -/
 @[simp] theorem rangeOf_rangeBusId (min max : ℕ) : rangeOf (rangeBusId min max) = (min, max) := by
   simp [rangeOf, rangeBusId]
 

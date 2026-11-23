@@ -34,10 +34,16 @@ namespace BinaryAdd
 
 /-! Witness columns, in declaration order. -/
 
+/-- Witness column `a[i]`: the `i`-th 32-bit limb of the first operand. -/
 def a (i : ℕ) : Expr := .witness i 0
+/-- Witness column `b[i]`: the `i`-th 32-bit limb of the second operand. -/
 def b (i : ℕ) : Expr := .witness (2 + i) 0
+/-- Witness column `c_chunks[j]`: the `j`-th 16-bit chunk of the sum, so that limb `i` of the sum is
+`c_chunks[2i] + 2¹⁶·c_chunks[2i+1]`. -/
 def cChunks (j : ℕ) : Expr := .witness (4 + j) 0
+/-- Witness column `cout[i]`: the carry out of the addition of limb `i`. -/
 def cout (i : ℕ) : Expr := .witness (8 + i) 0
+/-- `c[i] = c_chunks[2i+1]·2¹⁶ + c_chunks[2i]`: the `i`-th 32-bit limb of the sum. -/
 def c (i : ℕ) : Expr := .add (.mul (cChunks (i * 2 + 1)) (.const (2 ^ 16))) (cChunks (i * 2))
 
 /-- `proves_operation(op: OP_ADD, a:, b:, c:)` -/
@@ -51,6 +57,8 @@ def padding : BusTerm :=
 end BinaryAdd
 
 open BinaryAdd in
+/-- BinaryAdd, as data: its 10 witness columns, its air value `padding_size`, its constraints and
+its bus terms, transcribed from ZisK's PIL in `pil/binary_add.pil`. -/
 def binaryAddAir : Air where
   name := "BinaryAdd"
   N := 2 ^ 21

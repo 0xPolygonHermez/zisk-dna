@@ -97,8 +97,10 @@ A "normal" channel is one where:
 - Only pull interactions cause guarantees to be added.
 -/
 class Normal (channel : RawChannel F) : Prop where
+  /-- The requirements of a push imply the guarantees of a pull of the same message. -/
   grts_of_reqs : ∀ (publics : ℕ → F) (msg : Vector F channel.arity) (mult : F), mult ≠ 0 →
     mult ≠ -1 → channel.Requirements publics mult msg → channel.Guarantees publics (-1) msg
+  /-- An interaction that is not a pull gets its guarantees for free: they hold. -/
   grts_of_ne_neg_one : ∀ (publics : ℕ → F) (msg : Vector F channel.arity) (mult : F),
     mult ≠ -1 → channel.Guarantees publics mult msg
 

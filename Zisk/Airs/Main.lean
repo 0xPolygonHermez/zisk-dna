@@ -88,7 +88,7 @@ airtemplate Main(const int N) {
     // Three possible ways the program counter can be updated:
     //    - A computed jump is performed (`set_pc = 1`, `flag = 0`) ==> pc = c[0] + jmp_offset1
     //    - A sequential jump is performed (`set_pc = 0`, `flag = 0`) ==> pc = pc + jmp_offset2
-    //    - A branch is taken (`flag = 1`, `set_pc = 0`) ==> pc = jmp_offset1 - jmp_offset2
+    //    - A branch is taken (`flag = 1`, `set_pc = 0`) ==> pc = pc + jmp_offset1
     const expr expected_current_pc = 'set_pc * ('c[0] + 'jmp_offset1) +
         (1 - 'set_pc) * ('pc + 'jmp_offset2) + 'flag * ('jmp_offset1 - 'jmp_offset2);
     (1 - SEGMENT_L1) * (pc - expected_current_pc) === 0;
@@ -188,8 +188,11 @@ def MAX_STEPS : ℕ := 2 ^ MAIN_STEP_BITS
 
 /-- The state of the machine: the program counter, the last result, and the memory, byte by byte. -/
 @[ext] structure State (p : ℕ) where
+  /-- The program counter: the address of the next instruction to run. -/
   pc : ZMod p
+  /-- The result of the last instruction run. -/
   c : ℕ
+  /-- The memory, byte by byte: the byte at each byte address. -/
   mem : ℕ → ℕ
 
 /-- The number of the `w` bytes of `mem` from the byte address `a`, little-endian. -/
@@ -348,26 +351,60 @@ end
 namespace Main
 
 /-! AIR elements -/
+/-- Witness column `a[k]`: the `k`-th 32-bit limb of the first operand. -/
 def a (k : ℕ) : Expr := .witness k 0
+/-- Witness column `b[k]`: the `k`-th 32-bit limb of the second operand. -/
 def b (k : ℕ) : Expr := .witness (2 + k) 0
+/-- Witness column `c[k]`: the `k`-th 32-bit limb of the result. -/
 def c (k : ℕ) : Expr := .witness (4 + k) 0
+/-- Witness column `flag`: the flag the operation returns with its result; when it is `1`, the
+branch is taken. -/
 def flag : Expr := .witness 6 0
+/-- Witness column `pc`: the program counter, the address of the instruction the row runs. -/
 def pc : Expr := .witness 7 0
+/-- Witness column `a_src_imm`: `1` when `a` is the immediate of the instruction. -/
 def aSrcImm : Expr := .witness 8 0
+/-- Witness columns `a_imm[k]`, that is `a_offset_imm0` and `a_imm1`: the `k`-th limb of the
+immediate of `a`. `a_offset_imm0` is also the address `a` is loaded from. -/
 def aImm (k : ℕ) : Expr := .witness (9 + k) 0
+/-- Witness column `b_src_imm`: `1` when `b` is the immediate of the instruction. -/
 def bSrcImm : Expr := .witness 11 0
+/-- Witness columns `b_imm[k]`, that is `b_offset_imm0` and `b_imm1`: the `k`-th limb of the
+immediate of `b`. `b_offset_imm0` is also the address `b` is loaded from, or its offset from `a[0]`
+when `b` is loaded indirectly. -/
 def bImm (k : ℕ) : Expr := .witness (12 + k) 0
+/-- Witness column `is_external_op`: `1` when the operation is external, proved on the operation
+bus. -/
 def isExternalOp : Expr := .witness 14 0
+/-- Witness column `op`: the op code of the operation. -/
 def op : Expr := .witness 15 0
+/-- Witness column `set_pc`: `1` when the instruction makes a computed jump, to `c[0] +
+jmp_offset1`. -/
 def setPc : Expr := .witness 16 0
+/-- Witness column `jmp_offset1`: the offset the next `pc` adds to `pc` when the branch is taken, or
+to `c[0]` on a computed jump. -/
 def jmp1 : Expr := .witness 17 0
+/-- Witness column `jmp_offset2`: the offset the next `pc` adds to `pc` when there is neither a
+branch taken nor a computed jump. -/
 def jmp2 : Expr := .witness 18 0
+/-- Witness column `a_src_mem`: `1` when `a` is loaded from memory, at the address `a_offset_imm0`.
+-/
 def aSrcMem : Expr := .witness 19 0
+/-- Witness column `b_src_mem`: `1` when `b` is loaded from memory, at the address `b_offset_imm0`.
+-/
 def bSrcMem : Expr := .witness 20 0
+/-- Witness column `store_mem`: `1` when `c` is stored to memory, at the address `store_offset`. -/
 def storeMem : Expr := .witness 21 0
+/-- Witness column `store_offset`: the address `c` is stored to, or its offset from `a[0]` when `c`
+is stored indirectly. -/
 def storeOffset : Expr := .witness 22 0
+/-- Witness column `b_src_ind`: `1` when `b` is loaded indirectly, `ind_width` bytes from `a[0] +
+b_offset_imm0`. -/
 def bSrcInd : Expr := .witness 23 0
+/-- Witness column `store_ind`: `1` when `c` is stored indirectly, its low `ind_width` bytes from
+`a[0] + store_offset`. -/
 def storeInd : Expr := .witness 24 0
+/-- Witness column `ind_width`: the number of bytes of an indirect load or store. -/
 def indWidth : Expr := .witness 25 0
 
 /-- `'c[k]`: the previous row. -/
@@ -634,6 +671,9 @@ end Main
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
 open Main in
+/-- Main on `N` rows, as data: its 26 witness columns, its fixed columns `SEGMENT_L1` and
+`SEGMENT_STEP`, its 8 air values, its constraints and its bus terms, transcribed from the PIL in the
+module docstring. -/
 def mainAir (N : ℕ) : Air where
   name := "Main"
   N := N
@@ -661,6 +701,7 @@ namespace Main
 variable {N : ℕ} {inst : Instance (ZMod p)} {i : ℕ}
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The first fixed column of Main is `SEGMENT_L1`, `1` on the first row only. -/
 theorem hL1 : (mainAir N).fixed[0]? = some firstRow := rfl
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in

@@ -100,12 +100,19 @@ def Instr.flags (ins : Instr) : ℕ :=
 
 /-- A valid instruction Main can run. -/
 structure Instr.Valid (ins : Instr) : Prop where
+  /-- An external operation is one of the operations modelled so far. -/
   external : ins.external → ins.op ∈ modelledOps
+  /-- An operation Main runs itself is `FLAG` or `COPYB`. -/
   internal : ins.external = false → ins.op = OP_FLAG ∨ ins.op = OP_COPYB
+  /-- The immediate of `a` is a 64-bit value. -/
   aImm : ins.aImm < 2 ^ 64
+  /-- The immediate of `b` is a 64-bit value. -/
   bImm : ins.bImm < 2 ^ 64
+  /-- The address a direct store writes to is below `2³²`. -/
   storeOffset : ins.storeOffset < 2 ^ 32
+  /-- `a` comes from an immediate or from memory, not both. -/
   aSrc : ins.aSrcImm = true → ins.aSrcMem = false
+  /-- `b` comes from an immediate or from memory, not both. -/
   bSrc : ins.bSrcImm = true → ins.bSrcMem = false
   /-- An indirect load of `b` is its only source. -/
   bInd : ins.bSrcInd = true → ins.bSrcImm = false ∧ ins.bSrcMem = false
@@ -120,13 +127,18 @@ structure Instr.Valid (ins : Instr) : Prop where
 
 /-- A program: `size` instructions, row `r` at address `addr r`. -/
 structure Program where
+  /-- The number of instructions. -/
   size : ℕ
+  /-- The address of the instruction of each row. -/
   addr : ℕ → ℕ
+  /-- The instruction of each row. -/
   instr : ℕ → Instr
 
 /-- A valid program Main can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
+  /-- No two rows of the program share an address, even in the field. -/
   addr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s
+  /-- Every instruction of the program is valid. -/
   instr : ∀ r < prog.size, (prog.instr r).Valid
 
 variable {p : ℕ}

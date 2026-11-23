@@ -27,9 +27,13 @@ namespace PilLean
 
 /-- A memory access: a write, or a read, of `value` at `addr`, at time `step`. -/
 structure MemAccess (V : Type) where
+  /-- Whether the access is a write (`true`) or a read (`false`). -/
   write : Bool
+  /-- The address accessed. -/
   addr : ℕ
+  /-- The time of the access. -/
   step : ℕ
+  /-- The value written, or the value the read returns. -/
   value : V
 
 namespace MemAccess
@@ -41,12 +45,15 @@ step. -/
 def Before (x y : MemAccess V) : Prop :=
   x.addr < y.addr ∨ (x.addr = y.addr ∧ x.step < y.step)
 
+/-- No access comes before itself. -/
 theorem Before.irrefl (x : MemAccess V) : ¬ x.Before x := by
   unfold Before; omega
 
+/-- If `x` comes before `y`, then `y` does not come before `x`. -/
 theorem Before.asymm {x y : MemAccess V} (h : x.Before y) : ¬ y.Before x := by
   unfold Before at *; omega
 
+/-- The order of the log is transitive. -/
 theorem Before.trans {x y z : MemAccess V} (h : x.Before y) (h' : y.Before z) : x.Before z := by
   unfold Before at *; omega
 

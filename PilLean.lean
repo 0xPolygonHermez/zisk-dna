@@ -38,3 +38,11 @@ import PilLean.Utils.Windows
 
 -- The trust base: the framework's theorems depend only on Lean's standard axioms
 import PilLean.Axioms
+
+/-!
+# PIL Lean
+
+The framework, in one import: AIRs as data (`IR`), what the verifier checks (`Semantics`), what a
+proof adds (`Security`), proof arguments on lists (`Arguments`), the PIL std library with its
+range tables (`Std`), and arithmetic lemmas (`Utils`).
+-/

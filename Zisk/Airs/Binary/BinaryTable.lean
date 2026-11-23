@@ -20,7 +20,7 @@ are: for each operation, every byte `A` and `B`, at the positions (`PosOk`), inp
 (`maxCin`) and values of `result_is_a` (`maxR`) that its fixed columns give it.
 
 Position 3 marks the last byte of a 32-bit operation, byte 3 of Binary's lookups in 32-bit mode.
-Only the operations with a 32-bit variant (`wOps`) have rows there, the same as at the last byte
+Only the operations with a 32-bit variant (`wBaseOps`) have rows there, the same as at the last byte
 (`lastPos`), so Binary can only prove the 32-bit variant of those.
 
 ## Differences from ZisK
@@ -65,11 +65,13 @@ def usesFirstByte (op : ℕ) : ℕ := if op = OP_LT_ABS_NP ∨ op = OP_LT_ABS_PN
 /-- Whether `op` is one of `MINU`, `MIN`, `MAXU`, `MAX`, whose result is one of the operands. -/
 def isMinMax (op : ℕ) : Prop := op = OP_MINU ∨ op = OP_MIN ∨ op = OP_MAXU ∨ op = OP_MAX
 
+/-- Whether an operation is one of `MINU`, `MIN`, `MAXU`, `MAX` is decidable. -/
 instance (op : ℕ) : Decidable (isMinMax op) := by unfold isMinMax; infer_instance
 
 /-- Whether `op` is one of the sign extensions. -/
 def isSext (op : ℕ) : Prop := op = OP_SEXT_00 ∨ op = OP_SEXT_FF
 
+/-- Whether an operation is a sign extension is decidable. -/
 instance (op : ℕ) : Decidable (isSext op) := by unfold isSext; infer_instance
 
 /-- The largest position indicator of an operation's rows: 0 for the sign extensions, 2 (the first
@@ -82,7 +84,7 @@ def lastPos (pos : ℕ) : ℕ := if pos = 3 then 1 else pos
 
 /-- The positions an operation has rows at: up to `maxPos`, and 3 for the operations with a 32-bit
 variant. -/
-def PosOk (op pos : ℕ) : Prop := pos ≤ maxPos op ∨ (pos = 3 ∧ op ∈ wOps)
+def PosOk (op pos : ℕ) : Prop := pos ≤ maxPos op ∨ (pos = 3 ∧ op ∈ wBaseOps)
 
 /-- The largest input carry of an operation's rows. -/
 def maxCin (op : ℕ) : ℕ :=
@@ -269,12 +271,12 @@ theorem rowOut_bound {op pos a b cin r : ℕ} (hop : op ∈ tableOps) (ha : a < 
     or_true] at hcin
   all_goals simp only [rowOut, isMinMax, opcodes, Nat.reduceEqDiff, ite_true, ite_false,
     or_false, or_true]
-  all_goals first
+  -- the operations whose bound has its own lemma; the others are left for the next step
+  all_goals try first
     | exact minMaxOut_bound ha hb hcin hr1
     | exact shAddOut_bound (by norm_num) ha hb hcin8
     | exact subOut_bound ha hb hcin
     | exact unalOut_bound hcin8
-    | skip
   all_goals refine ⟨?_, ?_, ?_, ?_⟩ <;> (try split_ifs) <;> first
     | (clear * - ha hb hcin hcin8 hr1 hs hs' hsa hsb hx hx' hn hand handn hor horn hrev hlt; omega)
     | (have := hlt a (255 - b + 1); clear * - hcin this; omega)
@@ -331,7 +333,7 @@ def tableB (i : ℕ) : ℕ := i / 2 ^ 8 % 2 ^ 8
 /-- Column `POS_IND` on row `i`, clamped to the operation's largest; the last of the four slots is
 position 3 for the operations with a 32-bit variant. -/
 def tablePos (i : ℕ) : ℕ :=
-  if tableOp i ∈ wOps ∧ i / 2 ^ 16 % 4 = 3 then 3 else min (i / 2 ^ 16 % 4) (maxPos (tableOp i))
+  if tableOp i ∈ wBaseOps ∧ i / 2 ^ 16 % 4 = 3 then 3 else min (i / 2 ^ 16 % 4) (maxPos (tableOp i))
 /-- Column `CIN` on row `i`, clamped to the operation's largest. -/
 def tableCin (i : ℕ) : ℕ := min (i / 2 ^ 18 % 16) (maxCin (tableOp i))
 /-- The row's `result_is_a`, where the row leaves it free, clamped to the largest allowed. -/
@@ -341,6 +343,9 @@ def tableR (i : ℕ) : ℕ :=
 def tableOut (i : ℕ) : ByteOut :=
   rowOut (tableOp i) (lastPos (tablePos i)) (tableA i) (tableB i) (tableCin i) (tableR i)
 
+/-- The binary table, as data: one witness column, `multiplicity`, and the fixed columns `POS_IND`,
+`OP`, `A`, `B`, `CIN`, `C` and `FLAGS` that it proves on the binary table bus, row `i` once per
+lookup of it. -/
 def binaryTableAir : Air where
   name := "BinaryTable"
   N := 2 ^ 28

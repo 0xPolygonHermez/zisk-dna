@@ -212,10 +212,16 @@ def other (op : ByteOp p) (v : ZMod p × ZMod p) : ZMod p := if op.offset / 4 = 
 it is 32-bit: a read returns that byte; a write replaces it with its byte, and leaves the rest of
 the word as it was. -/
 structure Valid (op : ByteOp p) : Prop where
+  /-- The offset is a byte of the word. -/
   offset : op.offset < 8
+  /-- The value is a byte. -/
   byte : op.byte < 256
+  /-- The limb that holds the byte is below `2³²`, before the access. -/
   half : (op.half op.before).val < 2 ^ 32
+  /-- A read returns the byte of the word at the offset. -/
   read : op.write = false → op.byte = (op.half op.before).val / 256 ^ (op.offset % 4) % 256
+  /-- A write leaves the other limb as it was, and replaces the byte at the offset with its byte in
+  a limb that stays below `2³²`. -/
   written : op.write = true → op.other op.after = op.other op.before ∧
     (op.half op.after).val < 2 ^ 32 ∧
     (op.half op.after).val + (op.half op.before).val / 256 ^ (op.offset % 4) % 256 *

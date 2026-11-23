@@ -16,3 +16,9 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           build-args: "--wfail"
+      # The website (`docs/site`): extract the declarations from the built libraries, and check
+      # that every declaration the pages cite still exists.
+      - name: Check the website's citations
+        run: |
+          lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
+          python3 docs/site/check.py

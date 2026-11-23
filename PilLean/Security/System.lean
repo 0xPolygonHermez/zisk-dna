@@ -212,6 +212,8 @@ structure FormalSystem (F : Type) [Field F] [DecidableEq F] where
 
 namespace FormalSystem
 
+/-- The system the verifier sees: the AIRs of the formal system and its global terms, without the
+proofs. -/
 def system (fs : FormalSystem F) : System where
   airs := fs.airs.map (·.air)
   globalTerms := fs.globalTerms
@@ -224,6 +226,7 @@ def countedBuses (fs : FormalSystem F) : List ℕ :=
 def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F fs.channels :=
   fs.airs[k.val]'(by simpa [system] using k.2)
 
+/-- The AIR of the formal AIR at position `k` is the AIR of the system at position `k`. -/
 @[simp] theorem formal_air (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
     (fs.formal k).air = fs.system.airs[k] := by
   exact (List.getElem_map (f := (·.air)) (l := fs.airs) (h := k.2)).symm
@@ -239,7 +242,7 @@ def Grounded (fs : FormalSystem F) (bus : ℕ) : Prop :=
 requirements to the same message. This rules out circular reasoning: a guarantee an AIR relies on
 is always backed by requirements that are proved first.
 
-The order is per message, not per bus: an AIR may rely on some messages of a bus (some op codes)
+The order is per message, not per bus: an AIR may rely on some messages of a bus
 and add requirements to others, as long as the two sets are disjoint. The buses an AIR uses to
 narrow its requirements to some messages must be grounded. -/
 structure Ordered (fs : FormalSystem F) : Prop where
@@ -319,12 +322,12 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
 
 /-- An ordered system of sound AIRs is sound.
 
-The proof has three phases. First, the guarantees of the grounded buses hold: the pushes there
-come from the global terms or from AIRs that rely on nothing. Then, by induction over the AIRs in
+The proof has three phases. 1] First, the guarantees of the grounded buses hold: the pushes there
+come from the global terms or from AIRs that rely on nothing. 2] Then, by induction over the AIRs in
 order, every instance meets its requirements and its spec. A guarantee an AIR relies on follows,
 by balance, from the requirements of the pushes of the same message, which come from the global
 terms, from earlier AIRs, or from AIRs that meet them by their constraints alone, helped by the
-grounded buses for the messages they leave out. Finally every requirement holds, so by balance
+grounded buses for the messages they leave out. 3] Finally every requirement holds, so by balance
 every guarantee holds, also on the buses no AIR relied on. On the counted buses, balance gives
 the rest (`matched`). -/
 theorem soundness (fs : FormalSystem F) (ordered : fs.Ordered) :

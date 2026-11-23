@@ -14,7 +14,10 @@ one.
 
 namespace PilLean
 
+/-- An expression of the constraint language: integer constants, columns read at a row offset, air
+values and public inputs, combined by addition, subtraction, multiplication and negation. -/
 inductive Expr where
+  /-- The integer constant `c`. -/
   | const (c : ℤ)
   /-- Witness column `col`, read `offset` rows away from the current row -/
   | witness (col : ℕ) (offset : ℤ)
@@ -25,20 +28,31 @@ inductive Expr where
   /-- Public input `idx`: one value per proof, given to the verifier and
   shared by every instance of every AIR -/
   | pub (idx : ℕ)
+  /-- The sum `a + b`. -/
   | add (a b : Expr)
+  /-- The difference `a - b`. -/
   | sub (a b : Expr)
+  /-- The product `a * b`. -/
   | mul (a b : Expr)
+  /-- The negation `-a`. -/
   | neg (a : Expr)
   deriving Repr, Inhabited, DecidableEq
 
 namespace Expr
 
+/-- Expressions are added with `+`. -/
 instance : Add Expr := ⟨add⟩
+/-- Expressions are subtracted with `-`. -/
 instance : Sub Expr := ⟨sub⟩
+/-- Expressions are multiplied with `*`. -/
 instance : Mul Expr := ⟨mul⟩
+/-- Expressions are negated with `-`. -/
 instance : Neg Expr := ⟨neg⟩
+/-- A numeral is the constant expression of that value. -/
 instance (n : ℕ) : OfNat Expr n := ⟨const n⟩
+/-- An integer is the constant expression of that value. -/
 instance : IntCast Expr := ⟨const⟩
+/-- A natural number is the constant expression of that value. -/
 instance : NatCast Expr := ⟨fun n => const n⟩
 
 /-- The degree: columns have degree 1, constants, air values and public inputs degree 0. -/

@@ -35,7 +35,7 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is
 * `BinaryAdd`, which proves `OP_ADD` operations on the operation bus.
 * `Binary`, which proves the 64-bit operations of the binary table (`aluOps`: additions and
   subtractions, comparisons, minimums and maximums, bitwise operations, `SH*ADD`, `BREV8`, …) and
-  the 32-bit variants of some of them (`wOps`), checking bytes against the binary table; a
+  the 32-bit variants of some of them (`wBaseOps`), checking bytes against the binary table; a
   comparison's result is also its flag, which Main branches on.
 * `BinaryExtension`, which proves the operations of the binary extension table (`extOps`): the
   shifts, the rotations, the bit operations, the packs, the sign extensions, `REV8`, `ORC_B`, the
@@ -111,6 +111,8 @@ def channel (prog : Program) : ℕ → Channel (ZMod p) :=
     else if busId = MEMORY_ALIGN_ROM_BUS_ID then memAlignRom
     else unused
 
+/-- The channel assignment of the system, for the program `prog`: every bus gets the raw channel of
+its meaning in `channel prog`. -/
 def channels (prog : Program) : Channels (ZMod p) :=
   fun busId => (channel prog busId).toRaw
 
@@ -118,24 +120,29 @@ section
 omit [Fact (2 ^ 36 < p)]
 variable {prog : Program}
 
+/-- The bus of the range `[min, max]` means that range. -/
 @[simp] theorem channels_range (min max : ℕ) :
     channels (p := p) prog (rangeBusId min max) = (rangeChannel min max).toRaw := by
   simp [channels, channel]
 
+/-- The operation bus means `operation`. -/
 @[simp] theorem channels_operation :
     channels (p := p) prog OPERATION_BUS_ID = operation.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show OPERATION_BUS_ID < RANGE_BUS_ID_BASE by decide)]
 
+/-- The binary table bus means `binaryTable`. -/
 @[simp] theorem channels_binaryTable :
     channels (p := p) prog BINARY_TABLE_BUS_ID = binaryTable.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show BINARY_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID by decide]
 
+/-- The ROM bus means the ROM of `prog`. -/
 @[simp] theorem channels_rom :
     channels (p := p) prog ROM_BUS_ID = (romChannel prog).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show ROM_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show ROM_BUS_ID ≠ OPERATION_BUS_ID by decide, show ROM_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide]
 
+/-- Main's continuation bus is counted, as `mainContinuation`. -/
 @[simp] theorem channels_continuation :
     channels (p := p) prog MAIN_CONTINUATION_BUS_ID =
       (mainContinuation (p := p)).toRaw := by
@@ -145,12 +152,14 @@ variable {prog : Program}
     show MAIN_CONTINUATION_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
     show MAIN_CONTINUATION_BUS_ID ≠ ROM_BUS_ID by decide]
 
+/-- The memory bus is counted, as `memory`. -/
 @[simp] theorem channels_memory :
     channels (p := p) prog MEMORY_BUS_ID = (memory (p := p)).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show MEMORY_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show MEMORY_BUS_ID ≠ OPERATION_BUS_ID by decide, show MEMORY_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
     show MEMORY_BUS_ID ≠ ROM_BUS_ID by decide, show MEMORY_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide]
 
+/-- Mem's continuation bus is counted, as `memoryContinuation`. -/
 @[simp] theorem channels_memoryContinuation :
     channels (p := p) prog MEMORY_CONTINUATION_BUS_ID =
       (memoryContinuation (p := p)).toRaw := by
@@ -162,6 +171,7 @@ variable {prog : Program}
     show MEMORY_CONTINUATION_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide,
     show MEMORY_CONTINUATION_BUS_ID ≠ MEMORY_BUS_ID by decide]
 
+/-- The arithmetic table bus means `arithTable`. -/
 @[simp] theorem channels_arithTable :
     channels (p := p) prog ARITH_TABLE_BUS_ID = (arithTable (p := p)).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show ARITH_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
@@ -172,6 +182,7 @@ variable {prog : Program}
     show ARITH_TABLE_BUS_ID ≠ MEMORY_BUS_ID by decide,
     show ARITH_TABLE_BUS_ID ≠ MEMORY_CONTINUATION_BUS_ID by decide]
 
+/-- The arithmetic range table bus means `arithRange`. -/
 @[simp] theorem channels_arithRange :
     channels (p := p) prog ARITH_RANGE_TABLE_BUS_ID = (arithRange (p := p)).toRaw := by
   simp [channels, channel,
@@ -184,6 +195,7 @@ variable {prog : Program}
     show ARITH_RANGE_TABLE_BUS_ID ≠ MEMORY_CONTINUATION_BUS_ID by decide,
     show ARITH_RANGE_TABLE_BUS_ID ≠ ARITH_TABLE_BUS_ID by decide]
 
+/-- The binary extension table bus means `binaryExtensionTable`. -/
 @[simp] theorem channels_binaryExtensionTable :
     channels (p := p) prog BINARY_EXTENSION_TABLE_BUS_ID =
       (binaryExtensionTable (p := p)).toRaw := by
@@ -198,6 +210,7 @@ variable {prog : Program}
     show BINARY_EXTENSION_TABLE_BUS_ID ≠ ARITH_TABLE_BUS_ID by decide,
     show BINARY_EXTENSION_TABLE_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID by decide]
 
+/-- The dual byte bus means `dualByte`. -/
 @[simp] theorem channels_dualByte :
     channels (p := p) prog DUAL_RANGE_BYTE_BUS_ID = (dualByte (p := p)).toRaw := by
   simp [channels, channel,
@@ -212,6 +225,7 @@ variable {prog : Program}
     show DUAL_RANGE_BYTE_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID by decide,
     show DUAL_RANGE_BYTE_BUS_ID ≠ BINARY_EXTENSION_TABLE_BUS_ID by decide]
 
+/-- MemAlign's ROM bus means `memAlignRom`. -/
 @[simp] theorem channels_memAlignRom :
     channels (p := p) prog MEMORY_ALIGN_ROM_BUS_ID = (memAlignRom (p := p)).toRaw := by
   simp [channels, channel,
@@ -229,8 +243,10 @@ variable {prog : Program}
 
 end
 
+/-- The binary table bus is not the operation bus. -/
 @[simp] theorem binaryTable_ne_operation : BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID := by decide
 
+/-- No range bus is the operation bus. -/
 @[simp] theorem rangeBusId_ne_operation (min max : ℕ) : rangeBusId min max ≠ OPERATION_BUS_ID :=
   rangeBusId_ne_of_lt (by decide) min max
 
@@ -471,9 +487,9 @@ theorem ziskSystem_ordered (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pr
       arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
       dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal] at h_relied <;>
     interval_cases j <;>
-    (try simp only [FormalSystem.formal, ziskSystem, memAlignRomFormal, memAlignRomAir,
+    simp only [FormalSystem.formal, ziskSystem, memAlignRomFormal, memAlignRomAir,
       Air.buses, List.getElem_cons_succ, List.getElem_cons_zero, List.map_cons, List.map_nil,
-      List.mem_cons, List.not_mem_nil, or_false] at h_req) <;>
+      List.mem_cons, List.not_mem_nil, or_false] at h_req <;>
     simp_all [ziskSystem, binaryAddFormal, binaryFormal,
       binaryExtensionFormal, arithFormal, memFormal, mainFormal, memAlignByteFormal,
       memAlignRomFormal, memAlignFormal, memAlignRomAir, Air.buses]
