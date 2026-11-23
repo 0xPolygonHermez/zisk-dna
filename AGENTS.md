@@ -11,9 +11,10 @@ Run this before finishing a change; CI (`.github/workflows/ci.yml`) runs the sam
 lake build --wfail   # warnings fail, including `sorry`
 ```
 
-- `PilLean/Axioms.lean` pins the axioms of the framework's main theorems with `#guard_msgs`. If a
-  theorem there starts to depend on `sorryAx` or a new axiom, the build fails: fix the proof,
-  never the expected message. ZisK and the examples rely on `--wfail` to catch a `sorry`.
+- `PilLean/Axioms.lean` and `Zisk/Axioms.lean` pin the axioms of the main theorems with
+  `#guard_msgs`: the framework's, and ZisK's final theorem with the example programs. If a theorem
+  there starts to depend on `sorryAx` or a new axiom, the build fails: fix the proof, never the
+  expected message. The rest relies on `--wfail` to catch a `sorry`.
 - A statement may be left as `sorry` while work is in progress, but not on `main`.
 - CI also extracts the declarations for the website and runs `docs/site/check.py`, which fails if
   a page of `docs/site/pages/` cites a declaration that no longer exists. When you rename or delete

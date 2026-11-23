@@ -81,6 +81,7 @@ Zisk/            ZisK, the goal
   MemoryBus.lean, MemoryRelays.lean: Main's memory accesses resolve to words Mem holds
   Correct.lean   what an accepted proof shows: the run, down to the public inputs
   Programs/      running concrete programs, and some examples
+  Axioms.lean    the trust base of the final theorem, checked at build time
 PilLean/         the framework
   IR/            expressions, bus terms and AIRs, as data
   Semantics/     interactions and bus balance, evaluating an AIR, what the verifier accepts
@@ -105,6 +106,11 @@ Install Lean with [elan](https://github.com/leanprover/elan); the toolchain is p
 lake exe cache get   # download prebuilt Mathlib
 lake build
 ```
+
+The build also checks the trust base: [`Zisk/Axioms.lean`](Zisk/Axioms.lean) and
+[`PilLean/Axioms.lean`](PilLean/Axioms.lean) fail it if `ziskSystem_run`, the example programs or
+the framework's main theorems depend on anything but Lean's standard axioms (`propext`,
+`Classical.choice`, `Quot.sound`), a `sorry` included.
 
 ## The Website
 
@@ -336,7 +342,7 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
 4. **The verifier.** `IR/` and `Semantics/` model PIL and what the verifier checks
    (`System.Accepts`). Two things are assumed rather than proved: that every bus balances, which
    LogUp and the PIOP establish in ZisK, and that each bus carries fewer than `p` interactions.
-5. **Lean.** The kernel, Mathlib, and the axioms: check them as below.
+5. **Lean.** The kernel, Mathlib, and the axioms, which the build checks (see [Building](#building)).
 
 ### What You Can Skip
 
@@ -346,25 +352,12 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
   only `ziskSystem`'s `.system`, so they cannot change what is claimed: a wrong one makes some proof
   impossible, not the theorem false.
 
-### Checking the Axioms
-
-`PilLean/Axioms.lean` pins the axioms of the framework's main theorems at build time. For the
-final theorem, write a scratch file outside the repository:
-
-```lean
-import Zisk
-#print axioms Zisk.ziskSystem_run
-```
-
-and run `lake env lean <file>` from the root of the repository. It prints
-`[propext, Classical.choice, Quot.sound]`; any other axiom, `sorryAx` in particular, would mean
-the theorem is not fully proved.
-
 ## Status
 
 - `lake build` succeeds with no `sorry`; CI runs it on every push, with warnings as errors. The
   main theorems depend only on Lean's standard axioms (`propext`, `Classical.choice`,
-  `Quot.sound`), which [`PilLean/Axioms.lean`](PilLean/Axioms.lean) checks as part of the build.
+  `Quot.sound`), which [`Zisk/Axioms.lean`](Zisk/Axioms.lean) and
+  [`PilLean/Axioms.lean`](PilLean/Axioms.lean) check as part of the build.
 - Modelled: a simplified Main (one instruction per row, no registers), the program ROM, the
   operations of Binary, BinaryAdd, BinaryExtension and Arith with their tables, memory through
   Mem, MemAlign and MemAlignByte with their tables, and continuations for Main and Mem.
