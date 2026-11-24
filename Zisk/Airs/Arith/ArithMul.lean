@@ -21,7 +21,7 @@ open PilLean.Utils
 64-bit, `np = 1` only for operands of different signs, and a zero product (`np = 0` with different
 signs) in `c = d = 0`, then `c` is the low 64 bits of `a · b`, and `d` the high 64 bits of the
 product of `a` and `b` read as signed by `na` and `nb`. -/
-theorem signed_product {na nb np A B C D : ℤ} (hna : na = 0 ∨ na = 1) (hnb : nb = 0 ∨ nb = 1)
+lemma signed_product {na nb np A B C D : ℤ} (hna : na = 0 ∨ na = 1) (hnb : nb = 0 ∨ nb = 1)
     (hnp : np = 0 ∨ np = 1) (hC : 0 ≤ C) (hC' : C < 2 ^ 64) (hD : 0 ≤ D) (hD' : D < 2 ^ 64)
     (h : (1 - 2 * na) * (1 - 2 * nb) * A * B +
       2 ^ 64 * (nb * (1 - 2 * na) * A + na * (1 - 2 * nb) * B) + 2 ^ 128 * (na * nb - np) =
@@ -37,7 +37,7 @@ theorem signed_product {na nb np A B C D : ℤ} (hna : na = 0 ∨ na = 1) (hnb :
     norm_num at h ⊢ <;> omega
 
 /-- A 64-bit value whose sign `na` is its top bit is `A - 2⁶⁴ na`, read as signed. -/
-theorem toSigned64_of_sign {A na : ℕ} (hA : A < 2 ^ 64) (hna : na ≤ 1) (h : na = 1 ↔ 2 ^ 63 ≤ A) :
+lemma toSigned64_of_sign {A na : ℕ} (hA : A < 2 ^ 64) (hna : na ≤ 1) (h : na = 1 ↔ 2 ^ 63 ≤ A) :
     toSigned64 A = (A : ℤ) - 2 ^ 64 * na := by
   unfold toSigned64
   split_ifs <;> omega
@@ -48,7 +48,7 @@ def chunksN (x : ℕ → ℕ) : ℕ := x 0 + 2 ^ 16 * x 1 + 2 ^ 32 * x 2 + 2 ^ 4
 /-- **What a row computes.** On numbers: given the chunk identity of `mul_form`, what the table
 says about the operation and its flags, and the signs the range table reads off the top chunks,
 the result a row puts on the bus, `bus_res0 + 2³² · bus_res1`, is what ZisK's emulator computes. -/
-theorem mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
+lemma mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     (hm32 : m32 ≤ 1) (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hsext : sext ≤ 1) (hmm : mm ≤ 1)
     (ha : ∀ j < 4, a j < 2 ^ 16) (hb : ∀ j < 4, b j < 2 ^ 16) (hc : ∀ j < 4, c j < 2 ^ 16)
     (hd : ∀ j < 4, d j < 2 ^ 16)

@@ -38,12 +38,12 @@ def RunByte (op m : ℕ) (a b c carry cs : ℕ → ℕ) (r k : ℕ) : Prop :=
       cs k = (rowOut op (posAt (usesFirstByte op) m k) (a k) (b k) (cinAt carry 0 k) r').cIsSigned
 
 /-- Bytes that are all 0 stand for 0. -/
-theorem bytesN_zero {c : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, c k = 0) → bytesN c n = 0
+lemma bytesN_zero {c : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, c k = 0) → bytesN c n = 0
   | 0, _ => rfl
   | n + 1, h => by rw [bytesN, bytesN_zero fun k hk => h k (by omega), h n (by omega)]; simp
 
 /-- The less-than chain from carry 0 says whether the first number is less than the second. -/
-theorem lt_run0 {a b carry : ℕ → ℕ} {n : ℕ}
+lemma lt_run0 {a b carry : ℕ → ℕ} {n : ℕ}
     (h : ∀ k < n, a k < 256 ∧ b k < 256 ∧ carry k = ltStep (a k) (b k) (cinAt carry 0 k)) :
     cinAt carry 0 n = if bytesN a n < bytesN b n then 1 else 0 := by
   rw [lt_run (by norm_num) h]
@@ -51,7 +51,7 @@ theorem lt_run0 {a b carry : ℕ → ℕ} {n : ℕ}
   exact propext (by omega)
 
 /-- The bytes of a run, and its carry into the highest byte, from the lower bytes. -/
-theorem cinAt_top {carry : ℕ → ℕ} {m : ℕ} (hm : 1 ≤ m) : cinAt carry 0 m = carry (m - 1) := by
+lemma cinAt_top {carry : ℕ → ℕ} {m : ℕ} (hm : 1 ≤ m) : cinAt carry 0 m = carry (m - 1) := by
   unfold cinAt; simp only [show m ≠ 0 by omega, ite_false]
 
 /-! ## Comparisons -/
@@ -59,7 +59,7 @@ theorem cinAt_top {carry : ℕ → ℕ} {m : ℕ} (hm : 1 ≤ m) : cinAt carry 0
 /-- The comparisons that chain `a < b` or `a > b` and decide on the highest byte: `LTU`, `LT`,
 `GT`, `EQ`, `LEU`, `LE`. Their result bytes are 0, and the last carry is the comparison of the
 numbers. -/
-theorem run_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ op = OP_EQ ∨
+lemma run_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ op = OP_EQ ∨
       op = OP_LEU ∨ op = OP_LE)
     {a b c carry cs : ℕ → ℕ} {r : ℕ} (h : ∀ k ≤ m, RunByte op m a b c carry cs r k) :
     bytesN c (m + 1) = 0 ∧ cs m = 0 ∧
@@ -151,7 +151,7 @@ theorem run_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT �
 /-! ## Comparisons of absolute values -/
 
 /-- The bytes `255 - b` and `b` add up to all ones. -/
-theorem bytesN_compl {b : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, b k < 256) →
+lemma bytesN_compl {b : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, b k < 256) →
     bytesN (fun k => 255 - b k) n + bytesN b n + 1 = 256 ^ n
   | 0, _ => by simp [bytesN]
   | n + 1, h => by
@@ -164,13 +164,13 @@ theorem bytesN_compl {b : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, b k < 256) �
 
 /-- The first byte of `LT_ABS_PN` compares `a` with `~b + 1`: as the chain from carry 1 against
 `~b`. -/
-theorem ltStep_not_succ {a b : ℕ} : ltStep a (255 - b + 1) 0 = ltStep a (255 - b) 1 := by
+lemma ltStep_not_succ {a b : ℕ} : ltStep a (255 - b + 1) 0 = ltStep a (255 - b) 1 := by
   unfold ltStep; split_ifs <;> omega
 
 /-- `LT_ABS_NP`, `|a| < b` for a negative `a`: the negation of `a` and the comparison chained over
 all the bytes, from the first byte's carry 2. The last carry is 0 or 1, so the negation does not
 carry out: `a ≠ 0`. -/
-theorem run_np {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma run_np {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (h : ∀ k ≤ m, RunByte OP_LT_ABS_NP m a b c carry cs r k) (hcout : carry m ≤ 1) :
     bytesN c (m + 1) = 0 ∧ cs m = 0 ∧
       carry m = aluResult (8 * (m + 1)) OP_LT_ABS_NP (bytesN a (m + 1)) (bytesN b (m + 1)) := by
@@ -204,7 +204,7 @@ theorem run_np {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
   simp only [aluResult, opcodes, Nat.reduceEqDiff, ite_true, ite_false, ← pow256]
 
 /-- `LT_ABS_PN`, `a < |b|` for a negative `b`: the less-than chain against `~b`, from carry 1. -/
-theorem run_pn {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma run_pn {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (h : ∀ k ≤ m, RunByte OP_LT_ABS_PN m a b c carry cs r k) :
     bytesN c (m + 1) = 0 ∧ cs m = 0 ∧
       carry m = aluResult (8 * (m + 1)) OP_LT_ABS_PN (bytesN a (m + 1)) (bytesN b (m + 1)) := by
@@ -238,7 +238,7 @@ theorem run_pn {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
 
 /-- `ADD` (`s = 0`) and `SHsADD`: the chain of `(a << s) + b` over the lower bytes, and the highest
 byte, which drops the carry. On `ADD`, the last `c_is_signed` is the sign of the result. -/
-theorem run_add {op s m : ℕ} (hop : (op = OP_ADD ∧ s = 0) ∨ (op = OP_SH1ADD ∧ s = 1) ∨
+lemma run_add {op s m : ℕ} (hop : (op = OP_ADD ∧ s = 0) ∨ (op = OP_SH1ADD ∧ s = 1) ∨
       (op = OP_SH2ADD ∧ s = 2) ∨ (op = OP_SH3ADD ∧ s = 3))
     {a b c carry cs : ℕ → ℕ} {r : ℕ} (h : ∀ k ≤ m, RunByte op m a b c carry cs r k) :
     carry m = 0 ∧ bytesN c (m + 1) = (bytesN a (m + 1) * 2 ^ s + bytesN b (m + 1)) % 256 ^ (m + 1) ∧
@@ -269,7 +269,7 @@ theorem run_add {op s m : ℕ} (hop : (op = OP_ADD ∧ s = 0) ∨ (op = OP_SH1AD
 
 /-- `SUB`: the borrow chain over the lower bytes, and the highest byte, which drops the borrow
 and gives the sign of the result. -/
-theorem run_sub {m : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma run_sub {m : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (h : ∀ k ≤ m, RunByte OP_SUB m a b c carry cs r k) :
     carry m = 0 ∧
       bytesN c (m + 1) = (bytesN a (m + 1) + 256 ^ (m + 1) - bytesN b (m + 1)) % 256 ^ (m + 1) ∧
@@ -301,7 +301,7 @@ theorem run_sub {m : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
 /-! ## Bytewise operations -/
 
 /-- The same bytes stand for the same number. -/
-theorem bytesN_congr {x y : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k = y k) → bytesN x n = bytesN y n
+lemma bytesN_congr {x y : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k = y k) → bytesN x n = bytesN y n
   | 0, _ => rfl
   | n + 1, h => by rw [bytesN, bytesN, bytesN_congr fun k hk => h k (by omega), h n (by omega)]
 
@@ -317,7 +317,7 @@ def bitByte (op a b : ℕ) : ℕ :=
 
 /-- The bytewise operations: `AND`, `OR`, `XOR`, `ANDN`, `ORN`, `XNOR` and `BREV8`. No carry, and
 the result bytes are the operation on the numbers. -/
-theorem run_bit {op m : ℕ} (hop : op = OP_AND ∨ op = OP_OR ∨ op = OP_XOR ∨ op = OP_ANDN ∨
+lemma run_bit {op m : ℕ} (hop : op = OP_AND ∨ op = OP_OR ∨ op = OP_XOR ∨ op = OP_ANDN ∨
       op = OP_ORN ∨ op = OP_XNOR ∨ op = OP_BREV8)
     {a b c carry cs : ℕ → ℕ} {r : ℕ} (h : ∀ k ≤ m, RunByte op m a b c carry cs r k) :
     carry m = 0 ∧ cs m = 0 ∧
@@ -378,14 +378,14 @@ theorem run_bit {op m : ℕ} (hop : op = OP_AND ∨ op = OP_OR ∨ op = OP_XOR �
 /-! ## Minimums and maximums -/
 
 /-- Picking by a comparison's bit is picking by the comparison. -/
-theorem ite_one_eq {p : Prop} [Decidable p] {x y : ℕ} :
+lemma ite_one_eq {p : Prop} [Decidable p] {x y : ℕ} :
     (if (if p then 1 else 0) = 1 then x else y) = if p then x else y := by
   by_cases hp : p <;> simp [hp]
 
 /-- `MINU`, `MIN`, `MAXU`, `MAX`: every byte gives `a`'s or `b`'s, the same one, as `result_is_a`
 says; the lower bytes chain the comparison, and the highest byte decides it, which sets
 `result_is_a`. -/
-theorem run_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = OP_MAXU ∨ op = OP_MAX)
+lemma run_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = OP_MAXU ∨ op = OP_MAX)
     {a b c carry cs : ℕ → ℕ} {r : ℕ} (h : ∀ k ≤ m, RunByte op m a b c carry cs r k) :
     carry m = 0 ∧ cs m = signBit (c m) ∧
       bytesN c (m + 1) = aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1)) := by
@@ -456,7 +456,7 @@ theorem run_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = OP_
 /-! ## Alignment -/
 
 /-- The number of bytes, modulo 8, is its lowest byte's. -/
-theorem bytesN_mod8 (x : ℕ → ℕ) : ∀ n : ℕ, bytesN x (n + 1) % 8 = x 0 % 8
+lemma bytesN_mod8 (x : ℕ → ℕ) : ∀ n : ℕ, bytesN x (n + 1) % 8 = x 0 % 8
   | 0 => by simp [bytesN]
   | n + 1 => by
     rw [bytesN, show 256 ^ (n + 1) * x (n + 1) = 8 * (32 * 256 ^ n * x (n + 1)) by ring,
@@ -464,7 +464,7 @@ theorem bytesN_mod8 (x : ℕ → ℕ) : ∀ n : ℕ, bytesN x (n + 1) % 8 = x 0 
 
 /-- `UNAL8`: the lowest byte decides, the others pass its state on, and the highest one turns it
 into the result. -/
-theorem run_unal {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma run_unal {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (h : ∀ k ≤ m, RunByte OP_UNAL8 m a b c carry cs r k) :
     bytesN c (m + 1) = 0 ∧ cs m = 0 ∧
       carry m = aluResult (8 * (m + 1)) OP_UNAL8 (bytesN a (m + 1)) (bytesN b (m + 1)) := by
@@ -518,12 +518,12 @@ def RunResult (op m : ℕ) (a b c carry cs : ℕ → ℕ) : Prop :=
       if op ∈ cmpOps then 0 else if bytesN c (m + 1) < 128 * 256 ^ m then 0 else 1)
 
 /-- The sign of a result is that of its highest byte. -/
-theorem sgn_top {c : ℕ → ℕ} {m : ℕ} (hc : ∀ k ≤ m, c k < 256) :
+lemma sgn_top {c : ℕ → ℕ} {m : ℕ} (hc : ∀ k ≤ m, c k < 256) :
     signBit (c m) = if bytesN c (m + 1) < 128 * 256 ^ m then 0 else 1 := by
   rw [signBit_top (bytesN_lt fun k hk => hc k hk.le) (hc m le_rfl)]; rfl
 
 /-- The comparisons that decide on the highest byte compute their result. -/
-theorem result_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ op = OP_EQ ∨
+lemma result_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ op = OP_EQ ∨
       op = OP_LEU ∨ op = OP_LE)
     {a b c carry cs : ℕ → ℕ} {r : ℕ} (h : ∀ k ≤ m, RunByte op m a b c carry cs r k) :
     RunResult op m a b c carry cs := by
@@ -533,7 +533,7 @@ theorem result_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT
   refine ⟨by rw [eC, e]; simp, by rw [e]; simp [hc], fun _ => by rw [ecs]; simp [hc]⟩
 
 /-- The minimums and maximums compute their result, with the sign of the result. -/
-theorem result_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = OP_MAXU ∨ op = OP_MAX)
+lemma result_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = OP_MAXU ∨ op = OP_MAX)
     {a b c carry cs : ℕ → ℕ} {r : ℕ} (h : ∀ k ≤ m, RunByte op m a b c carry cs r k)
     (hc : ∀ k ≤ m, c k < 256) : RunResult op m a b c carry cs := by
   obtain ⟨e, ecs, eC⟩ := run_minmax hop h
@@ -543,7 +543,7 @@ theorem result_minmax {op m : ℕ} (hop : op = OP_MINU ∨ op = OP_MIN ∨ op = 
 
 /-- The operations with no 32-bit variant and a result that is all in the last carry: the
 comparisons of absolute values and `UNAL8`. -/
-theorem result_flag {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∈ cmpOps) {a b c carry cs : ℕ → ℕ}
+lemma result_flag {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∈ cmpOps) {a b c carry cs : ℕ → ℕ}
     (h : bytesN c (m + 1) = 0 ∧ cs m = 0 ∧
       carry m = aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1))) :
     RunResult op m a b c carry cs := by
@@ -552,7 +552,7 @@ theorem result_flag {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∈ cmpOps) {
 
 /-- The operations with no 32-bit variant, no carry out and a result that is all in the result
 bytes: the bytewise ones and `SHsADD`. -/
-theorem result_bytes {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∉ cmpOps) {a b c carry cs : ℕ → ℕ}
+lemma result_bytes {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∉ cmpOps) {a b c carry cs : ℕ → ℕ}
     (e : carry m = 0)
     (eC : bytesN c (m + 1) = aluResult (8 * (m + 1)) op (bytesN a (m + 1)) (bytesN b (m + 1))) :
     RunResult op m a b c carry cs :=
@@ -560,7 +560,7 @@ theorem result_bytes {op m : ℕ} (hw : op ∉ wBaseOps) (hcmp : op ∉ cmpOps) 
 
 /-- A run of a binary operation on bytes `0..m`, as the table's rows give it, computes the
 operation on the numbers its operand bytes stand for (`RunResult`). -/
-theorem binary_run {op m : ℕ} (hop : op ∈ aluOps) (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma binary_run {op m : ℕ} (hop : op ∈ aluOps) (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (h : ∀ k ≤ m, RunByte op m a b c carry cs r k) (hc : ∀ k ≤ m, c k < 256)
     (hcout : carry m ≤ 1) : RunResult op m a b c carry cs := by
   simp only [aluOps, List.mem_cons, List.not_mem_nil, or_false] at hop

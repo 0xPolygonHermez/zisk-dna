@@ -50,8 +50,10 @@ def Soundness (channels : Channels F) (air : Air) (guaranteeBuses : List ℕ)
     air.Guarantees channels guaranteeBuses publics inst guaranteeMsgs →
     air.Requirements channels publics inst ∧ Spec publics inst
 
+/-! ## Proving soundness row by row -/
+
 /-- Relying on fewer buses. -/
-theorem Guarantees.mono {channels : Channels F} {air : Air} {buses buses' : List ℕ}
+lemma Guarantees.mono {channels : Channels F} {air : Air} {buses buses' : List ℕ}
     {publics : ℕ → F} {inst : Instance F} {msgs : ℕ → Array F → Prop}
     (h : air.Guarantees channels buses publics inst msgs)
     (h_sub : ∀ b ∈ buses', b ∈ buses) :
@@ -60,7 +62,7 @@ theorem Guarantees.mono {channels : Channels F} {air : Air} {buses buses' : List
 
 /-- The guarantee of a row term on row `i`, on a bus the AIR relies on, for a message it relies
 on there. -/
-theorem guarantees_of_rowTerm_msg {channels : Channels F} {air : Air} {buses : List ℕ}
+lemma guarantees_of_rowTerm_msg {channels : Channels F} {air : Air} {buses : List ℕ}
     {publics : ℕ → F} {inst : Instance F} {msgs : ℕ → Array F → Prop}
     (h : air.Guarantees channels buses publics inst msgs)
     {t : BusTerm} (ht : t ∈ air.rowTerms) (hbus : t.busId ∈ buses) {i : ℕ} (hi : i < air.N)
@@ -69,7 +71,7 @@ theorem guarantees_of_rowTerm_msg {channels : Channels F} {air : Air} {buses : L
   h _ (air.mem_interactions_of_row inst hi (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus hmsg
 
 /-- The guarantee of a row term on row `i`, on a bus the AIR relies on. -/
-theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List ℕ}
+lemma guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List ℕ}
     {publics : ℕ → F} {inst : Instance F} (h : air.Guarantees channels buses publics inst)
     {t : BusTerm}
     (ht : t ∈ air.rowTerms) (hbus : t.busId ∈ buses) {i : ℕ} (hi : i < air.N) :
@@ -77,7 +79,7 @@ theorem guarantees_of_rowTerm {channels : Channels F} {air : Air} {buses : List 
   guarantees_of_rowTerm_msg h ht hbus hi trivial
 
 /-- The guarantee of an instance term, on a bus the AIR relies on. -/
-theorem guarantees_of_instanceTerm {channels : Channels F} {air : Air} {buses : List ℕ}
+lemma guarantees_of_instanceTerm {channels : Channels F} {air : Air} {buses : List ℕ}
     {publics : ℕ → F} {inst : Instance F} (h : air.Guarantees channels buses publics inst)
     {t : BusTerm}
     (ht : t ∈ air.instanceTerms) (hbus : t.busId ∈ buses) :
@@ -85,7 +87,7 @@ theorem guarantees_of_instanceTerm {channels : Channels F} {air : Air} {buses : 
   h _ (air.mem_interactions_of_instance inst (List.mem_map.2 ⟨t, ht, rfl⟩)) hbus trivial
 
 /-- Every interaction comes from one of the AIR's bus terms. -/
-theorem exists_busTerm_of_mem_interactions {air : Air} {publics : ℕ → F} {inst : Instance F}
+lemma exists_busTerm_of_mem_interactions {air : Air} {publics : ℕ → F} {inst : Instance F}
     {x : Interaction F}
     (hx : x ∈ air.interactions publics inst) :
     ∃ t ∈ air.busTerms, x.busId = t.busId := by
@@ -94,13 +96,13 @@ theorem exists_busTerm_of_mem_interactions {air : Air} {publics : ℕ → F} {in
   rcases hx with ⟨_, _, t, ⟨ht, _⟩, rfl⟩ | ⟨t, ⟨ht, _⟩, rfl⟩ <;> exact ⟨t, ht, rfl⟩
 
 /-- Every interaction of an instance is on one of the AIR's buses. -/
-theorem bus_mem_buses {air : Air} {publics : ℕ → F} {inst : Instance F} {x : Interaction F}
+lemma bus_mem_buses {air : Air} {publics : ℕ → F} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions publics inst) : x.busId ∈ air.buses := by
   obtain ⟨t, ht, hbus⟩ := exists_busTerm_of_mem_interactions hx
   exact List.mem_map.2 ⟨t, ht, hbus.symm⟩
 
 /-- An AIR adds nothing to a bus it does not use. -/
-theorem countP_interactions_eq_zero {air : Air} {publics : ℕ → F} {inst : Instance F} {bus : ℕ}
+lemma countP_interactions_eq_zero {air : Air} {publics : ℕ → F} {inst : Instance F} {bus : ℕ}
     (hbus : bus ∉ air.buses) {q : Interaction F → Bool} (hq : ∀ x, q x = true → x.busId = bus) :
     (air.interactions publics inst).countP q = 0 := by
   rw [List.countP_eq_zero]
@@ -109,7 +111,7 @@ theorem countP_interactions_eq_zero {air : Air} {publics : ℕ → F} {inst : In
 
 /-- Every interaction is one of the AIR's bus terms, evaluated on a row: a row-scope term on some
 row of the trace, or an instance-scope term, evaluated once. -/
-theorem mem_interactions_terms {air : Air} {publics : ℕ → F} {inst : Instance F} {x : Interaction F}
+lemma mem_interactions_terms {air : Air} {publics : ℕ → F} {inst : Instance F} {x : Interaction F}
     (hx : x ∈ air.interactions publics inst) :
     ∃ t ∈ air.busTerms, (t.scope = .row ∧ ∃ r < air.N, x = t.eval (air.env publics inst) r) ∨
       (t.scope = .instance ∧ x = t.eval (air.env publics inst) 0) := by
@@ -123,7 +125,7 @@ theorem mem_interactions_terms {air : Air} {publics : ℕ → F} {inst : Instanc
 /-- The requirements of an AIR's interactions on the buses outside `Q`, term by term: it is
 enough that each bus term outside `Q` meets its requirement, by the constraints alone, on every
 row of the trace (a row-scope term) or once (an instance-scope term, on row 0). -/
-theorem requirements_of_terms {channels : Channels F} {air : Air} {Q : List ℕ}
+lemma requirements_of_terms {channels : Channels F} {air : Air} {Q : List ℕ}
     (h : ∀ t ∈ air.busTerms, t.busId ∉ Q → ∀ (publics : ℕ → F) (inst : Instance F),
       air.ConstraintsHold publics inst →
       ∀ r, (t.scope = .row → r < air.N) →
@@ -172,6 +174,8 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (guaranteeBuses : 
   · exact inst_terms publics inst h_constraints h_guarantees x hx
 
 end Air
+
+/-! ## Formal AIRs -/
 
 /-- An AIR with its soundness proof, and what its instances push and pull on its counted buses. -/
 structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) where
@@ -248,12 +252,12 @@ def ledgerPulls (a : FormalAir F channels) (bus : ℕ) (publics : ℕ → F) (in
   if bus ∈ a.countedBuses then a.pulls bus publics inst else []
 
 /-- An AIR pushes nothing, by its ledger, on a bus it does not count. -/
-theorem ledgerPushes_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
+lemma ledgerPushes_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
     (publics : ℕ → F) (inst : Instance F) : a.ledgerPushes bus publics inst = [] := by
   simp [ledgerPushes, h]
 
 /-- An AIR pulls nothing, by its ledger, from a bus it does not count. -/
-theorem ledgerPulls_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
+lemma ledgerPulls_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.countedBuses)
     (publics : ℕ → F) (inst : Instance F) : a.ledgerPulls bus publics inst = [] := by
   simp [ledgerPulls, h]
 

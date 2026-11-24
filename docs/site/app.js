@@ -52,8 +52,19 @@ async function loadData() {
     DB.byModule.set(m.name, []);
   }
   for (const d of DB.decls) {
+    d.lemma = d.kind === 'theorem' && /^(@\[[^\]]*\]\s*)*((private|protected)\s+)*lemma\b/.test(d.header);
     DB.byName.set(d.name, d);
     DB.byModule.get(d.module)?.push(d);
+  }
+  // the namespaces each module declares things in, innermost first
+  DB.modNs = new Map();
+  for (const [m, ds] of DB.byModule) {
+    const ns = new Set();
+    for (const d of ds) {
+      const parts = d.name.split('.');
+      for (let k = parts.length - 1; k >= 1; k--) ns.add(parts.slice(0, k).join('.'));
+    }
+    DB.modNs.set(m, [...ns].sort((a, b) => b.split('.').length - a.split('.').length));
   }
   for (const d of DB.decls) {
     for (const u of d.uses) {
@@ -167,6 +178,43 @@ function md(text) {
   return window.marked ? window.marked.parse(text) : `<pre>${esc(text)}</pre>`;
 }
 
+// The namespaces a docstring is written in, innermost first: those of its declaration, then those
+// of the declarations of its module.
+function docNamespaces(module, name) {
+  const own = name ? name.split('.').slice(0, -1).map((_, k, a) => a.slice(0, a.length - k).join('.')) : [];
+  return [...own, ...(DB.modNs.get(module) || [])];
+}
+
+// What a code span of a docstring names: a declaration, by its full name, in one of the
+// docstring's namespaces, or, for a name with a dot or at least six letters, by the end of exactly
+// one full name; or a module. Short names like `r` or `na` are only looked up in the docstring's
+// own namespaces, where they are columns of its AIR.
+function docTarget(text, namespaces, self) {
+  if (!/^[\p{L}_][\p{L}\p{N}_'!?.₀-₉]*$/u.test(text)) return null;
+  const pick = (n) => (n && n !== self ? { decl: n } : null);
+  if (DB.byName.has(text)) return pick(text);
+  if (DB.modByName.has(text)) return { module: text };
+  for (const ns of namespaces) if (DB.byName.has(`${ns}.${text}`)) return pick(`${ns}.${text}`);
+  if (text.includes('.') || text.length >= 6) {
+    const n = resolveRef(text);
+    if (n && DB.byName.get(n).kind !== 'field') return pick(n);
+  }
+  return null;
+}
+
+// A docstring as HTML, its code spans linked to what they name. Code blocks are left alone.
+function docMd(text, module, name) {
+  const namespaces = docNamespaces(module, name);
+  const unesc = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  return md(text).split(/(<pre[\s\S]*?<\/pre>)/).map((part) => part.startsWith('<pre') ? part :
+    part.replace(/<code>([^<]+)<\/code>/g, (whole, code) => {
+      const t = docTarget(unesc(code), namespaces, name);
+      if (!t) return whole;
+      if (t.module) return `<a class="code-ref" data-module="${esc(t.module)}" title="${esc(t.module)}">${whole}</a>`;
+      return `<a class="code-ref" data-decl="${esc(t.decl)}" title="${esc(t.decl)}">${whole}</a>`;
+    })).join('');
+}
+
 function refLink(name, label) {
   const d = DB.byName.get(name);
   const title = d ? d.name : 'not found';
@@ -198,6 +246,12 @@ function kindLabel(k) {
   return k === 'def' ? 'def' : k;
 }
 
+// The label of a declaration. Lean records a `lemma` as a theorem; its source tells them apart.
+function kindBadge(d) {
+  const k = d.lemma ? 'lemma' : d.kind;
+  return `<span class="kind ${esc(k)}">${esc(kindLabel(k))}</span>`;
+}
+
 function declCard(name, opts = {}) {
   const d = DB.byName.get(name);
   const el = document.createElement('div');
@@ -214,11 +268,11 @@ function declCard(name, opts = {}) {
   const href = sourceHref(d);
   el.innerHTML = `
     <div class="decl-head">
-      <span class="kind ${esc(d.kind)}">${esc(kindLabel(d.kind))}</span>
+      ${kindBadge(d)}
       <a class="decl-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a>
       <span class="decl-where" title="${esc(moduleFile(d.module))}">${esc(d.module)} · ${d.line}</span>
     </div>
-    ${d.doc ? `<div class="decl-doc">${md(d.doc)}</div>` : '<div class="decl-doc muted"><p>No docstring.</p></div>'}
+    ${d.doc ? `<div class="decl-doc">${docMd(d.doc, d.module, d.name)}</div>` : '<div class="decl-doc muted"><p>No docstring.</p></div>'}
     <pre class="decl-code"></pre>
     <div class="decl-tabs">
       ${views.map(([v, l]) => `<button type="button" data-view="${v}">${l}</button>`).join('')}
@@ -415,16 +469,18 @@ function renderDifferences(el) {
   for (const m of DB.modules) {
     const parts = m.docs.flatMap((b) => differencesOf(b.doc));
     if (!parts.length) continue;
-    html += `<h4><a data-module="${esc(m.name)}">${esc(shortName(m.name))}</a></h4>${parts.map(md).join('')}`;
+    html += `<h4><a data-module="${esc(m.name)}">${esc(shortName(m.name))}</a></h4>${parts.map((t) => docMd(t, m.name)).join('')}`;
   }
   el.innerHTML = html;
 }
 
 function renderStats(el) {
-  const thms = DB.decls.filter((d) => d.kind === 'theorem');
+  const thms = DB.decls.filter((d) => d.kind === 'theorem' && !d.lemma);
+  const lemmas = DB.decls.filter((d) => d.lemma);
   const defs = DB.decls.filter((d) => ['def', 'structure', 'inductive', 'instance'].includes(d.kind));
   el.innerHTML = `<div class="stat-row">
     <div class="stat"><b>${thms.length}</b><span>theorems</span></div>
+    <div class="stat"><b>${lemmas.length}</b><span>lemmas</span></div>
     <div class="stat"><b>${defs.length}</b><span>definitions</span></div>
     <div class="stat"><b>${DB.modules.length}</b><span>modules</span></div>
     <div class="stat"><b>${linesOf(DB.decls).toLocaleString('en')}</b><span>lines of declarations</span></div>
@@ -520,14 +576,20 @@ async function showPage(id) {
 // ---------------------------------------------------------------------------------------------
 // Explorer
 
-const explorer = { module: 'Zisk.Correct', query: '', theoremsOnly: false, spec: false };
+const explorer = { module: 'Zisk.Correct', query: '', kinds: new Set(['theorem', 'lemma', 'def']), spec: false };
+
+// What the Explorer's filter calls a declaration: a theorem, a lemma or a definition.
+function category(d) {
+  if (d.kind === 'theorem') return d.lemma ? 'lemma' : 'theorem';
+  return 'def';
+}
 
 function rowDecl(d) {
   const firstPara = (d.doc || '').split(/\n\n/)[0];
   return `<div class="row-decl">
-    <span class="kind ${esc(d.kind)}">${esc(kindLabel(d.kind))}</span>
+    ${kindBadge(d)}
     <a class="rd-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a>
-    <div class="rd-doc">${firstPara ? md(firstPara) : '<p>No docstring.</p>'}</div>
+    <div class="rd-doc">${firstPara ? docMd(firstPara, d.module, d.name) : '<p>No docstring.</p>'}</div>
   </div>`;
 }
 
@@ -535,16 +597,24 @@ function rowDecl(d) {
 function specDecl(d) {
   const code = d.kind === 'theorem' ? d.header : d.source;
   return `<div class="spec-decl">
-    <div class="sd-head"><span class="kind ${esc(d.kind)}">${esc(kindLabel(d.kind))}</span>
+    <div class="sd-head">${kindBadge(d)}
       <a class="rd-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a></div>
-    ${d.doc ? `<div class="sd-doc">${md(d.doc)}</div>` : ''}
+    ${d.doc ? `<div class="sd-doc">${docMd(d.doc, d.module, d.name)}</div>` : ''}
     <pre class="decl-code">${highlight(code, d)}</pre>
   </div>`;
 }
 
+// The counts of the module tree, after the filter changes.
+function showExplorerCounts() {
+  for (const a of document.querySelectorAll('.mod-tree a[data-module]')) {
+    const n = a.querySelector('.n');
+    if (n) n.textContent = (DB.byModule.get(a.dataset.module) || []).filter(visibleDecl).length;
+  }
+}
+
 function visibleDecl(d) {
   if (d.kind === 'field' || d.kind === 'constructor') return false;
-  return !explorer.theoremsOnly || d.kind === 'theorem';
+  return explorer.kinds.has(category(d));
 }
 
 function showExplorer() {
@@ -567,7 +637,8 @@ function showExplorer() {
       <div>
         <div class="filters">
           <input type="search" id="ex-q" placeholder="Filter by name or docstring, across all modules" value="${esc(explorer.query)}" aria-label="Filter declarations">
-          <label><input type="checkbox" id="ex-thm" ${explorer.theoremsOnly ? 'checked' : ''}> Theorems only</label>
+          <div class="kind-filter" role="group" aria-label="Show">${[['theorem', 'Theorems'], ['lemma', 'Lemmas'], ['def', 'Definitions']].map(([k, l]) =>
+            `<button type="button" class="chip ${k}" data-kind="${k}" aria-pressed="${explorer.kinds.has(k)}">${l}</button>`).join('')}</div>
           <label title="Show every definition in full and every theorem's statement, without its proof"><input type="checkbox" id="ex-spec" ${explorer.spec ? 'checked' : ''}> Code, proofs hidden</label>
         </div>
         <div id="ex-body"></div>
@@ -576,7 +647,15 @@ function showExplorer() {
   main.replaceChildren(wrap);
   renderExplorerBody();
   $('#ex-q').addEventListener('input', (e) => { explorer.query = e.target.value; renderExplorerBody(); });
-  $('#ex-thm').addEventListener('change', (e) => { explorer.theoremsOnly = e.target.checked; renderExplorerBody(); });
+  for (const b of document.querySelectorAll('.kind-filter [data-kind]')) {
+    b.addEventListener('click', () => {
+      const k = b.dataset.kind;
+      if (explorer.kinds.has(k)) explorer.kinds.delete(k); else explorer.kinds.add(k);
+      b.setAttribute('aria-pressed', String(explorer.kinds.has(k)));
+      showExplorerCounts();
+      renderExplorerBody();
+    });
+  }
   $('#ex-spec').addEventListener('change', (e) => { explorer.spec = e.target.checked; renderExplorerBody(); });
 }
 
@@ -591,7 +670,7 @@ function renderExplorerBody() {
   }
   const m = DB.modByName.get(explorer.module) || DB.modules[0];
   const items = [];
-  for (const b of m.docs) items.push({ line: b.line, html: `<div class="mod-doc">${md(b.doc)}</div>` });
+  for (const b of m.docs) items.push({ line: b.line, html: `<div class="mod-doc">${docMd(b.doc, m.name)}</div>` });
   const decls = (DB.byModule.get(m.name) || []).filter(visibleDecl);
   for (const d of decls) items.push({ line: d.line, html: explorer.spec ? specDecl(d) : rowDecl(d) });
   items.sort((a, b) => a.line - b.line);
@@ -659,7 +738,7 @@ function setupSearch() {
   let sel = 0;
   const draw = () => {
     box.innerHTML = hits.length
-      ? hits.map((d, i) => `<button type="button" data-i="${i}" class="${i === sel ? 'sel' : ''}"><div class="r-name">${esc(shortName(d.name))} <span class="kind ${esc(d.kind)}">${esc(d.kind)}</span></div><div class="r-doc">${esc((d.doc || '').split('\n')[0].slice(0, 140))}</div></button>`).join('')
+      ? hits.map((d, i) => `<button type="button" data-i="${i}" class="${i === sel ? 'sel' : ''}"><div class="r-name">${esc(shortName(d.name))} ${kindBadge(d)}</div><div class="r-doc">${esc((d.doc || '').split('\n')[0].slice(0, 140))}</div></button>`).join('')
       : '<div class="empty" style="padding:10px 12px">Nothing matches.</div>';
     box.hidden = !input.value.trim();
   };

@@ -80,7 +80,7 @@ def sumProg : Program := Program.ofList <|
 
 omit [Fact p.Prime] in
 /-- `sumProg` is a valid program Main can run. -/
-theorem sumProg_valid : sumProg.Valid p :=
+lemma sumProg_valid : sumProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
@@ -110,7 +110,7 @@ def maxProg : Program := Program.ofList <|
 
 omit [Fact p.Prime] in
 /-- `maxProg` is a valid program Main can run. -/
-theorem maxProg_valid : maxProg.Valid p :=
+lemma maxProg_valid : maxProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
@@ -141,7 +141,7 @@ def jumpProg : Program := Program.ofList <|
 
 omit [Fact p.Prime] in
 /-- `jumpProg` is a valid program Main can run. -/
-theorem jumpProg_valid : jumpProg.Valid p :=
+lemma jumpProg_valid : jumpProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 
@@ -179,7 +179,7 @@ def loopProg : Program := Program.ofList <|
 
 omit [Fact p.Prime] in
 /-- `loopProg` is a valid program Main can run. -/
-theorem loopProg_valid : loopProg.Valid p :=
+lemma loopProg_valid : loopProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
 

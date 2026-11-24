@@ -55,7 +55,7 @@ def ioChannel : Channel (ZMod p) where
 
 /-- The arity of the input/output bus, without unfolding its meaning: `simp` would otherwise
 expand the `255` steps one by one. -/
-@[simp] theorem ioChannel_arity : (ioChannel (p := p)).arity = 3 := rfl
+@[simp] lemma ioChannel_arity : (ioChannel (p := p)).arity = 3 := rfl
 
 namespace FibonacciSquare
 
@@ -104,13 +104,13 @@ namespace FibonacciSquare
 variable [Fact p.Prime] {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
 
 omit [Fact p.Prime] in
-theorem hL1 : fibonacciSquareAir.fixed[0]? = some firstRow := rfl
+lemma hL1 : fibonacciSquareAir.fixed[0]? = some firstRow := rfl
 omit [Fact p.Prime] in
-theorem hN : fibonacciSquareAir.N = 256 := rfl
+lemma hN : fibonacciSquareAir.N = 256 := rfl
 
 /-- The pull is a pull or nothing: its selector `1 - L1'` is 1 or 0, so it adds no
 requirement. -/
-theorem pullRem_requirements {channels : Channels (ZMod p)}
+lemma pullRem_requirements {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i < fibonacciSquareAir.N) :
     (pullRem.eval (fibonacciSquareAir.env publics inst) i).Requirements (channels MODULE_BUS_ID)
       publics :=
@@ -120,7 +120,7 @@ theorem pullRem_requirements {channels : Channels (ZMod p)}
 
 /-- The guarantee of the pull on a row other than the last: the next row's `b` is the remainder
 of `a² + b²`. -/
-theorem pullRem_guarantees {channels : Channels (ZMod p)}
+lemma pullRem_guarantees {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw) (hi : i + 1 < fibonacciSquareAir.N)
     (g : (pullRem.eval (fibonacciSquareAir.env publics inst) i).Guarantees (channels MODULE_BUS_ID)
       publics) :
@@ -138,7 +138,7 @@ theorem pullRem_guarantees {channels : Channels (ZMod p)}
 
 /-- Every row holds the step it is at: row `i` is `(a, b)` after `i` steps from
 `(a_first, b_first)`. -/
-theorem fib_rows {channels : Channels (ZMod p)}
+lemma fib_rows {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (hc : fibonacciSquareAir.ConstraintsHold publics inst)
     (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] publics inst) :
@@ -170,7 +170,7 @@ theorem fib_rows {channels : Channels (ZMod p)}
 
 /-- The push of the inputs and the output: once per instance, with multiplicity 1, so it must
 establish that `b_last` is `b` after `255` steps from `(a_first, b_first)`. -/
-theorem pushIO_requirements {channels : Channels (ZMod p)}
+lemma pushIO_requirements {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h_io : channels IO_BUS_ID = ioChannel.toRaw)
     (hc : fibonacciSquareAir.ConstraintsHold publics inst)

@@ -252,7 +252,7 @@ def comp (h2 hb b v8 v16 : ℕ) : ℕ := b * byteF h2 hb + v8 * v8F h2 hb + v16 
 
 /-- **The limb, on numbers.** It is 32-bit, it holds the byte `b` at position `2 * h2 + hb`, and
 putting another byte there changes it by the difference. -/
-theorem comp_facts {h2 hb b v8 v16 : ℕ} (h2' : h2 ≤ 1) (hb' : hb ≤ 1) (hb8 : b < 256)
+lemma comp_facts {h2 hb b v8 v16 : ℕ} (h2' : h2 ≤ 1) (hb' : hb ≤ 1) (hb8 : b < 256)
     (hv8 : v8 < 256) (hv16 : v16 < 65536) :
     comp h2 hb b v8 v16 < 2 ^ 32 ∧ comp h2 hb b v8 v16 / 256 ^ (2 * h2 + hb) % 256 = b ∧
       ∀ b', comp h2 hb b' v8 v16 + b * 256 ^ (2 * h2 + hb) =
@@ -261,7 +261,7 @@ theorem comp_facts {h2 hb b v8 v16 : ℕ} (h2' : h2 ≤ 1) (hb' : hb ≤ 1) (hb8
     refine ⟨?_, ?_, fun b' => ?_⟩ <;> simp only [comp, byteF, v8F, v16F] <;> omega
 
 /-- The factors, in the field, for selectors that are bits. -/
-theorem factors_cast {p : ℕ} {h2 hb : ℕ} (h2' : h2 ≤ 1) (hb' : hb ≤ 1) :
+lemma factors_cast {p : ℕ} {h2 hb : ℕ} (h2' : h2 ≤ 1) (hb' : hb ≤ 1) :
     16777216 * (h2 : ZMod p) * hb + 65536 * h2 * (1 - hb) + 256 * (1 - h2) * hb +
         (1 - h2) * (1 - hb) = (byteF h2 hb : ZMod p) ∧
     16777216 * (h2 : ZMod p) * (1 - hb) + 65536 * h2 * hb + 256 * (1 - h2) * (1 - hb) +
@@ -295,14 +295,14 @@ def rowOp (inst : Instance (ZMod p)) (i : ℕ) : ByteOp p where
 end MemAlignByte
 
 /-- A bit of the field is the cast of its value, 0 or 1. -/
-theorem bit_val {x : ZMod p} (h : x = 0 ∨ x = 1) (hp : 1 < p) :
+lemma bit_val {x : ZMod p} (h : x = 0 ∨ x = 1) (hp : 1 < p) :
     x.val ≤ 1 ∧ x = ((x.val : ℕ) : ZMod p) := by
   have : Fact (1 < p) := ⟨hp⟩
   rcases h with rfl | rfl <;> simp [ZMod.val_one]
 
 /-- **A row is a valid byte op.** On every row of an instance whose constraints hold and whose
 lookups of bytes and range checks get their guarantees, the row's byte op is valid. -/
-theorem memAlignByteAir_row {channels : Channels (ZMod p)}
+lemma memAlignByteAir_row {channels : Channels (ZMod p)}
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) (hp : 2 ^ 32 < p)
@@ -401,7 +401,7 @@ theorem memAlignByteAir_row {channels : Channels (ZMod p)}
 
 /-- **What a row sends on the memory bus**: it pushes its byte op's access with multiplicity `sel`,
 pulls the word it reads with `-sel`, and the word it writes back with `-(sel * is_write)`. -/
-theorem memAlignByteAir_row_msgs (hp : 2 < p) {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+lemma memAlignByteAir_row_msgs (hp : 2 < p) {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
     (hc : memAlignByteAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < memAlignByteAir.N) :
     proveByte.eval (memAlignByteAir.env publics inst) i =
       ⟨MEMORY_BUS_ID, inst.witness 16 i, (rowOp inst i).msg⟩ ∧
@@ -460,13 +460,13 @@ variable {p : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
 open MemAlignByte
 
 /-- MemAlignByte's bus terms are all on rows. -/
-theorem memAlignByteAir_rowTerms : memAlignByteAir.rowTerms =
+lemma memAlignByteAir_rowTerms : memAlignByteAir.rowTerms =
     [rangeCheck writtenByte 0 (2 ^ 8 - 1), loadWord, storeWord, proveByte, rangeCheck value16 0 (2 ^ 16 - 1),
       rangeDualByte byteValue value8] := by
   simp [Air.rowTerms, memAlignByteAir, loadWord, storeWord, proveByte]
 
 /-- MemAlignByte has no bus term for the instance. -/
-theorem memAlignByteAir_instanceInteractions :
+lemma memAlignByteAir_instanceInteractions :
     memAlignByteAir.instanceInteractions publics inst = [] := by
   simp [Air.instanceInteractions, Air.instanceTerms, memAlignByteAir, loadWord, storeWord,
     proveByte]
@@ -492,7 +492,7 @@ variable [Fact p.Prime]
 
 /-- On one row, MemAlignByte sends `m` on the memory bus with multiplicity 1 once if it pushes its
 access `m`, and with multiplicity -1 as many times as `m` is among the words it pulls. -/
-theorem memAlignByteAir_countP_row (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold publics inst)
+lemma memAlignByteAir_countP_row (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold publics inst)
     {i : ℕ} (hi : i < memAlignByteAir.N) (m : Array (ZMod p)) :
     (memAlignByteAir.rowInteractions publics inst i).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
@@ -522,7 +522,7 @@ theorem memAlignByteAir_countP_row (hp : 2 < p) (hc : memAlignByteAir.Constraint
 
 /-- An instance of MemAlignByte sends `m` on the memory bus with multiplicity 1 as many times as it
 pushes it, and with multiplicity -1 as many times as it pulls it. -/
-theorem memAlignByteAir_countP (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold publics inst)
+lemma memAlignByteAir_countP (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHold publics inst)
     (m : Array (ZMod p)) :
     (memAlignByteAir.interactions publics inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) =
@@ -546,7 +546,7 @@ theorem memAlignByteAir_countP (hp : 2 < p) (hc : memAlignByteAir.ConstraintsHol
 /-- **The ledger.** On the memory bus, a MemAlignByte instance whose constraints hold has
 multiplicities `0`, `1` and `-1` only: it pushes the accesses of its byte ops and pulls their
 words. -/
-theorem memAlignByteAir_ledger (hp : 2 < p) {bus : ℕ} (hbus : bus ∈ [MEMORY_BUS_ID])
+lemma memAlignByteAir_ledger (hp : 2 < p) {bus : ℕ} (hbus : bus ∈ [MEMORY_BUS_ID])
     (hc : memAlignByteAir.ConstraintsHold publics inst) :
     UnitMultsOn bus (memAlignByteAir.interactions publics inst) ∧
     (pushesOn bus (memAlignByteAir.interactions publics inst)).Perm (MemAlignByte.pushes bus inst) ∧
@@ -599,7 +599,7 @@ def MemAlignByteSpec (inst : Instance (ZMod p)) : Prop :=
 
 /-- MemAlignByte meets its requirements by its constraints alone: its lookups ask nothing of the
 tables, and its pushes and pulls on the memory bus, a counted bus, carry no requirement. -/
-theorem memAlignByteAir_requirements (channels : Channels (ZMod p))
+lemma memAlignByteAir_requirements (channels : Channels (ZMod p))
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)

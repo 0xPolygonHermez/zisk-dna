@@ -15,7 +15,7 @@ namespace PilLean
 variable {F : Type} [Field F] [DecidableEq F]
 
 /-- Joining one list per index, all empty but the one at `k`, gives that one. -/
-theorem flatMap_finRange_of_eq_nil {α : Type} {n : ℕ} (f : Fin n → List α) (k : Fin n)
+lemma flatMap_finRange_of_eq_nil {α : Type} {n : ℕ} (f : Fin n → List α) (k : Fin n)
     (h : ∀ j, j ≠ k → f j = []) : (List.finRange n).flatMap f = f k := by
   obtain ⟨s, t, hst⟩ := List.mem_iff_append.1 (List.mem_finRange k)
   have nd := List.nodup_finRange n
@@ -28,7 +28,7 @@ theorem flatMap_finRange_of_eq_nil {α : Type} {n : ℕ} (f : Fin n → List α)
   simp
 
 /-- A flat map of two lists at each place is, up to order, the two flat maps. -/
-theorem flatMap_append_perm {α β : Type} (l : List β) (g h : β → List α) :
+lemma flatMap_append_perm {α β : Type} (l : List β) (g h : β → List α) :
     (l.flatMap fun j => g j ++ h j).Perm (l.flatMap g ++ l.flatMap h) := by
   induction l with
   | nil => simp
@@ -40,7 +40,7 @@ theorem flatMap_append_perm {α β : Type} (l : List β) (g h : β → List α) 
     exact List.Perm.append_right _ List.perm_append_comm
 
 /-- A flat map that is empty but at two places is, up to order, those two lists. -/
-theorem flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α) {k k' : Fin n}
+lemma flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α) {k k' : Fin n}
     (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → f j = []) :
     ((List.finRange n).flatMap f).Perm (f k ++ f k') := by
   have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
@@ -56,7 +56,7 @@ theorem flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α)
   simp [hkk]
 
 /-- A flat map that is empty but at three places is, up to order, those three lists. -/
-theorem flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α) {k k' k'' : Fin n}
+lemma flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α) {k k' k'' : Fin n}
     (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
     (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → f j = []) :
     ((List.finRange n).flatMap f).Perm (f k ++ (f k' ++ f k'')) := by
@@ -95,7 +95,7 @@ def pulled (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 /-- If only the instances of AIR `k` push on `bus`, the witness pushes what the global terms push,
 then what they push. -/
-theorem pushed_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+lemma pushed_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (pushes : Fin sys.airs.length → Instance F → List (Array F)) (k : Fin sys.airs.length)
     (h : ∀ j, j ≠ k → ∀ inst, pushes j inst = []) :
     w.pushed publics bus pushes =
@@ -104,7 +104,7 @@ theorem pushed_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 /-- If only the instances of AIR `k` pull from `bus`, the witness pulls what the global terms pull,
 then what they pull. -/
-theorem pulled_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+lemma pulled_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (pulls : Fin sys.airs.length → Instance F → List (Array F)) (k : Fin sys.airs.length)
     (h : ∀ j, j ≠ k → ∀ inst, pulls j inst = []) :
     w.pulled publics bus pulls =
@@ -113,7 +113,7 @@ theorem pulled_eq_single (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 /-- If only the instances of AIRs `k` and `k'` push on `bus`, the witness pushes, up to order, what
 the global terms push, then what they push. -/
-theorem pushed_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+lemma pushed_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (pushes : Fin sys.airs.length → Instance F → List (Array F)) {k k' : Fin sys.airs.length}
     (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → ∀ inst, pushes j inst = []) :
     (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
@@ -122,7 +122,7 @@ theorem pushed_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 /-- If only the instances of AIRs `k` and `k'` pull from `bus`, the witness pulls, up to order, what
 the global terms pull, then what they pull. -/
-theorem pulled_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+lemma pulled_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (pulls : Fin sys.airs.length → Instance F → List (Array F)) {k k' : Fin sys.airs.length}
     (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → ∀ inst, pulls j inst = []) :
     (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
@@ -131,7 +131,7 @@ theorem pulled_perm_pair (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 /-- If only the instances of AIRs `k`, `k'` and `k''` push on `bus`, the witness pushes, up to
 order, what the global terms push, then what they push. -/
-theorem pushed_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+lemma pushed_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (pushes : Fin sys.airs.length → Instance F → List (Array F))
     {k k' k'' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
     (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → ∀ inst, pushes j inst = []) :
@@ -143,7 +143,7 @@ theorem pushed_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 /-- If only the instances of AIRs `k`, `k'` and `k''` pull from `bus`, the witness pulls, up to
 order, what the global terms pull, then what they pull. -/
-theorem pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+lemma pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     (pulls : Fin sys.airs.length → Instance F → List (Array F))
     {k k' k'' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
     (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → ∀ inst, pulls j inst = []) :
@@ -154,6 +154,8 @@ theorem pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
     simp [h j hj hj' hj''])
 
 end Witness
+
+/-! ## Soundness of a system -/
 
 /-- A system is sound with respect to `channels`, a spec for each of its AIRs and, on its counted
 buses `counted`, what an instance of each AIR pushes and pulls there, when every accepted witness
@@ -175,6 +177,8 @@ def Soundness (channels : Channels F) (sys : System)
       ((w.pulled publics bus fun k => pulls k bus publics).length < ringChar F ∨ ringChar F = 0)
 
 end System
+
+/-! ## Formal systems -/
 
 /-- A system whose AIRs are each proved sound against one channel assignment.
 
@@ -231,7 +235,7 @@ def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F f
   fs.airs[k.val]'(by simpa [system] using k.2)
 
 /-- The AIR of the formal AIR at position `k` is the AIR of the system at position `k`. -/
-@[simp] theorem formal_air (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
+@[simp] lemma formal_air (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
     (fs.formal k).air = fs.system.airs[k] := by
   exact (List.getElem_map (f := (·.air)) (l := fs.airs) (h := k.2)).symm
 
@@ -256,6 +260,8 @@ structure Ordered (fs : FormalSystem F) : Prop where
       (fs.formal j).requirementMsgs bus msg → j < i
   /-- The buses AIRs use to narrow their requirements are grounded. -/
   grounded : ∀ k, ∀ bus ∈ (fs.formal k).groundBuses, fs.Grounded bus
+
+/-! ## Ordered systems are sound -/
 
 /-- On every counted bus of a witness whose constraints hold, whose buses balance, and whose
 instances get their guarantees on their grounded buses, the messages pushed are the messages

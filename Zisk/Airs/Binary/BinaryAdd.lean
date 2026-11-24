@@ -84,7 +84,7 @@ def binaryAddAir : Air where
 
 /-- The arithmetic of one row: two limb additions with a carry chain, over 16-bit chunks, add
 modulo 2⁶⁴. -/
-theorem add64 {a0 a1 b0 b1 l0 h0 l1 h1 k0 k1 : ZMod p}
+lemma add64 {a0 a1 b0 b1 l0 h0 l1 h1 k0 k1 : ZMod p}
     (hk0 : k0 * (1 - k0) = 0) (hk1 : k1 * (1 - k1) = 0)
     (e0 : a0 + b0 = k0 * 2 ^ 32 + h0 * 2 ^ 16 + l0)
     (e1 : a1 + b1 + k0 = k1 * 2 ^ 32 + h1 * 2 ^ 16 + l1)

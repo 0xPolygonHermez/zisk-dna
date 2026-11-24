@@ -22,9 +22,6 @@ axiom by its name.
 /-- info: 'PilLean.Std.rangeTableAir_soundness' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.Std.rangeTableAir_soundness
 
-/-- info: 'PilLean.countP_push_eq_countP_pull' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms PilLean.countP_push_eq_countP_pull
-
 /-- info: 'PilLean.pushesOn_perm_pullsOn' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.pushesOn_perm_pullsOn
 

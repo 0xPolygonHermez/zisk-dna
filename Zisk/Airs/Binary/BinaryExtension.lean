@@ -146,7 +146,7 @@ def binaryExtensionAir : Air where
 
 open BinaryExtension in
 /-- The lookups of a row, read back as rows of the table. -/
-theorem binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
+lemma binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {buses : List ℕ}
     (hg : binaryExtensionAir.Guarantees channels buses publics inst)
@@ -166,7 +166,7 @@ theorem binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
 
 open BinaryExtension in
 /-- The flag columns of a row are bits. -/
-theorem binaryExtensionAir_row_bits [Fact p.Prime] {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+lemma binaryExtensionAir_row_bits [Fact p.Prime] {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
     (hc : binaryExtensionAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
     (inst.witness 26 i = 0 ∨ inst.witness 26 i = 1) ∧ (inst.witness 27 i = 0 ∨ inst.witness 27 i = 1) ∧
       (inst.witness 28 i = 0 ∨ inst.witness 28 i = 1) ∧
@@ -187,7 +187,7 @@ open BinaryExtension in
 /-- The byte chains of a row: where `op_is_chain` is 1, the count entering byte 0 is 0, and each
 next one is the one before plus the part of the byte before; where `op_is_chain_rev` is 1, the same
 from byte 7 down. -/
-theorem binaryExtensionAir_row_chains {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+lemma binaryExtensionAir_row_chains {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
     (hc : binaryExtensionAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < binaryExtensionAir.N) :
     inst.witness 30 i * inst.witness 11 i = 0 ∧
       (∀ j < 7, inst.witness 30 i * (inst.witness (10 + 2 * (j + 1) + 1) i -
@@ -212,7 +212,7 @@ theorem binaryExtensionAir_row_chains {publics : ℕ → ZMod p} {inst : Instanc
           List.mem_range]; exact .inr (.inr ⟨j, hj, rfl⟩))
 
 /-- Eight field elements add up to the sum of their values, when it is below `p`. -/
-theorem val_sum8 [Fact p.Prime] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
+lemma val_sum8 [Fact p.Prime] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
     (h : x0.val + x1.val + x2.val + x3.val + x4.val + x5.val + x6.val + x7.val < p) :
     (x0 + x1 + x2 + x3 + x4 + x5 + x6 + x7).val =
       x0.val + x1.val + x2.val + x3.val + x4.val + x5.val + x6.val + x7.val := by
@@ -223,7 +223,7 @@ theorem val_sum8 [Fact p.Prime] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
 
 /-- A lookup of byte `j`, decoded: with the four flag columns bits, the offset is `j`, the flags
 are the operation's family, and the part is the operation's on the byte at offset `j`. -/
-theorem decode_lookup [Fact p.Prime] (hp : 2 ^ 8 < p) {j : ℕ} (hj : j < 8)
+lemma decode_lookup [Fact p.Prime] (hp : 2 ^ 8 < p) {j : ℕ} (hj : j < 8)
     {op a b c0 c1 f1 f2 f4 f8 : ZMod p} (h1 : f1.val ≤ 1) (h2 : f2.val ≤ 1) (h4 : f4.val ≤ 1)
     (h8 : f8.val ≤ 1)
     (h : ExtRow op.val ((j : ZMod p) + 8 * (f1 + 2 * f2 + 4 * f4 + 8 * f8)).val a.val b.val

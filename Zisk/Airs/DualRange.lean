@@ -58,7 +58,7 @@ sel)`. -/
   lookupAssumes DUAL_RANGE_BYTE_BUS_ID [byteA, byteB] sel
 
 /-- What a lookup lets its AIR assume where its selector is 1: both are bytes. -/
-theorem rangeDualByte_guarantees {channels : Channels (ZMod p)}
+lemma rangeDualByte_guarantees {channels : Channels (ZMod p)}
     (h_table : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) {a b sel : Expr}
     {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p} (hsel : sel.eval env i = 1)
     (g : ((rangeDualByte a b sel).eval env i).Guarantees (channels DUAL_RANGE_BYTE_BUS_ID)
@@ -70,7 +70,7 @@ theorem rangeDualByte_guarantees {channels : Channels (ZMod p)}
   omega
 
 /-- A lookup whose selector is 0 or 1 is a pull: it adds no requirement. -/
-theorem rangeDualByte_requirements {channels : Channels (ZMod p)}
+lemma rangeDualByte_requirements {channels : Channels (ZMod p)}
     (h_table : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (a b sel : Expr)
     (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p}
     (hsel : sel.eval env i = 0 ∨ sel.eval env i = 1) :

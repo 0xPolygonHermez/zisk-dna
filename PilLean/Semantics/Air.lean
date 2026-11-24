@@ -18,7 +18,9 @@ namespace PilLean
 
 variable {F : Type} [CommRing F]
 
-/-- The prover's part of one AIR instance: its trace and its air values. -/
+/-! ## Evaluation -/
+
+/-- The prover's part of one AIR instance. -/
 structure Instance (F : Type) where
   /-- The witness values of the instance, indexed by column and row. -/
   witness : ℕ → ℕ → F
@@ -30,54 +32,52 @@ def rowAt (N i : ℕ) (offset : ℤ) : ℕ :=
   (((i : ℤ) + offset) % (N : ℤ)).toNat
 
 /-- Offset `0` reads the current row. -/
-@[simp] theorem rowAt_zero {N i : ℕ} (h : i < N) : rowAt N i 0 = i := by
+@[simp] lemma rowAt_zero {N i : ℕ} (h : i < N) : rowAt N i 0 = i := by
   simp only [rowAt, add_zero]
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   simp
 
 /-- A non-negative offset `k` reads row `i + k` while it stays inside the trace. -/
-theorem rowAt_of_lt {N i k : ℕ} (h : i + k < N) : rowAt N i k = i + k := by
+lemma rowAt_of_lt {N i k : ℕ} (h : i + k < N) : rowAt N i k = i + k := by
   simp only [rowAt]
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   omega
 
 /-- Offset `1` reads the next row, off the last row. -/
-theorem rowAt_one {N i : ℕ} (h : i + 1 < N) : rowAt N i 1 = i + 1 := rowAt_of_lt h
+lemma rowAt_one {N i : ℕ} (h : i + 1 < N) : rowAt N i 1 = i + 1 := rowAt_of_lt h
 
 /-- Offset `-1` reads the previous row, off the first row. -/
-theorem rowAt_prev {N i : ℕ} (h : i + 1 < N) : rowAt N (i + 1) (-1) = i := by
+lemma rowAt_prev {N i : ℕ} (h : i + 1 < N) : rowAt N (i + 1) (-1) = i := by
   simp only [rowAt]
   rw [show ((i + 1 : ℕ) : ℤ) + -1 = i by omega, Int.emod_eq_of_lt (by omega) (by omega)]
   simp
 
 /-- Offset `1` on the last row wraps around to row `0`. -/
-theorem rowAt_last_one {N : ℕ} (h : 0 < N) : rowAt N (N - 1) 1 = 0 := by
+lemma rowAt_last_one {N : ℕ} (h : 0 < N) : rowAt N (N - 1) 1 = 0 := by
   simp only [rowAt]
   rw [show ((N - 1 : ℕ) : ℤ) + 1 = N by omega, Int.emod_self]
   rfl
 
-/-- Everything an expression can read: the row count, the fixed columns and one instance. -/
+/-- Everything an expression can read. -/
 structure Env (F : Type) where
   /-- The number of rows. -/
   N : ℕ
+  /-- The public inputs. -/
+  publics : ℕ → F
   /-- The values of the fixed columns, indexed by column and row. -/
   fixed : ℕ → ℕ → F
   /-- The values of the witness columns, indexed by column and row. -/
   witness : ℕ → ℕ → F
   /-- The air values, indexed by their identifier. -/
   airval : ℕ → F
-  /-- The public inputs. -/
-  publics : ℕ → F
 
-/-- What the expressions of `air` read on the instance `inst`, with the public inputs `publics`:
-the AIR's row count and fixed columns, the instance's witness and air values, and the public
-inputs. -/
+/-- What the expressions of `air` read. -/
 def Air.env (air : Air) (publics : ℕ → F) (inst : Instance F) : Env F where
   N := air.N
+  publics := publics
   fixed c i := ((air.fixed[c]?.map (·.value i)).getD 0 : ℤ)
   witness := inst.witness
   airval := inst.airval
-  publics := publics
 
 namespace Expr
 
@@ -116,7 +116,8 @@ def eval (env : Env F) (i : ℕ) : Expr → F
     (a * b).eval env i = a.eval env i * b.eval env i := rfl
 /-- Evaluating a negation gives the negated value. -/
 @[simp] lemma eval_neg (env : Env F) (i : ℕ) (a : Expr) : (-a).eval env i = -a.eval env i := rfl
-/-! The same, for expressions written with the constructors. -/
+
+-- the same, for expressions written with the constructors
 /-- Evaluating `Expr.add a b` gives the sum of the values. -/
 @[simp] lemma eval_add' (env : Env F) (i : ℕ) (a b : Expr) :
     (Expr.add a b).eval env i = a.eval env i + b.eval env i := rfl
@@ -152,14 +153,10 @@ def eval (env : Env F) (i : ℕ) : Expr → F
 
 end Expr
 
-namespace BusKind
-
 /-- The sign of a bus kind. -/
-def sign : BusKind → ℤ
+def BusKind.sign : BusKind → ℤ
   | proves => 1
   | assumes => -1
-
-end BusKind
 
 /-- The interaction a bus term contributes on row `i`. -/
 def BusTerm.eval (t : BusTerm) (env : Env F) (i : ℕ) : Interaction F where
@@ -179,43 +176,42 @@ expressions. -/
 
 namespace Air
 
-/-! ## Reading an instance
-
-What an expression reads in an instance: the AIR's row count and fixed columns, the instance's
-witness and air values, and the public inputs. -/
+/-! ## Reading an instance -/
 
 variable {publics : ℕ → F}
 
 /-- An instance of `air` has the row count of `air`. -/
-@[simp] theorem env_N (air : Air) (inst : Instance F) : (air.env publics inst).N = air.N := rfl
+@[simp] lemma env_N (air : Air) (inst : Instance F) : (air.env publics inst).N = air.N := rfl
 /-- The witness columns an expression reads are those of the instance. -/
-@[simp] theorem env_witness (air : Air) (inst : Instance F) :
+@[simp] lemma env_witness (air : Air) (inst : Instance F) :
     (air.env publics inst).witness = inst.witness := rfl
 /-- The air values an expression reads are those of the instance. -/
-@[simp] theorem env_airval (air : Air) (inst : Instance F) :
+@[simp] lemma env_airval (air : Air) (inst : Instance F) :
     (air.env publics inst).airval = inst.airval := rfl
 /-- The public inputs an expression reads are those of the proof. -/
-@[simp] theorem env_publics (air : Air) (inst : Instance F) :
+@[simp] lemma env_publics (air : Air) (inst : Instance F) :
     (air.env publics inst).publics = publics := rfl
 
 /-- A witness column at offset 0 reads the current row. -/
-theorem eval_witness_cur (air : Air) (inst : Instance F) {c r : ℕ} (hr : r < air.N) :
+lemma eval_witness_cur (air : Air) (inst : Instance F) {c r : ℕ} (hr : r < air.N) :
     (Expr.witness c 0).eval (air.env publics inst) r = inst.witness c r := by
   simp [rowAt_zero hr]
 
 /-- A witness column at offset 1 reads the next row, off the last row. -/
-theorem eval_witness_next (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
+lemma eval_witness_next (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
     (Expr.witness c 1).eval (air.env publics inst) r = inst.witness c (r + 1) := by
   show inst.witness c (rowAt air.N r 1) = _
   rw [show rowAt air.N r 1 = r + 1 from rowAt_of_lt hr]
 
 /-- A witness column at offset -1 reads the previous row, off the first row. -/
-theorem eval_witness_prev (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
+lemma eval_witness_prev (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 < air.N) :
     (Expr.witness c (-1)).eval (air.env publics inst) (r + 1) = inst.witness c r := by
   show inst.witness c (rowAt air.N (r + 1) (-1)) = _
   rw [rowAt_prev hr]
 
-/-- Every constraint vanishes on every row. -/
+/-! ## Constraints and interactions -/
+
+/-- What it means for the constraints of an AIR to hold on an instance. -/
 def ConstraintsHold (air : Air) (publics : ℕ → F) (inst : Instance F) : Prop :=
   ∀ c ∈ air.constraints, ∀ i < air.N, c.eval (air.env publics inst) i = 0
 
@@ -243,19 +239,19 @@ def instanceInteractions (air : Air) (publics : ℕ → F) (inst : Instance F) :
     List (Interaction F) :=
   air.instanceTerms.map (·.eval (air.env publics inst) 0)
 
-/-- Everything one instance adds to the buses, with the public inputs `publics`. -/
+/-- Everything one instance adds to the buses. -/
 def interactions (air : Air) (publics : ℕ → F) (inst : Instance F) : List (Interaction F) :=
   (List.range air.N).flatMap (air.rowInteractions publics inst) ++
     air.instanceInteractions publics inst
 
 /-- The interactions of any row of the instance are among its interactions. -/
-theorem mem_interactions_of_row (air : Air) (inst : Instance F) {i : ℕ} (hi : i < air.N)
+lemma mem_interactions_of_row (air : Air) (inst : Instance F) {i : ℕ} (hi : i < air.N)
     {x : Interaction F} (hx : x ∈ air.rowInteractions publics inst i) :
     x ∈ air.interactions publics inst :=
   List.mem_append_left _ (List.mem_flatMap.2 ⟨i, List.mem_range.2 hi, hx⟩)
 
 /-- The interactions added once for the instance are among its interactions. -/
-theorem mem_interactions_of_instance (air : Air) (inst : Instance F) {x : Interaction F}
+lemma mem_interactions_of_instance (air : Air) (inst : Instance F) {x : Interaction F}
     (hx : x ∈ air.instanceInteractions publics inst) : x ∈ air.interactions publics inst :=
   List.mem_append_right _ hx
 

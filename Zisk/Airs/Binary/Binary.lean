@@ -45,22 +45,22 @@ def limbOf (x : ℕ → ℕ) (k : ℕ) : ℕ :=
   x (4 * k) + 256 * x (4 * k + 1) + 65536 * x (4 * k + 2) + 16777216 * x (4 * k + 3)
 
 /-- Eight bytes are their two limbs. -/
-theorem bytesN_eight (x : ℕ → ℕ) : bytesN x 8 = limbOf x 0 + 2 ^ 32 * limbOf x 1 := by
+lemma bytesN_eight (x : ℕ → ℕ) : bytesN x 8 = limbOf x 0 + 2 ^ 32 * limbOf x 1 := by
   simp only [bytesN, limbOf]; ring
 
 /-- Four bytes are their low limb. -/
-theorem bytesN_four (x : ℕ → ℕ) : bytesN x 4 = limbOf x 0 := by
+lemma bytesN_four (x : ℕ → ℕ) : bytesN x 4 = limbOf x 0 := by
   simp only [bytesN, limbOf]; ring
 
 /-- The low 32 bits of eight bytes are the low four. -/
-theorem bytesN_eight_mod {x : ℕ → ℕ} (h : ∀ k < 8, x k < 256) :
+lemma bytesN_eight_mod {x : ℕ → ℕ} (h : ∀ k < 8, x k < 256) :
     bytesN x 8 % 2 ^ 32 = bytesN x 4 := by
   rw [bytesN_eight, ← bytesN_four, Nat.add_mul_mod_self_left,
     Nat.mod_eq_of_lt (by have := bytesN_lt (x := x) (n := 4) fun k hk => h k (by omega); simpa using this)]
 
 /-- A 64-bit binary operation, run on eight bytes, computes the operation on the 64-bit numbers:
 the result limbs, the last carry added to the low one, and the flag. -/
-theorem binary64 {op : ℕ} (hop : op ∈ aluOps) {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma binary64 {op : ℕ} (hop : op ∈ aluOps) {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (h : ∀ k ≤ 7, RunByte op 7 a b c carry cs r k) (hc : ∀ k ≤ 7, c k < 256)
     (hcout : carry 7 ≤ 1) :
     limbOf c 0 + carry 7 + 2 ^ 32 * limbOf c 1 = opResult op (bytesN a 8) (bytesN b 8) ∧
@@ -76,7 +76,7 @@ theorem binary64 {op : ℕ} (hop : op ∈ aluOps) {a b c carry cs : ℕ → ℕ}
 /-- The 32-bit variant of a binary operation, run on the low four bytes, with the high four the
 sign extension `0x00` or `0xFF` of `c_is_signed = s`, which carries the last carry through:
 the result is the operation on the low 32 bits, sign-extended unless it is a comparison. -/
-theorem binary32 {op : ℕ} (hop : op ∈ wBaseOps) {a b c carry cs : ℕ → ℕ} {r s : ℕ}
+lemma binary32 {op : ℕ} (hop : op ∈ wBaseOps) {a b c carry cs : ℕ → ℕ} {r s : ℕ}
     (h : ∀ k ≤ 3, RunByte op 3 a b c carry cs r k) (hc : ∀ k ≤ 3, c k < 256)
     (hcout : carry 3 ≤ 1) (hcs : cs 3 = s)
     (hhigh : c 4 = 255 * s ∧ c 5 = 255 * s ∧ c 6 = 255 * s ∧ c 7 = 255 * s)
@@ -113,7 +113,7 @@ theorem binary32 {op : ℕ} (hop : op ∈ wBaseOps) {a b c carry cs : ℕ → �
 
 /-- Four field elements weighted as bytes read back as the same sum of their values, when that
 sum is below `p`. -/
-theorem val_limb {x0 x1 x2 x3 : ZMod p}
+lemma val_limb {x0 x1 x2 x3 : ZMod p}
     (h : x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val < p) :
     (x0 + 256 * x1 + 65536 * x2 + 16777216 * x3).val =
       x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val := by
@@ -123,7 +123,7 @@ theorem val_limb {x0 x1 x2 x3 : ZMod p}
   simp only [ZMod.natCast_zmod_val]
 
 /-- The same, with a carry added. -/
-theorem val_limb_add {x0 x1 x2 x3 y : ZMod p}
+lemma val_limb_add {x0 x1 x2 x3 y : ZMod p}
     (h : x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val + y.val < p) :
     (x0 + 256 * x1 + 65536 * x2 + 16777216 * x3 + y).val =
       x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val + y.val := by
@@ -134,14 +134,14 @@ theorem val_limb_add {x0 x1 x2 x3 y : ZMod p}
 
 
 /-- A boolean constraint `x * (1 - x) - 0` gives `x = 0` or `x = 1`. -/
-theorem bool_cases {x : ZMod p} (h : x * (1 - x) - 0 = 0) : x = 0 ∨ x = 1 := by
+lemma bool_cases {x : ZMod p} (h : x * (1 - x) - 0 = 0) : x = 0 ∨ x = 1 := by
   rw [sub_zero] at h
   rcases mul_eq_zero.1 h with h | h
   · exact .inl h
   · exact .inr (sub_eq_zero.1 h).symm
 
 /-- A boolean's value is at most 1. -/
-theorem val_le_one_of_cases {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := by
+lemma val_le_one_of_cases {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := by
   have : Fact (1 < p) := ⟨(Fact.out : p.Prime).one_lt⟩
   rcases h with rfl | rfl <;> simp [ZMod.val_one]
 
@@ -149,7 +149,7 @@ theorem val_le_one_of_cases {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := 
 `x` below 16 and bits `r`, `u`, `m`, are the table's `cout + 16·result_is_a + 32·use_first_byte
 + 64·c_is_signed`: since every carry is below 16, the two decompositions are the same. So the lookup
 is a row of the table's byte operation, and `r`, `u` and `m` are its flags. -/
-theorem decode_row (hp : 2 ^ 8 < p) {pos op a b cin c x r u m : ZMod p} (hx : x.val ≤ 15)
+lemma decode_row (hp : 2 ^ 8 < p) {pos op a b cin c x r u m : ZMod p} (hx : x.val ≤ 15)
     (hr : r.val ≤ 1) (hu : u.val ≤ 1) (hm : m.val ≤ 1)
     (h : TableRow pos.val op.val a.val b.val cin.val c.val (x + 16 * r + 32 * u + 64 * m).val) :
     op.val ∈ tableOps ∧ a.val < 256 ∧ b.val < 256 ∧ cin.val ≤ maxCin op.val ∧ c.val < 256 ∧
@@ -171,7 +171,7 @@ theorem decode_row (hp : 2 ^ 8 < p) {pos op a b cin c x r u m : ZMod p} (hx : x.
   refine ⟨hop, ha, hb, hcin, by omega, by omega, r', hr', hc, by omega, by omega, by omega⟩
 
 /-- The same, for the lookups of the three lowest bytes, whose flags have no sign term. -/
-theorem decode_row3 (hp : 2 ^ 8 < p) {pos op a b cin c x r u : ZMod p} (hx : x.val ≤ 15)
+lemma decode_row3 (hp : 2 ^ 8 < p) {pos op a b cin c x r u : ZMod p} (hx : x.val ≤ 15)
     (hr : r.val ≤ 1) (hu : u.val ≤ 1)
     (h : TableRow pos.val op.val a.val b.val cin.val c.val (x + 16 * r + 32 * u).val) :
     op.val ∈ tableOps ∧ a.val < 256 ∧ b.val < 256 ∧ cin.val ≤ maxCin op.val ∧ c.val < 256 ∧
@@ -185,7 +185,7 @@ theorem decode_row3 (hp : 2 ^ 8 < p) {pos op a b cin c x r u : ZMod p} (hx : x.v
   simpa using decode_row hp hx hr hu (by simp) h
 
 /-- A byte of a run, from a decoded lookup at the byte's position and carry in. -/
-theorem runByte_of {op m k P Cin : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
+lemma runByte_of {op m k P Cin : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
     (hP : P = posAt (usesFirstByte op) m k) (hC : Cin = cinAt carry 0 k) (ha : a k < 256)
     (hb : b k < 256)
     (h : ∃ r' ≤ maxR op P Cin, c k = (rowOut op P (a k) (b k) Cin r').c ∧
@@ -197,7 +197,7 @@ theorem runByte_of {op m k P Cin : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
 
 /-- A sign extension row passes its carry on, and gives `0x00` or `0xFF` as its `c_is_signed`
 says. -/
-theorem sext_row {s pos a b cin r' : ℕ} (hs : s ≤ 1) :
+lemma sext_row {s pos a b cin r' : ℕ} (hs : s ≤ 1) :
     (rowOut (OP_SEXT_00 + s) pos a b cin r').c = 255 * s ∧
       (rowOut (OP_SEXT_00 + s) pos a b cin r').cout = cin ∧
       (rowOut (OP_SEXT_00 + s) pos a b cin r').cIsSigned = s := by
@@ -206,13 +206,13 @@ theorem sext_row {s pos a b cin r' : ℕ} (hs : s ≤ 1) :
 
 /-- A row at position 3, the last byte of a 32-bit operation, is one of an operation with a 32-bit
 variant: the table has those rows for no other. -/
-theorem wBaseOps_of_pos3 {op : ℕ} (h : PosOk op 3) : op ∈ wBaseOps := by
+lemma wBaseOps_of_pos3 {op : ℕ} (h : PosOk op 3) : op ∈ wBaseOps := by
   rcases h with h | h
   · unfold maxPos usesFirstByte at h; split_ifs at h <;> omega
   · exact h.2
 
 /-- The first byte's position, `2·use_first_byte`, is read as itself. -/
-theorem lastPos_two_mul (u : ℕ) : lastPos (2 * u) = 2 * u := by
+lemma lastPos_two_mul (u : ℕ) : lastPos (2 * u) = 2 * u := by
   unfold lastPos; split_ifs <;> omega
 
 namespace Binary
@@ -328,7 +328,7 @@ def binaryAir : Air where
     lookupTable 5, lookupTable 6, lookupTable 7, proveOp, padding]
 
 /-- A row of the table gives a byte. -/
-theorem tableRow_c_lt {pos op a b cin c flags : ℕ} (h : TableRow pos op a b cin c flags) :
+lemma tableRow_c_lt {pos op a b cin c flags : ℕ} (h : TableRow pos op a b cin c flags) :
     c < 256 := by
   obtain ⟨hop, -, hcin, ha, hb, r', hr', hc, -⟩ := h
   rw [hc]; exact (rowOut_bound hop ha hb hcin hr').1
@@ -336,7 +336,7 @@ theorem tableRow_c_lt {pos op a b cin c flags : ℕ} (h : TableRow pos op a b ci
 open Binary in
 /-- The constraints of a row: its flags are bits, and `b_op_or_sext` and
 `mode32_and_c_is_signed` are what they define. -/
-theorem binaryAir_row_constraints {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+lemma binaryAir_row_constraints {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
     (hc : binaryAir.ConstraintsHold publics inst)
     {i : ℕ} (hi : i < binaryAir.N) :
     (inst.witness 33 i = 0 ∨ inst.witness 33 i = 1) ∧
@@ -372,7 +372,7 @@ theorem binaryAir_row_constraints {publics : ℕ → ZMod p} {inst : Instance (Z
 
 open Binary in
 /-- The lookups of a row, read back as rows of the table. -/
-theorem binaryAir_row_lookups {channels : Channels (ZMod p)}
+lemma binaryAir_row_lookups {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)}
     (hg : binaryAir.Guarantees channels [BINARY_TABLE_BUS_ID] publics inst) {i : ℕ}
@@ -410,7 +410,7 @@ theorem binaryAir_row_lookups {channels : Channels (ZMod p)}
   exact ⟨g0, g1, g2, g3, g4, g5, g6, g7⟩
 
 /-- `x + 16` read back, for `x` below `2¹⁰`. -/
-theorem val_add16 (hp : 2 ^ 11 < p) {x : ZMod p} (hx : x.val < 2 ^ 10) :
+lemma val_add16 (hp : 2 ^ 11 < p) {x : ZMod p} (hx : x.val < 2 ^ 10) :
     (x + 16 * 1).val = x.val + 16 := by
   rw [show x + 16 * 1 = ((x.val + 16 : ℕ) : ZMod p) by push_cast; simp,
     val_natCast_of_lt (by omega)]
@@ -418,7 +418,7 @@ theorem val_add16 (hp : 2 ^ 11 < p) {x : ZMod p} (hx : x.val < 2 ^ 10) :
 open Binary in
 /-- On every row, the pushed op code `b_op + 0x10·mode32` is not `PUBOUT`: `b_op` is one of the
 table's operations and `mode32` a bit, and no table operation is at `0xa0` or `0x90`. -/
-theorem binaryAir_row_op {channels : Channels (ZMod p)}
+lemma binaryAir_row_op {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p)
     {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} (hc : binaryAir.ConstraintsHold publics inst)
     (hg : binaryAir.Guarantees channels [BINARY_TABLE_BUS_ID] publics inst) {i : ℕ}
@@ -437,7 +437,7 @@ theorem binaryAir_row_op {channels : Channels (ZMod p)}
     rw [this] at hop; revert hop; decide
 
 /-- An operation at a position of 1 or more is not a sign extension: those sit at position 0 only. -/
-theorem mem_aluOps_of_row {pos op a b cin c flags : ℕ} (h : TableRow pos op a b cin c flags)
+lemma mem_aluOps_of_row {pos op a b cin c flags : ℕ} (h : TableRow pos op a b cin c flags)
     (hpos : 1 ≤ pos) : op ∈ aluOps := by
   obtain ⟨hop, hpos' | ⟨-, hw⟩, -⟩ := h
   · simp only [tableOps, List.mem_cons, List.not_mem_nil, or_false] at hop
@@ -449,7 +449,7 @@ theorem mem_aluOps_of_row {pos op a b cin c flags : ℕ} (h : TableRow pos op a 
 
 /-- The result of a run is a comparison bit with no result bytes, or result bytes with no carry:
 so the low limb plus the last carry stays below `2³²`. -/
-theorem low_limb_lt {op m : ℕ} {a b c carry cs : ℕ → ℕ} (h : RunResult op m a b c carry cs)
+lemma low_limb_lt {op m : ℕ} {a b c carry cs : ℕ → ℕ} (h : RunResult op m a b c carry cs)
     (hcout : carry m ≤ 1) (hc : ∀ k < 4, c k < 256) (hm : 3 ≤ m) :
     limbOf c 0 + carry m < 2 ^ 32 := by
   obtain ⟨e1, e2, -⟩ := h

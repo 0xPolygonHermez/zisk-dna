@@ -94,5 +94,9 @@ Use these words consistently, in code and docstrings.
   how it is proved. Module docstrings explain the idea of the file.
 - Inside long proofs, short `--` comments name the steps (`-- the range guarantees of the four
   chunks`). Match the comment density of the surrounding code.
+- `theorem` is for the results a reader should know: the soundness of each AIR (`…_soundness`),
+  the framework's main theorems, the arguments on lists, the system-level results, and anything
+  the website or the README cites. Everything else, helpers and intermediate steps, is a `lemma`.
+  When a page starts citing a lemma, make it a theorem.
 - Use `omit [Fact p.Prime] … in` for instance variables a declaration does not use.
 - `autoImplicit` is off: declare every variable.

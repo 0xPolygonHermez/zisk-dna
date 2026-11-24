@@ -13,7 +13,7 @@ global term pushes the start of segment 0 and pulls the end.
 
 Guarantees alone cannot say that the segments form one chain: two segments could pull the same
 start. Counting can. If every message is pushed exactly as many times as it is pulled
-(`countP_push_eq_countP_pull`), the segments are numbered `0, …, n - 1`, one each, each starts
+(`pushesOn_perm_pullsOn`), the segments are numbered `0, …, n - 1`, one each, each starts
 where the one before ended, and only the last is the last (`chain_of_counts`). Then they can be
 put in order (`exists_perm_of_segments`).
 
@@ -26,7 +26,7 @@ namespace PilLean
 variable {α β M : Type}
 
 /-- If at most one element of a list has a property, any two that have it are equal. -/
-theorem eq_of_countP_le_one {l : List α} {q : α → Bool} (h : l.countP q ≤ 1) {i j : α}
+lemma eq_of_countP_le_one {l : List α} {q : α → Bool} (h : l.countP q ≤ 1) {i j : α}
     (hi : i ∈ l) (hj : j ∈ l) (hqi : q i = true) (hqj : q j = true) : i = j := by
   classical
   by_contra hne
@@ -83,11 +83,13 @@ theorem exists_perm_of_segments (L : List α) (seg : α → ℕ) (n : ℕ)
 
 variable [DecidableEq M] [DecidableEq β]
 
+/-! ## The chain -/
+
 /-- The core of `chain_of_counts`: segments that pull their start, where every start is pushed by
 the global term (segment 0 with `b0`) and the segments before that are not the last, as many times
 as it is pulled. Then there is `n > 0` such that the segments are numbered `0, …, n - 1`, one each;
 segment 0 starts with `b0`; each starts where the one before ended; and only `n - 1` is the last. -/
-theorem chain_of_counts_core (L : List α) (K : ℕ) (seg : α → ℕ) (isLast : α → Bool)
+lemma chain_of_counts_core (L : List α) (K : ℕ) (seg : α → ℕ) (isLast : α → Bool)
     (start fin : α → β) (b0 : β) (hseg : ∀ i ∈ L, seg i < K)
     (countStart : ∀ k ≤ K, ∀ b : β,
       (if k = 0 ∧ b = b0 then 1 else 0) +
@@ -351,6 +353,8 @@ theorem chain_of_counts (L : List α) (K : ℕ) (seg : α → ℕ) (isLast : α 
   by_contra hb
   have : (if bf = fin i then 1 else 0) = 0 := by simp [Ne.symm hb]
   omega
+
+/-! ## Variants -/
 
 /-- `chain_of_counts` for segments where the last one pushes nothing, as memory segments do, and
 nothing pulls the end: if every start is pushed, by the global term or by a segment that is not

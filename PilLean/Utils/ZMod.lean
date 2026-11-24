@@ -14,16 +14,16 @@ namespace PilLean.Utils
 variable {p : ℕ}
 
 /-- A natural number below `p` is determined by its image in `ZMod p`. -/
-theorem natCast_inj {m n : ℕ} (hm : m < p) (hn : n < p) (h : (m : ZMod p) = n) : m = n := by
+lemma natCast_inj {m n : ℕ} (hm : m < p) (hn : n < p) (h : (m : ZMod p) = n) : m = n := by
   rw [ZMod.natCast_eq_natCast_iff', Nat.mod_eq_of_lt hm, Nat.mod_eq_of_lt hn] at h
   exact h
 
 /-- The value of a natural number below `p`. -/
-theorem val_natCast_of_lt {n : ℕ} (h : n < p) : (n : ZMod p).val = n := by
+lemma val_natCast_of_lt {n : ℕ} (h : n < p) : (n : ZMod p).val = n := by
   rw [ZMod.val_natCast, Nat.mod_eq_of_lt h]
 
 /-- Two 16-bit chunks recombine to a 32-bit value without wrapping. -/
-theorem val_chunks [Fact p.Prime] [Fact (2 ^ 36 < p)] {l h : ZMod p} (rl : l.val < 2 ^ 16)
+lemma val_chunks [Fact p.Prime] [Fact (2 ^ 36 < p)] {l h : ZMod p} (rl : l.val < 2 ^ 16)
     (rh : h.val < 2 ^ 16) : (h * 2 ^ 16 + l).val = h.val * 2 ^ 16 + l.val := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have e : h * 2 ^ 16 + l = ((h.val * 2 ^ 16 + l.val : ℕ) : ZMod p) := by
@@ -33,7 +33,7 @@ theorem val_chunks [Fact p.Prime] [Fact (2 ^ 36 < p)] {l h : ZMod p} (rl : l.val
   rw [e, val_natCast_of_lt (by omega)]
 
 /-- Four bytes recombine to a 32-bit value without wrapping. -/
-theorem val_bytes4 [Fact p.Prime] (hp : 2 ^ 32 < p) {x0 x1 x2 x3 : ZMod p}
+lemma val_bytes4 [Fact p.Prime] (hp : 2 ^ 32 < p) {x0 x1 x2 x3 : ZMod p}
     (h0 : x0.val < 2 ^ 8) (h1 : x1.val < 2 ^ 8) (h2 : x2.val < 2 ^ 8) (h3 : x3.val < 2 ^ 8) :
     (x0 + 256 * x1 + 65536 * x2 + 16777216 * x3).val =
       x0.val + 256 * x1.val + 65536 * x2.val + 16777216 * x3.val := by
@@ -45,7 +45,7 @@ theorem val_bytes4 [Fact p.Prime] (hp : 2 ^ 32 < p) {x0 x1 x2 x3 : ZMod p}
   rw [e, val_natCast_of_lt (by omega)]
 
 /-- A value from a 16-bit low chunk and a high chunk below `B`, when it stays below `p`. -/
-theorem val_lo_hi [Fact p.Prime] {B : ℕ} (hp : 2 ^ 16 * B ≤ p) {lo hi : ZMod p}
+lemma val_lo_hi [Fact p.Prime] {B : ℕ} (hp : 2 ^ 16 * B ≤ p) {lo hi : ZMod p}
     (hlo : lo.val < 2 ^ 16) (hhi : hi.val < B) :
     (lo + 2 ^ 16 * hi).val = lo.val + 2 ^ 16 * hi.val := by
   have e : lo + 2 ^ 16 * hi = ((lo.val + 2 ^ 16 * hi.val : ℕ) : ZMod p) := by
@@ -57,7 +57,7 @@ theorem val_lo_hi [Fact p.Prime] {B : ℕ} (hp : 2 ^ 16 * B ≤ p) {lo hi : ZMod
 /-- Division with remainder in the field: if `m = r + d + 1` and `x = q * m + r`, with `r < R`,
 `d < D` and `q < Q`, and the bounds keep `q * m + r` below `p`, then `r` is the remainder of `x`
 modulo `m`. Both equations then hold on the values, since neither side reaches `p`. -/
-theorem rem_of_bounds [Fact p.Prime] {x q r d m : ZMod p} {R D Q : ℕ}
+lemma rem_of_bounds [Fact p.Prime] {x q r d m : ZMod p} {R D Q : ℕ}
     (hx : x = q * m + r) (hm : m = r + d + 1)
     (hr : r.val < R) (hd : d.val < D) (hq : q.val < Q)
     (hRD : R + D ≤ p) (hQ : (Q - 1) * (R + D - 1) + R ≤ p) :
@@ -77,7 +77,7 @@ theorem rem_of_bounds [Fact p.Prime] {x q r d m : ZMod p} {R D Q : ℕ}
   rw [hxv, Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt (by omega)]
 
 /-- `1` and `-1` are different when `p > 2`. -/
-theorem one_ne_neg_one [Fact p.Prime] (hp : 2 < p) : (1 : ZMod p) ≠ -1 := by
+lemma one_ne_neg_one [Fact p.Prime] (hp : 2 < p) : (1 : ZMod p) ≠ -1 := by
   intro h
   have h11 : (1 : ZMod p) + 1 = 0 := by
     nth_rewrite 2 [h]
@@ -91,14 +91,14 @@ theorem one_ne_neg_one [Fact p.Prime] (hp : 2 < p) : (1 : ZMod p) ≠ -1 := by
   omega
 
 /-- A boolean field element is `0` or `1`. -/
-theorem val_le_one_of_bool [Fact p.Prime] {x : ZMod p} (h : x * (1 - x) = 0) : x.val ≤ 1 := by
+lemma val_le_one_of_bool [Fact p.Prime] {x : ZMod p} (h : x * (1 - x) = 0) : x.val ≤ 1 := by
   rcases mul_eq_zero.1 h with h | h
   · simp [h]
   · rw [sub_eq_zero] at h
     rw [← h, ZMod.val_one]
 
 /-- Two integers whose casts agree, and that are closer than `p`, are equal. -/
-theorem intCast_inj {a b : ℤ} (h : (a : ZMod p) = (b : ZMod p)) (hab : |a - b| < p) : a = b := by
+lemma intCast_inj {a b : ℤ} (h : (a : ZMod p) = (b : ZMod p)) (hab : |a - b| < p) : a = b := by
   rw [ZMod.intCast_eq_intCast_iff_dvd_sub] at h
   obtain ⟨c, hc⟩ := h
   rcases lt_trichotomy c 0 with hc0 | rfl | hc0

@@ -145,35 +145,31 @@ rest are ZisK.
 
 - `Expr` is the constraint language. Its constants are integers, so an AIR does not depend on a
   field, and a column is read at a row offset: `witness c 1` is column `c` on the next row.
-- `BusTerm` is a `lookup_proves` or `lookup_assumes` of PIL: a bus, a multiplicity and a message,
+- `BusTerm` is the content of an interaction: a bus, a multiplicity and a message,
   added on every row or once per instance.
 - `Air` is a table: its witness and fixed columns, its air values, its constraints and its bus
   terms.
 
-Nothing here mentions fields or proofs. To see how a PIL `airtemplate` becomes an AIR, read
+To see how a PIL `airtemplate` becomes an AIR, read
 [`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean):
-each quotes its PIL in its docstring, above the Lean value.
+each quotes its PIL in its docstring.
 
 **2. What the verifier checks.** Read [`PilLean/Semantics/Air.lean`](PilLean/Semantics/Air.lean),
-[`Interaction.lean`](PilLean/Semantics/Interaction.lean) and
-[`System.lean`](PilLean/Semantics/System.lean), skipping the lemmas.
+[`PilLean/Semantics/Interaction.lean`](PilLean/Semantics/Interaction.lean) and
+[`PilLean/Semantics/System.lean`](PilLean/Semantics/System.lean).
 
-- `Instance` is one table filled in: witness values, air values, public inputs.
-- `Expr.eval` evaluates an expression on a row, in any ring. Rows wrap around (`rowAt`): offset
-  `+1` on the last row reads row `0`.
+- `Instance` is one filled-in AIR.
+- `Expr.eval` evaluates an expression on a row, in any ring.
 - `Air.ConstraintsHold`: every constraint is zero on every row.
 - `Air.interactions` lists what an instance puts on the buses: every row term on every row, then
-  every instance term once. `BusTerm.eval` negates the multiplicity of an `assumes` term, so a
-  pull has multiplicity `-1`.
-- `BalancedInteractions`: on a bus, the multiplicities of each message add up to zero, and there
-  are fewer than `p` interactions. That bound is assumed: without it, `p` pulls of a message
+  every instance term once.
+- `BalancedInteractions`: on a bus, the multiplicities of each message add up to zero.
   would balance with no push.
 - `System`, `System.Witness` and `System.Accepts`: a system is a list of AIRs and global terms; a
-  witness has any number of instances of each AIR; the verifier accepts when all constraints hold,
-  every bus balances and every instance sees the same public inputs.
+  witness has any number of instances of each AIR; the verifier accepts, when all constraints hold and every bus balances.
 
 Steps 1 and 2 are the whole model of PIL and its verifier. The rest of `PilLean` is a method for
-proving things about it, and none of it appears in the final statement.
+proving things about it.
 
 **3. Meanings, and how they compose.** Read
 [`PilLean/Security/Channel.lean`](PilLean/Security/Channel.lean),

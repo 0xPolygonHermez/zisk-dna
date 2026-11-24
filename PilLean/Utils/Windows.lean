@@ -27,15 +27,15 @@ open Finset
 def Window (lo hi z : ℕ) : Prop := 2 ^ lo ∣ z ∧ z < 2 ^ hi
 
 /-- A window holds a value that is also in a smaller one. -/
-theorem Window.mono {lo hi lo' hi' z : ℕ} (h : Window lo hi z) (hlo : lo' ≤ lo) (hhi : hi ≤ hi') :
+lemma Window.mono {lo hi lo' hi' z : ℕ} (h : Window lo hi z) (hlo : lo' ≤ lo) (hhi : hi ≤ hi') :
     Window lo' hi' z :=
   ⟨(Nat.pow_dvd_pow 2 hlo).trans h.1, lt_of_lt_of_le h.2 (Nat.pow_le_pow_right (by norm_num) hhi)⟩
 
 /-- 0 lies in every window. -/
-theorem window_zero (lo hi : ℕ) : Window lo hi 0 := ⟨Nat.dvd_zero _, Nat.two_pow_pos _⟩
+lemma window_zero (lo hi : ℕ) : Window lo hi 0 := ⟨Nat.dvd_zero _, Nat.two_pow_pos _⟩
 
 /-- A value in the window `[lo, hi)`, with `lo ≤ hi`, is at most `2^hi - 2^lo`. -/
-theorem le_of_window {lo hi z : ℕ} (hle : lo ≤ hi) (h : Window lo hi z) : z ≤ 2 ^ hi - 2 ^ lo := by
+lemma le_of_window {lo hi z : ℕ} (hle : lo ≤ hi) (h : Window lo hi z) : z ≤ 2 ^ hi - 2 ^ lo := by
   obtain ⟨⟨k, rfl⟩, hz⟩ := h
   have e : 2 ^ hi = 2 ^ lo * 2 ^ (hi - lo) := by rw [← pow_add, Nat.add_sub_cancel' hle]
   rw [e] at hz ⊢
@@ -47,7 +47,7 @@ theorem le_of_window {lo hi z : ℕ} (hle : lo ≤ hi) (h : Window lo hi z) : z 
 
 /-- **Values in consecutive windows add without carries.** If the `n` values `z j` lie in the
 windows `[t j, t (j + 1))`, increasing, their sum plus `2^(t 0)` is at most `2^(t n)`. -/
-theorem sum_lt_of_windows {n : ℕ} {t z : ℕ → ℕ} (hmono : ∀ j < n, t j ≤ t (j + 1))
+lemma sum_lt_of_windows {n : ℕ} {t z : ℕ → ℕ} (hmono : ∀ j < n, t j ≤ t (j + 1))
     (hw : ∀ j < n, Window (t j) (t (j + 1)) (z j)) :
     ∑ j ∈ range n, z j + 2 ^ t 0 ≤ 2 ^ t n := by
   induction n with
@@ -60,7 +60,7 @@ theorem sum_lt_of_windows {n : ℕ} {t z : ℕ → ℕ} (hmono : ∀ j < n, t j 
     omega
 
 /-- The low half of a value in a window lies in the window clamped to 32 bits. -/
-theorem window_mod {lo hi z : ℕ} (h : Window lo hi z) :
+lemma window_mod {lo hi z : ℕ} (h : Window lo hi z) :
     Window (min lo 32) (min hi 32) (z % 2 ^ 32) := by
   obtain ⟨hd, hz⟩ := h
   refine ⟨(Nat.dvd_mod_iff (Nat.pow_dvd_pow 2 (min_le_right _ _))).2
@@ -72,7 +72,7 @@ theorem window_mod {lo hi z : ℕ} (h : Window lo hi z) :
     exact Nat.mod_lt _ (by positivity)
 
 /-- The high half of a value in a window lies in the window shifted down by 32 bits. -/
-theorem window_div {lo hi z : ℕ} (h : Window lo hi z) :
+lemma window_div {lo hi z : ℕ} (h : Window lo hi z) :
     Window (lo - 32) (hi - 32) (z / 2 ^ 32) := by
   obtain ⟨hd, hz⟩ := h
   refine ⟨?_, ?_⟩
@@ -88,7 +88,7 @@ theorem window_div {lo hi z : ℕ} (h : Window lo hi z) :
 /-- **The halves of values in consecutive windows add without carries.** If 64-bit values lie in
 consecutive windows, both the sum of their low halves and the sum of their high halves are below
 `2³²`, and together they make the sum of the values. -/
-theorem halves_of_windows {n : ℕ} {t y : ℕ → ℕ} (hmono : ∀ j < n, t j ≤ t (j + 1))
+lemma halves_of_windows {n : ℕ} {t y : ℕ → ℕ} (hmono : ∀ j < n, t j ≤ t (j + 1))
     (htop : t n ≤ 64) (hw : ∀ j < n, Window (t j) (t (j + 1)) (y j)) :
     ∑ j ∈ range n, y j % 2 ^ 32 < 2 ^ 32 ∧ ∑ j ∈ range n, y j / 2 ^ 32 < 2 ^ 32 ∧
       ∑ j ∈ range n, y j % 2 ^ 32 + 2 ^ 32 * ∑ j ∈ range n, y j / 2 ^ 32 = ∑ j ∈ range n, y j := by
@@ -106,7 +106,7 @@ theorem halves_of_windows {n : ℕ} {t y : ℕ → ℕ} (hmono : ∀ j < n, t j 
 
 /-- **Floors of values whose low bits do not carry.** If the remainders of `x j` by `2^s` sum
 below `2^s`, the floors by `2^s` sum to the floor of the sum. -/
-theorem sum_div_of_lt {n s : ℕ} {x : ℕ → ℕ} (h : ∑ j ∈ range n, x j % 2 ^ s < 2 ^ s) :
+lemma sum_div_of_lt {n s : ℕ} {x : ℕ → ℕ} (h : ∑ j ∈ range n, x j % 2 ^ s < 2 ^ s) :
     ∑ j ∈ range n, x j / 2 ^ s = (∑ j ∈ range n, x j) / 2 ^ s := by
   have e : ∑ j ∈ range n, x j =
       2 ^ s * ∑ j ∈ range n, x j / 2 ^ s + ∑ j ∈ range n, x j % 2 ^ s := by
@@ -116,7 +116,7 @@ theorem sum_div_of_lt {n s : ℕ} {x : ℕ → ℕ} (h : ∑ j ∈ range n, x j 
 
 /-- **Remainders of values that do not carry.** If the remainders of `x j` by `m` sum below `m`,
 they sum to the remainder of the sum. -/
-theorem sum_mod_of_lt {n m : ℕ} {x : ℕ → ℕ} (h : ∑ j ∈ range n, x j % m < m) :
+lemma sum_mod_of_lt {n m : ℕ} {x : ℕ → ℕ} (h : ∑ j ∈ range n, x j % m < m) :
     ∑ j ∈ range n, x j % m = (∑ j ∈ range n, x j) % m := by
   rw [Finset.sum_nat_mod, Nat.mod_eq_of_lt h]
 
@@ -126,7 +126,7 @@ def sextW (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
 /-- **Sign extensions of parts.** If the parts `o j` of a 32-bit value lie in consecutive windows,
 at most one has bit 31, so their sign extensions sum to the sign extension of their sum; their low
 halves sum below `2³²`, and so do their high halves. -/
-theorem sext_sum_of_windows {n : ℕ} {t o : ℕ → ℕ} (hmono : ∀ j < n, t j ≤ t (j + 1))
+lemma sext_sum_of_windows {n : ℕ} {t o : ℕ → ℕ} (hmono : ∀ j < n, t j ≤ t (j + 1))
     (htop : t n ≤ 32) (hw : ∀ j < n, Window (t j) (t (j + 1)) (o j)) :
     ∑ j ∈ range n, sextW (o j) = sextW (∑ j ∈ range n, o j) ∧
       ∑ j ∈ range n, sextW (o j) % 2 ^ 32 < 2 ^ 32 ∧
@@ -214,11 +214,11 @@ theorem sext_sum_of_windows {n : ℕ} {t o : ℕ → ℕ} (hmono : ∀ j < n, t 
 /-! ## From bitwise operations to arithmetic -/
 
 /-- Setting bits above a value is adding them. -/
-theorem or_eq_add_of_lt {i a b : ℕ} (hb : b < 2 ^ i) : 2 ^ i * a ||| b = 2 ^ i * a + b :=
+lemma or_eq_add_of_lt {i a b : ℕ} (hb : b < 2 ^ i) : 2 ^ i * a ||| b = 2 ^ i * a + b :=
   (Nat.two_pow_add_eq_or_of_lt hb a).symm
 
 /-- Testing bit `n` with `&&&`. -/
-theorem and_two_pow_ne_zero {x n : ℕ} : x &&& 2 ^ n ≠ 0 ↔ x / 2 ^ n % 2 = 1 := by
+lemma and_two_pow_ne_zero {x n : ℕ} : x &&& 2 ^ n ≠ 0 ↔ x / 2 ^ n % 2 = 1 := by
   constructor
   · intro h
     by_contra hb

@@ -40,27 +40,27 @@ open Finset
 /-! ## From the table's bitwise operations to arithmetic -/
 
 /-- `b & LS_6_BITS`, the low 6 bits. -/
-theorem and_ls6 (b : ℕ) : b &&& LS_6_BITS = b % 64 := Nat.and_two_pow_sub_one_eq_mod b 6
+lemma and_ls6 (b : ℕ) : b &&& LS_6_BITS = b % 64 := Nat.and_two_pow_sub_one_eq_mod b 6
 
 /-- `b & LS_5_BITS`, the low 5 bits. -/
-theorem and_ls5 (b : ℕ) : b &&& LS_5_BITS = b % 32 := Nat.and_two_pow_sub_one_eq_mod b 5
+lemma and_ls5 (b : ℕ) : b &&& LS_5_BITS = b % 32 := Nat.and_two_pow_sub_one_eq_mod b 5
 
 /-- `x & MASK_32`, the low 32 bits. -/
-theorem and_mask32 (x : ℕ) : x &&& MASK_32 = x % 2 ^ 32 := Nat.and_two_pow_sub_one_eq_mod x 32
+lemma and_mask32 (x : ℕ) : x &&& MASK_32 = x % 2 ^ 32 := Nat.and_two_pow_sub_one_eq_mod x 32
 
 /-- `x & MASK_64`, the low 64 bits. -/
-theorem and_mask64 (x : ℕ) : x &&& MASK_64 = x % 2 ^ 64 := Nat.and_two_pow_sub_one_eq_mod x 64
+lemma and_mask64 (x : ℕ) : x &&& MASK_64 = x % 2 ^ 64 := Nat.and_two_pow_sub_one_eq_mod x 64
 
 /-- `a & SIGN_BYTE`, the sign of a byte. -/
-theorem and_sign_byte {a : ℕ} (ha : a < 256) : a &&& SIGN_BYTE ≠ 0 ↔ 128 ≤ a := by
+lemma and_sign_byte {a : ℕ} (ha : a < 256) : a &&& SIGN_BYTE ≠ 0 ↔ 128 ≤ a := by
   rw [show SIGN_BYTE = 2 ^ 7 by rfl, and_two_pow_ne_zero]; omega
 
 /-- `o & SIGN_32_BIT`, the sign of a 32-bit value. -/
-theorem and_sign32 {o : ℕ} (ho : o < 2 ^ 32) : o &&& SIGN_32_BIT ≠ 0 ↔ 2 ^ 31 ≤ o := by
+lemma and_sign32 {o : ℕ} (ho : o < 2 ^ 32) : o &&& SIGN_32_BIT ≠ 0 ↔ 2 ^ 31 ≤ o := by
   rw [show SIGN_32_BIT = 2 ^ 31 by rfl, and_two_pow_ne_zero]; omega
 
 /-- The generator's sign extension of a 32-bit value is `sextW`. -/
-theorem sextOut32_eq {o : ℕ} (ho : o < 2 ^ 32) : sextOut32 o = sextW o := by
+lemma sextOut32_eq {o : ℕ} (ho : o < 2 ^ 32) : sextOut32 o = sextW o := by
   unfold sextOut32 sextW
   by_cases h : 2 ^ 31 ≤ o
   · rw [ite_eq_left ((and_sign32 ho).2 h), ite_eq_right (by omega),
@@ -70,7 +70,7 @@ theorem sextOut32_eq {o : ℕ} (ho : o < 2 ^ 32) : sextOut32 o = sextW o := by
   · rw [ite_eq_right (fun e => h ((and_sign32 ho).1 e)), ite_eq_left (by omega)]
 
 /-- `sext32` is `sextW`. -/
-theorem sext32_eq_sextW (x : ℕ) : sext32 x = sextW x := rfl
+lemma sext32_eq_sextW (x : ℕ) : sext32 x = sextW x := rfl
 
 /-! ## A lane -/
 
@@ -81,12 +81,12 @@ def LaneOk (outs : ℕ → ℕ) (r : ℕ) : Prop :=
     ∑ j ∈ range 8, outs j % 2 ^ 32 + 2 ^ 32 * ∑ j ∈ range 8, outs j / 2 ^ 32 % 2 ^ 32 = r
 
 /-- The high half of a part, from its low 64 bits. -/
-theorem div_mod_eq (x : ℕ) : x / 2 ^ 32 % 2 ^ 32 = x % 2 ^ 64 / 2 ^ 32 := by
+lemma div_mod_eq (x : ℕ) : x / 2 ^ 32 % 2 ^ 32 = x % 2 ^ 64 / 2 ^ 32 := by
   rw [show (2 : ℕ) ^ 64 = 2 ^ 32 * 2 ^ 32 by norm_num, Nat.mod_mul_right_div_self]
 
 /-- **A lane of 64-bit parts in consecutive windows.** If the low 64 bits of the parts lie in
 consecutive windows and sum to `r`, the lane gives `r`. -/
-theorem laneOk_of_windows {outs t : ℕ → ℕ} {r : ℕ} (hmono : ∀ j < 8, t j ≤ t (j + 1))
+lemma laneOk_of_windows {outs t : ℕ → ℕ} {r : ℕ} (hmono : ∀ j < 8, t j ≤ t (j + 1))
     (htop : t 8 ≤ 64) (hw : ∀ j < 8, Window (t j) (t (j + 1)) (outs j % 2 ^ 64))
     (hr : ∑ j ∈ range 8, outs j % 2 ^ 64 = r) : LaneOk outs r := by
   obtain ⟨h1, h2, h3⟩ := halves_of_windows hmono htop hw
@@ -97,7 +97,7 @@ theorem laneOk_of_windows {outs t : ℕ → ℕ} {r : ℕ} (hmono : ∀ j < 8, t
 
 /-- **A lane of sign-extended 32-bit parts.** If the parts are the sign extensions of parts `o j`
 of a 32-bit value, in consecutive windows, the lane gives the sign extension of their sum. -/
-theorem laneOk_of_sext {outs t o : ℕ → ℕ} (hmono : ∀ j < 8, t j ≤ t (j + 1)) (htop : t 8 ≤ 32)
+lemma laneOk_of_sext {outs t o : ℕ → ℕ} (hmono : ∀ j < 8, t j ≤ t (j + 1)) (htop : t 8 ≤ 32)
     (hw : ∀ j < 8, Window (t j) (t (j + 1)) (o j)) (hout : ∀ j < 8, outs j % 2 ^ 64 = sextW (o j)) :
     LaneOk outs (sextW (∑ j ∈ range 8, o j)) := by
   obtain ⟨e, h1, h2⟩ := sext_sum_of_windows hmono htop hw
@@ -115,7 +115,7 @@ theorem laneOk_of_sext {outs t o : ℕ → ℕ} (hmono : ∀ j < 8, t j ≤ t (j
     exact Nat.mod_add_div _ _
 
 /-- A lane depends only on the low 64 bits of its parts. -/
-theorem laneOk_congr {outs outs' : ℕ → ℕ} {r : ℕ} (h : ∀ j < 8, outs j % 2 ^ 64 = outs' j % 2 ^ 64)
+lemma laneOk_congr {outs outs' : ℕ → ℕ} {r : ℕ} (h : ∀ j < 8, outs j % 2 ^ 64 = outs' j % 2 ^ 64)
     (h' : LaneOk outs' r) : LaneOk outs r := by
   have e1 : ∀ j ∈ range 8, outs j % 2 ^ 32 = outs' j % 2 ^ 32 := fun j hj => by
     rw [← Nat.mod_mod_of_dvd (outs j) (show 2 ^ 32 ∣ 2 ^ 64 by norm_num), h j (mem_range.1 hj),
@@ -132,42 +132,42 @@ theorem laneOk_congr {outs outs' : ℕ → ℕ} {r : ℕ} (h : ∀ j < 8, outs j
 def lowBytes (a : ℕ → ℕ) (j : ℕ) : ℕ := if j < 4 then a j else 0
 
 /-- The low four bytes make the low 32 bits. -/
-theorem bytesN_lowBytes (a : ℕ → ℕ) : bytesN (lowBytes a) 8 = bytesN a 4 := by
+lemma bytesN_lowBytes (a : ℕ → ℕ) : bytesN (lowBytes a) 8 = bytesN a 4 := by
   simp [bytesN, lowBytes]
 
 /-- The bytes of the low four bytes are bytes. -/
-theorem lowBytes_lt {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : ∀ j < 8, lowBytes a j < 256 :=
+lemma lowBytes_lt {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : ∀ j < 8, lowBytes a j < 256 :=
   fun j hj => by unfold lowBytes; split_ifs <;> [exact ha j hj; omega]
 
 /-- The low 32 bits of eight bytes are their low four. -/
-theorem bytesN_mod32 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : bytesN a 8 % 2 ^ 32 = bytesN a 4 := by
+lemma bytesN_mod32 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : bytesN a 8 % 2 ^ 32 = bytesN a 4 := by
   have := ha 0 (by norm_num); have := ha 1 (by norm_num); have := ha 2 (by norm_num)
   have := ha 3 (by norm_num); have := ha 4 (by norm_num); have := ha 5 (by norm_num)
   have := ha 6 (by norm_num); have := ha 7 (by norm_num)
   simp only [bytesN]; omega
 
 /-- The sign of eight bytes is the top bit of the last. -/
-theorem bytesN_sign8 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : 2 ^ 63 ≤ bytesN a 8 ↔ 128 ≤ a 7 := by
+lemma bytesN_sign8 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : 2 ^ 63 ≤ bytesN a 8 ↔ 128 ≤ a 7 := by
   have := ha 0 (by norm_num); have := ha 1 (by norm_num); have := ha 2 (by norm_num)
   have := ha 3 (by norm_num); have := ha 4 (by norm_num); have := ha 5 (by norm_num)
   have := ha 6 (by norm_num); have := ha 7 (by norm_num)
   simp only [bytesN]; omega
 
 /-- The sign of four bytes is the top bit of the last. -/
-theorem bytesN_sign4 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : 2 ^ 31 ≤ bytesN a 4 ↔ 128 ≤ a 3 := by
+lemma bytesN_sign4 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : 2 ^ 31 ≤ bytesN a 4 ↔ 128 ≤ a 3 := by
   have := ha 0 (by norm_num); have := ha 1 (by norm_num); have := ha 2 (by norm_num)
   have := ha 3 (by norm_num)
   simp only [bytesN]; omega
 
 /-- Eight bytes make a 64-bit value. -/
-theorem bytesN_lt64 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : bytesN a 8 < 2 ^ 64 :=
+lemma bytesN_lt64 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : bytesN a 8 < 2 ^ 64 :=
   lt_of_lt_of_le (bytesN_lt ha) (by norm_num)
 
 /-! ## The shifts left -/
 
 /-- A byte at offset `j`, shifted left by `s`, lies in the window `[8j + s, 8j + s + 8)` of its
 low `c` bits, clamped to `c`. -/
-theorem window_shl {a j s c : ℕ} (ha : a < 256) :
+lemma window_shl {a j s c : ℕ} (ha : a < 256) :
     Window (min (8 * j + s) c) (min (8 * (j + 1) + s) c) (a * 2 ^ (8 * j) * 2 ^ s % 2 ^ c) := by
   rw [mul_assoc, ← pow_add]
   rcases le_or_gt c (8 * j + s) with h | h
@@ -183,11 +183,11 @@ theorem window_shl {a j s c : ℕ} (ha : a < 256) :
     · rw [min_eq_right h']; exact Nat.mod_lt _ (Nat.two_pow_pos _)
 
 /-- The windows of a shift left increase. -/
-theorem shl_mono (s c : ℕ) : ∀ j < 8, min (8 * j + s) c ≤ min (8 * (j + 1) + s) c :=
+lemma shl_mono (s c : ℕ) : ∀ j < 8, min (8 * j + s) c ≤ min (8 * (j + 1) + s) c :=
   fun _ _ => min_le_min_right _ (by omega)
 
 /-- The parts of a shift left by `s` of eight bytes, on `c` bits, sum to the shift of their value. -/
-theorem sum_shl {a : ℕ → ℕ} {s c : ℕ} (ha : ∀ j < 8, a j < 256) (hc : c ≤ 8 * 8 + s) :
+lemma sum_shl {a : ℕ → ℕ} {s c : ℕ} (ha : ∀ j < 8, a j < 256) (hc : c ≤ 8 * 8 + s) :
     ∑ j ∈ range 8, a j * 2 ^ (8 * j) * 2 ^ s % 2 ^ c = bytesN a 8 * 2 ^ s % 2 ^ c := by
   have hb := sum_lt_of_windows (shl_mono s c) (fun j hj => window_shl (s := s) (c := c) (ha j hj))
   rw [show min (8 * 8 + s) c = c by omega] at hb
@@ -196,7 +196,7 @@ theorem sum_shl {a : ℕ → ℕ} {s c : ℕ} (ha : ∀ j < 8, a j < 256) (hc : 
   congr 1
 
 /-- **`SLL`.** The parts of a shift left by `s < 64` make the operand shifted, on 64 bits. -/
-theorem lane_sll {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_sll {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_SLL j (a j) s 0) (bytesN a 8 * 2 ^ s % 2 ^ 64) := by
   have e : ∀ j, extOut OP_SLL j (a j) s 0 = a j * 2 ^ (8 * j) * 2 ^ s := fun j => by
     simp only [extOut, ite_true, Nat.shiftLeft_eq, and_ls6, Nat.mod_eq_of_lt hs]
@@ -206,7 +206,7 @@ theorem lane_sll {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s
 
 /-- **`SLL_U_W`.** The parts of a shift left by `s < 64` of the low 32 bits make them shifted, on
 64 bits: `SLL` on the low four bytes. -/
-theorem lane_sll_uw {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_sll_uw {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_SLL_U_W j (a j) s 0) (bytesN a 4 * 2 ^ s % 2 ^ 64) := by
   rw [← bytesN_lowBytes]
   refine laneOk_congr (fun j hj => ?_) (lane_sll (lowBytes_lt ha) hs)
@@ -219,7 +219,7 @@ theorem lane_sll_uw {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs 
 /-! ## The shifts right -/
 
 /-- A byte at offset `j`, shifted right by `s`, lies in the window `[8j - s, 8j + 8 - s)`. -/
-theorem window_shr {a j s : ℕ} (ha : a < 256) :
+lemma window_shr {a j s : ℕ} (ha : a < 256) :
     Window (8 * j - s) (8 * (j + 1) - s) (a * 2 ^ (8 * j) / 2 ^ s) := by
   rcases le_total s (8 * j) with h | h
   · rw [show 2 ^ (8 * j) = 2 ^ (8 * j - s) * 2 ^ s by rw [← pow_add]; congr 1; omega,
@@ -236,7 +236,7 @@ theorem window_shr {a j s : ℕ} (ha : a < 256) :
       _ ≤ 2 ^ (8 * (j + 1) - s + s) := Nat.pow_le_pow_right (by norm_num) (by omega)
 
 /-- The floors by `2^s` of the bytes at their places sum to the floor of their value. -/
-theorem sum_shr {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma sum_shr {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     ∑ j ∈ range 8, a j * 2 ^ (8 * j) / 2 ^ s = bytesN a 8 / 2 ^ s := by
   have hb := sum_lt_of_windows (shl_mono 0 s) (fun j hj => window_shl (s := 0) (c := s) (ha j hj))
   have := Nat.two_pow_pos (min (8 * 0 + 0) s)
@@ -246,7 +246,7 @@ theorem sum_shr {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
   congr 1
 
 /-- **`SRL`.** The parts of a shift right by `s < 64` make the operand shifted. -/
-theorem lane_srl {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_srl {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_SRL j (a j) s 0) (bytesN a 8 / 2 ^ s) := by
   have e : ∀ j < 8, extOut OP_SRL j (a j) s 0 % 2 ^ 64 = a j * 2 ^ (8 * j) / 2 ^ s := fun j hj => by
     simp only [extOut, opcodes, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, and_ls6,
@@ -262,7 +262,7 @@ theorem lane_srl {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s
 
 /-- The sign fill of an arithmetic shift: all ones from bit `k` up, on 64 bits, over a value below
 `2^k`. -/
-theorem fill_eq {q k : ℕ} (hk : k ≤ 64) (hq : q < 2 ^ k) :
+lemma fill_eq {q k : ℕ} (hk : k ≤ 64) (hq : q < 2 ^ k) :
     (q ||| MASK_64 * 2 ^ k) % 2 ^ 64 = q + (2 ^ 64 - 2 ^ k) := by
   rw [Nat.lor_comm, mul_comm, or_eq_add_of_lt hq]
   have hP : 2 ^ k ≤ 2 ^ 64 := Nat.pow_le_pow_right (by norm_num) hk
@@ -272,13 +272,13 @@ theorem fill_eq {q k : ℕ} (hk : k ≤ 64) (hq : q < 2 ^ k) :
   omega
 
 /-- A byte at offset `j < 8` makes a value below `2⁶⁴`. -/
-theorem byte_lt64 {a j : ℕ} (ha : a < 256) (hj : j < 8) : a * 2 ^ (8 * j) < 2 ^ 64 :=
+lemma byte_lt64 {a j : ℕ} (ha : a < 256) (hj : j < 8) : a * 2 ^ (8 * j) < 2 ^ 64 :=
   calc a * 2 ^ (8 * j) < 2 ^ 8 * 2 ^ (8 * j) := Nat.mul_lt_mul_of_pos_right (by omega) (Nat.two_pow_pos _)
     _ ≤ 2 ^ 64 := by rw [← pow_add]; exact Nat.pow_le_pow_right (by norm_num) (by omega)
 
 /-- **`SRA`.** The parts of an arithmetic shift right by `s < 64` make the operand shifted, its top
 filled with its sign. -/
-theorem lane_sra {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_sra {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_SRA j (a j) s 0) (sraBits 64 (bytesN a 8) s) := by
   -- each part: the byte shifted, and the fill on the top byte of a negative value
   have e : ∀ j < 8, extOut OP_SRA j (a j) s 0 % 2 ^ 64 =
@@ -329,7 +329,7 @@ theorem lane_sra {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s
 
 /-- **`SLL_W`.** The parts of a 32-bit shift left by `s < 64` make the low 32 bits shifted by
 `s mod 32`, sign-extended. -/
-theorem lane_sll_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_sll_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_SLL_W j (a j) s 0) (sext32 (bytesN a 4 * 2 ^ (s % 32) % 2 ^ 32)) := by
   have hb := lowBytes_lt ha
   have e : ∀ j < 8, extOut OP_SLL_W j (a j) s 0 % 2 ^ 64 =
@@ -350,7 +350,7 @@ theorem lane_sll_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`SRL_W`.** The parts of a 32-bit shift right by `s < 64` make the low 32 bits shifted by
 `s mod 32`, sign-extended. -/
-theorem lane_srl_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_srl_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_SRL_W j (a j) s 0) (sext32 (bytesN a 4 / 2 ^ (s % 32))) := by
   have hb := lowBytes_lt ha
   have hlt : ∀ j < 4, a j * 2 ^ (8 * j) / 2 ^ (s % 32) < 2 ^ 32 := fun j hj =>
@@ -381,7 +381,7 @@ theorem lane_srl_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`SRA_W`.** The parts of a 32-bit arithmetic shift right by `s < 64` make the low 32 bits
 shifted by `s mod 32`, filled with their sign, and sign-extended. -/
-theorem lane_sra_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_sra_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_SRA_W j (a j) s 0) (sext32 (sraBits 32 (bytesN a 4) (s % 32))) := by
   have hb := lowBytes_lt ha
   set s' := s % 32 with hs'
@@ -466,24 +466,24 @@ theorem lane_sra_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 /-! ## The sign extensions -/
 
 /-- Setting bits `k` to 63 of a value below `2^k`, with a mask `M` of those bits, adds them. -/
-theorem or_fill {q k M : ℕ} (hk : k ≤ 64) (hq : q < 2 ^ k) (hM : M = 2 ^ 64 - 2 ^ k) :
+lemma or_fill {q k M : ℕ} (hk : k ≤ 64) (hq : q < 2 ^ k) (hM : M = 2 ^ 64 - 2 ^ k) :
     q ||| M = q + (2 ^ 64 - 2 ^ k) := by
   have e : M = 2 ^ k * (2 ^ (64 - k) - 1) := by
     rw [hM, Nat.mul_sub, ← pow_add, Nat.add_sub_cancel' hk, mul_one]
   rw [e, Nat.lor_comm, or_eq_add_of_lt hq, ← e, hM, Nat.add_comm]
 
 /-- A byte at offset `j` lies in the window `[8j, 8j + 8)`. -/
-theorem window_byte {a j : ℕ} (ha : a < 256) : Window (8 * j) (8 * (j + 1)) (a * 2 ^ (8 * j)) :=
+lemma window_byte {a j : ℕ} (ha : a < 256) : Window (8 * j) (8 * (j + 1)) (a * 2 ^ (8 * j)) :=
   ⟨Dvd.intro_left _ rfl, by
     rw [show 8 * (j + 1) = 8 + 8 * j by ring, pow_add]
     exact Nat.mul_lt_mul_of_pos_right (by omega : a < 2 ^ 8) (Nat.two_pow_pos _)⟩
 
 /-- The sign extension of a 32-bit value is that of its low 32 bits. -/
-theorem sextBits32_eq (x : ℕ) : sextBits 32 x = sextW (x % 2 ^ 32) := rfl
+lemma sextBits32_eq (x : ℕ) : sextBits 32 x = sextW (x % 2 ^ 32) := rfl
 
 /-- **`SIGNEXTEND_B`.** The parts of a sign extension of a byte make the low byte of the operand,
 sign-extended. -/
-theorem lane_sext_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_sext_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_SIGNEXTEND_B j (a j) s 0) (sextBits 8 (bytesN a 8)) := by
   have h0 := ha 0 (by norm_num)
   have hm : bytesN a 8 % 2 ^ 8 = a 0 := by
@@ -523,7 +523,7 @@ theorem lane_sext_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`SIGNEXTEND_H`.** The parts of a sign extension of a half-word make the low 16 bits of the
 operand, sign-extended. -/
-theorem lane_sext_h {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_sext_h {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_SIGNEXTEND_H j (a j) s 0) (sextBits 16 (bytesN a 8)) := by
   have h0 := ha 0 (by norm_num)
   have h1 := ha 1 (by norm_num)
@@ -584,7 +584,7 @@ theorem lane_sext_h {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`SIGNEXTEND_W`.** The parts of a sign extension of a word make the low 32 bits of the
 operand, sign-extended. -/
-theorem lane_sext_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_sext_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_SIGNEXTEND_W j (a j) s 0) (sextBits 32 (bytesN a 8)) := by
   have hb := lowBytes_lt ha
   -- the parts: the low four bytes, byte 3 sign-extended
@@ -637,7 +637,7 @@ theorem lane_sext_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 /-! ## Whole bytes -/
 
 /-- A lane whose parts are bytes `d j` at byte `j`: the result is their number. -/
-theorem laneOk_bytes {outs d : ℕ → ℕ} (hd : ∀ j < 8, d j < 256)
+lemma laneOk_bytes {outs d : ℕ → ℕ} (hd : ∀ j < 8, d j < 256)
     (h : ∀ j < 8, outs j % 2 ^ 64 = d j * 2 ^ (8 * j)) : LaneOk outs (bytesN d 8) := by
   refine laneOk_of_windows (t := fun j => 8 * j) (fun j _ => by omega) (by norm_num)
     (fun j hj => by rw [h j hj]; exact window_byte (hd j hj)) ?_
@@ -645,12 +645,12 @@ theorem laneOk_bytes {outs d : ℕ → ℕ} (hd : ∀ j < 8, d j < 256)
   exact sum_congr rfl fun j _ => by rw [pow_mul]; rfl
 
 /-- A sum over eight indices, read backwards. -/
-theorem sum_reflect8 (f : ℕ → ℕ) : ∑ j ∈ range 8, f (7 - j) = ∑ j ∈ range 8, f j := by
+lemma sum_reflect8 (f : ℕ → ℕ) : ∑ j ∈ range 8, f (7 - j) = ∑ j ∈ range 8, f j := by
   simp only [sum_range_succ, sum_range_zero, zero_add, Nat.reduceSub]
   ring
 
 /-- A lane read backwards is the same lane: its sums do not depend on the order of the parts. -/
-theorem laneOk_reflect {outs : ℕ → ℕ} {r : ℕ} (h : LaneOk (fun j => outs (7 - j)) r) :
+lemma laneOk_reflect {outs : ℕ → ℕ} {r : ℕ} (h : LaneOk (fun j => outs (7 - j)) r) :
     LaneOk outs r := by
   obtain ⟨h1, h2, h3⟩ := h
   rw [sum_reflect8 (fun j => outs j % 2 ^ 32)] at h1 h3
@@ -658,7 +658,7 @@ theorem laneOk_reflect {outs : ℕ → ℕ} {r : ℕ} (h : LaneOk (fun j => outs
   exact ⟨h1, h2, h3⟩
 
 /-- The bytes of a number of eight bytes, in the opposite order. -/
-theorem rev8_bytesN {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma rev8_bytesN {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) :
     rev8 (bytesN a 8) = bytesN (fun j => a (7 - j)) 8 := by
   rw [rev8]
   simp only [sum_range_succ, sum_range_zero, zero_add]
@@ -670,7 +670,7 @@ theorem rev8_bytesN {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) :
   ring
 
 /-- **`REV8`.** The parts of a byte reversal make the operand's bytes in the opposite order. -/
-theorem lane_rev8 {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_rev8 {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_REV8 j (a j) s 0) (rev8 (bytesN a 8)) := by
   rw [rev8_bytesN ha]
   refine laneOk_reflect (laneOk_bytes (fun j hj => ha _ (by omega)) fun j hj => ?_)
@@ -679,7 +679,7 @@ theorem lane_rev8 {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
   congr 3; omega
 
 /-- **`ORC_B`.** The parts of `ORC_B` make each byte of the operand `0xFF` if it is not zero. -/
-theorem lane_orc_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_orc_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_ORC_B j (a j) s 0) (orcBytes (bytesN a 8)) := by
   have e : orcBytes (bytesN a 8) = bytesN (fun j => if a j = 0 then 0 else 255) 8 := by
     rw [orcBytes]
@@ -696,7 +696,7 @@ theorem lane_orc_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 /-! ## Population counts -/
 
 /-- A population count over `n + m` bits: the low `n`, then the next `m`. -/
-theorem popCount_add (n m x : ℕ) : popCount (n + m) x = popCount n x + popCount m (x / 2 ^ n) := by
+lemma popCount_add (n m x : ℕ) : popCount (n + m) x = popCount n x + popCount m (x / 2 ^ n) := by
   simp only [popCount, List.range_add, List.filter_append, List.length_append, List.filter_map,
     List.length_map]
   congr 2
@@ -705,7 +705,7 @@ theorem popCount_add (n m x : ℕ) : popCount (n + m) x = popCount n x + popCoun
   simp [Nat.testBit_div_two_pow, Nat.add_comm]
 
 /-- A population count over `n` bits reads the low `n` bits only. -/
-theorem popCount_mod (n x : ℕ) : popCount n (x % 2 ^ n) = popCount n x := by
+lemma popCount_mod (n x : ℕ) : popCount n (x % 2 ^ n) = popCount n x := by
   simp only [popCount]
   congr 1
   apply List.filter_congr
@@ -713,7 +713,7 @@ theorem popCount_mod (n x : ℕ) : popCount n (x % 2 ^ n) = popCount n x := by
   simp [Nat.testBit_mod_two_pow, List.mem_range.1 hk]
 
 /-- A population count over `n` bytes is the sum of those of the bytes. -/
-theorem popCount_bytes (x : ℕ) : ∀ n, popCount (8 * n) x = ∑ j ∈ range n, popCount 8 (x / 256 ^ j % 256)
+lemma popCount_bytes (x : ℕ) : ∀ n, popCount (8 * n) x = ∑ j ∈ range n, popCount 8 (x / 256 ^ j % 256)
   | 0 => by simp [popCount]
   | n + 1 => by
     rw [show 8 * (n + 1) = 8 * n + 8 by ring, popCount_add, popCount_bytes x n, sum_range_succ,
@@ -721,15 +721,15 @@ theorem popCount_bytes (x : ℕ) : ∀ n, popCount (8 * n) x = ∑ j ∈ range n
     rfl
 
 /-- A population count over `n` bits is at most `n`. -/
-theorem popCount_le (n x : ℕ) : popCount n x ≤ n :=
+lemma popCount_le (n x : ℕ) : popCount n x ≤ n :=
   (List.length_filter_le _ _).trans (by simp)
 
 set_option maxRecDepth 10000 in
 /-- The generator's count of set bits of a byte is its population count. -/
-theorem byteCpop_eq : ∀ a < 256, byteCpop a = popCount 8 a := by decide
+lemma byteCpop_eq : ∀ a < 256, byteCpop a = popCount 8 a := by decide
 
 /-- A lane of small parts: their sum, in the low half. -/
-theorem laneOk_small {outs : ℕ → ℕ} (h : ∀ j < 8, outs j < 2 ^ 29) :
+lemma laneOk_small {outs : ℕ → ℕ} (h : ∀ j < 8, outs j < 2 ^ 29) :
     LaneOk outs (∑ j ∈ range 8, outs j) := by
   have e1 : ∀ j ∈ range 8, outs j % 2 ^ 32 = outs j := fun j hj =>
     Nat.mod_eq_of_lt (by have := h j (mem_range.1 hj); omega)
@@ -743,7 +743,7 @@ theorem laneOk_small {outs : ℕ → ℕ} (h : ∀ j < 8, outs j < 2 ^ 29) :
   omega
 
 /-- **`CPOP`.** The parts of a population count make the number of set bits of the operand. -/
-theorem lane_cpop {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_cpop {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_CPOP j (a j) s 0) (popCount 64 (bytesN a 8)) := by
   have e : ∀ j < 8, extOut OP_CPOP j (a j) s 0 = popCount 8 (a j) := fun j hj => by
     simp only [extOut, opcodes, Nat.reduceEqDiff, ite_false, ite_true]
@@ -755,7 +755,7 @@ theorem lane_cpop {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`CPOP_W`.** The parts of a 32-bit population count make the number of set bits of the low 32
 bits of the operand. -/
-theorem lane_cpop_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_cpop_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_CPOP_W j (a j) s 0) (popCount 32 (bytesN a 8)) := by
   have hle : ∀ j, popCount 8 j ≤ 8 := fun j => popCount_le 8 j
   have e : ∀ j < 8, extOut OP_CPOP_W j (a j) s 0 = if j < 4 then popCount 8 (a j) else 0 :=
@@ -777,7 +777,7 @@ theorem lane_cpop_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 /-! ## Single bits -/
 
 /-- Flipping the low bit: `y ^^^ 1` is `y` with its low bit `y % 2` swapped. -/
-theorem xor_one_eq (y : ℕ) : y ^^^ 1 = 2 * (y / 2) + (1 - y % 2) := by
+lemma xor_one_eq (y : ℕ) : y ^^^ 1 = 2 * (y / 2) + (1 - y % 2) := by
   have h1 : (y ^^^ 1) / 2 = y / 2 := by rw [Nat.xor_div_two]; simp
   have h2 : (y ^^^ 1) % 2 = 1 - y % 2 := by
     have := Nat.xor_mod_two_pow (a := y) (b := 1) (n := 1)
@@ -788,7 +788,7 @@ theorem xor_one_eq (y : ℕ) : y ^^^ 1 = 2 * (y / 2) + (1 - y % 2) := by
   omega
 
 /-- Setting the low bit: `y ||| 1`. -/
-theorem or_one_eq (y : ℕ) : y ||| 1 = 2 * (y / 2) + 1 := by
+lemma or_one_eq (y : ℕ) : y ||| 1 = 2 * (y / 2) + 1 := by
   have h1 : (y ||| 1) / 2 = y / 2 := by
     have := Nat.or_div_two_pow (a := y) (b := 1) (n := 1)
     simpa using this
@@ -801,7 +801,7 @@ theorem or_one_eq (y : ℕ) : y ||| 1 = 2 * (y / 2) + 1 := by
   omega
 
 /-- A bit operation at bit `s` acts on the part of `x` from bit `s` up. -/
-theorem xor_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
+lemma xor_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
     (2 ^ s * y + L) ^^^ 2 ^ s = 2 ^ s * (y ^^^ 1) + L := by
   apply Nat.eq_of_testBit_eq
   intro j
@@ -815,7 +815,7 @@ theorem xor_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
     omega
 
 /-- Setting bit `s`. -/
-theorem or_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
+lemma or_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
     (2 ^ s * y + L) ||| 2 ^ s = 2 ^ s * (y ||| 1) + L := by
   apply Nat.eq_of_testBit_eq
   intro j
@@ -829,7 +829,7 @@ theorem or_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
     omega
 
 /-- Reading bit `s`. -/
-theorem and_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
+lemma and_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
     (2 ^ s * y + L) &&& 2 ^ s = 2 ^ s * (y % 2) + 0 := by
   apply Nat.eq_of_testBit_eq
   intro j
@@ -844,7 +844,7 @@ theorem and_two_pow_split {s y L : ℕ} (hL : L < 2 ^ s) :
     · simp [show s ≠ j from fun h => hjs h.symm, show ¬ j - s < 1 by omega]
 
 /-- Clearing bit `s` of an `n`-bit value. -/
-theorem clear_two_pow_split {n s y L : ℕ} (hL : L < 2 ^ s) (hx : 2 ^ s * y + L < 2 ^ n) :
+lemma clear_two_pow_split {n s y L : ℕ} (hL : L < 2 ^ s) (hx : 2 ^ s * y + L < 2 ^ n) :
     (2 ^ s * y + L) &&& ((2 ^ n - 1) ^^^ 2 ^ s) = 2 ^ s * (2 * (y / 2)) + L := by
   rw [Nat.and_xor_distrib_left, Nat.and_two_pow_sub_one_of_lt_two_pow hx, and_two_pow_split hL,
     add_zero]
@@ -855,16 +855,16 @@ theorem clear_two_pow_split {n s y L : ℕ} (hL : L < 2 ^ s) (hx : 2 ^ s * y + L
     rfl
 
 /-- A value split at bit `s`: the bits from `s` up, and those below. -/
-theorem split_at (x s : ℕ) : x = 2 ^ s * (x / 2 ^ s) + x % 2 ^ s := (Nat.div_add_mod x (2 ^ s)).symm
+lemma split_at (x s : ℕ) : x = 2 ^ s * (x / 2 ^ s) + x % 2 ^ s := (Nat.div_add_mod x (2 ^ s)).symm
 
 /-- A byte shifted to byte `j`, split at bit `8j + i`: the byte split at bit `i`. -/
-theorem split_byte {a j i : ℕ} :
+lemma split_byte {a j i : ℕ} :
     a * 2 ^ (8 * j) = 2 ^ (8 * j + i) * (a / 2 ^ i) + 2 ^ (8 * j) * (a % 2 ^ i) := by
   conv_lhs => rw [split_at a i]
   ring
 
 /-- Bit `s < 64` of a number of eight bytes is bit `s mod 8` of byte `s / 8`. -/
-theorem bit_bytesN {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {s : ℕ} (hs : s < 64) :
+lemma bit_bytesN {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {s : ℕ} (hs : s < 64) :
     bytesN a 8 / 2 ^ s % 2 = a (s / 8) / 2 ^ (s % 8) % 2 := by
   rw [← bytesN_digit ha (s / 8) (by omega)]
   generalize hy : bytesN a 8 = x
@@ -879,7 +879,7 @@ theorem bit_bytesN {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {s : ℕ} (hs :
   rw [e1, e2]
 
 /-- A number of eight bytes with byte `k` changed to `e`. -/
-theorem bytesN_update {a : ℕ → ℕ} {k e : ℕ} (hk : k < 8) :
+lemma bytesN_update {a : ℕ → ℕ} {k e : ℕ} (hk : k < 8) :
     bytesN (fun j => if j = k then e else a j) 8 + a k * 256 ^ k = bytesN a 8 + e * 256 ^ k := by
   rw [bytesN_eq_sum, bytesN_eq_sum, ← add_sum_erase _ _ (mem_range.2 hk),
     ← add_sum_erase (range 8) (fun j => a j * 256 ^ j) (mem_range.2 hk), ite_eq_left rfl,
@@ -888,7 +888,7 @@ theorem bytesN_update {a : ℕ → ℕ} {k e : ℕ} (hk : k < 8) :
 
 /-- The bit `s` of byte `j` of a value, at its place: bit `s mod 8` of the byte if the byte is
 `s / 8`, and 0 otherwise. -/
-theorem bit_byte {a j s : ℕ} (ha : a < 256) :
+lemma bit_byte {a j s : ℕ} (ha : a < 256) :
     a * 2 ^ (8 * j) / 2 ^ s % 2 = if j = s / 8 then a / 2 ^ (s % 8) % 2 else 0 := by
   split_ifs with h
   · -- the byte holds bit `s`
@@ -915,7 +915,7 @@ theorem bit_byte {a j s : ℕ} (ha : a < 256) :
 
 /-- A bit operation `f` at bit `s` on byte `s / 8`, at its place, is the operation at bit
 `s mod 8` on the byte. -/
-theorem op_byte {f : ℕ → ℕ → ℕ} {F : ℕ → ℕ} {a j s : ℕ} (hj : j = s / 8)
+lemma op_byte {f : ℕ → ℕ → ℕ} {F : ℕ → ℕ} {a j s : ℕ} (hj : j = s / 8)
     (hf : ∀ {t y L : ℕ}, L < 2 ^ t → f (2 ^ t * y + L) (2 ^ t) = 2 ^ t * F y + L) :
     f (a * 2 ^ (8 * j)) (2 ^ s) = f a (2 ^ (s % 8)) * 2 ^ (8 * j) := by
   have hs : 8 * j + s % 8 = s := by omega
@@ -929,17 +929,17 @@ theorem op_byte {f : ℕ → ℕ → ℕ} {F : ℕ → ℕ} {a j s : ℕ} (hj : 
   ring
 
 /-- The bits of a byte: `a = 2^i · (2 · (y / 2) + y % 2) + a mod 2^i`, with `y = a / 2^i`. -/
-theorem byte_bits (a i : ℕ) :
+lemma byte_bits (a i : ℕ) :
     a = 2 ^ i * (2 * (a / 2 ^ i / 2)) + 2 ^ i * (a / 2 ^ i % 2) + a % 2 ^ i := by
   rw [← mul_add, Nat.div_add_mod (a / 2 ^ i) 2]
   exact (Nat.div_add_mod a (2 ^ i)).symm
 
 /-- `2^s` as bit `s mod 8` of byte `s / 8`. -/
-theorem two_pow_byte (s : ℕ) : 2 ^ s = 2 ^ (s % 8) * 256 ^ (s / 8) := by
+lemma two_pow_byte (s : ℕ) : 2 ^ s = 2 ^ (s % 8) * 256 ^ (s / 8) := by
   rw [pow256, ← pow_add]; congr 1; omega
 
 /-- **`BCLR`.** The parts of a bit clear make the operand with bit `s` cleared. -/
-theorem lane_bclr {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_bclr {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_BCLR j (a j) s 0)
       (if (bytesN a 8).testBit s then bytesN a 8 - 2 ^ s else bytesN a 8) := by
   set k := s / 8
@@ -1006,7 +1006,7 @@ theorem lane_bclr {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : 
     omega
 
 /-- Setting bit `i` of a byte adds it, if it is clear. -/
-theorem byte_or (a i : ℕ) : a ||| 2 ^ i = a + 2 ^ i * (1 - a / 2 ^ i % 2) := by
+lemma byte_or (a i : ℕ) : a ||| 2 ^ i = a + 2 ^ i * (1 - a / 2 ^ i % 2) := by
   have hb := byte_bits a i
   conv_lhs => rw [split_at a i]
   rw [or_two_pow_split (Nat.mod_lt _ (Nat.two_pow_pos _)), or_one_eq]
@@ -1014,7 +1014,7 @@ theorem byte_or (a i : ℕ) : a ||| 2 ^ i = a + 2 ^ i * (1 - a / 2 ^ i % 2) := b
     rw [mul_add] <;> omega
 
 /-- Flipping bit `i` of a byte. -/
-theorem byte_xor (a i : ℕ) :
+lemma byte_xor (a i : ℕ) :
     a ^^^ 2 ^ i = a + 2 ^ i * (1 - a / 2 ^ i % 2) - 2 ^ i * (a / 2 ^ i % 2) := by
   have hb := byte_bits a i
   conv_lhs => rw [split_at a i]
@@ -1024,7 +1024,7 @@ theorem byte_xor (a i : ℕ) :
 
 /-- The parts of a bit operation `f` that acts on byte `s / 8` only: that byte, operated on at bit
 `s mod 8`, and the others unchanged. -/
-theorem parts_bitop {f : ℕ → ℕ → ℕ} {F : ℕ → ℕ} {a : ℕ → ℕ} {s j : ℕ} (ha : ∀ j < 8, a j < 256)
+lemma parts_bitop {f : ℕ → ℕ → ℕ} {F : ℕ → ℕ} {a : ℕ → ℕ} {s j : ℕ} (ha : ∀ j < 8, a j < 256)
     (hj : j < 8) (hf : ∀ {t y L : ℕ}, L < 2 ^ t → f (2 ^ t * y + L) (2 ^ t) = 2 ^ t * F y + L)
     (hf0 : ∀ x, f x 0 = x) (hlt : f (a (s / 8)) (2 ^ (s % 8)) < 256) :
     f (a j * 2 ^ (8 * j)) (if j = s / 8 then 2 ^ s else 0) % 2 ^ 64 =
@@ -1035,7 +1035,7 @@ theorem parts_bitop {f : ℕ → ℕ → ℕ} {F : ℕ → ℕ} {a : ℕ → ℕ
   · rw [hf0, Nat.mod_eq_of_lt (byte_lt64 (ha j hj) hj)]
 
 /-- A lane of parts that change byte `k` to `e` only: the operand with byte `k` changed. -/
-theorem lane_update {outs a : ℕ → ℕ} {k e : ℕ} (ha : ∀ j < 8, a j < 256) (hk : k < 8)
+lemma lane_update {outs a : ℕ → ℕ} {k e : ℕ} (ha : ∀ j < 8, a j < 256) (hk : k < 8)
     (he : e < 256) (h : ∀ j < 8, outs j % 2 ^ 64 = (if j = k then e else a j) * 2 ^ (8 * j)) :
     LaneOk outs (bytesN a 8 + e * 256 ^ k - a k * 256 ^ k) := by
   have := laneOk_bytes (fun j hj => by split_ifs <;> [exact he; exact ha j hj]) h
@@ -1044,7 +1044,7 @@ theorem lane_update {outs a : ℕ → ℕ} {k e : ℕ} (ha : ∀ j < 8, a j < 25
   omega
 
 /-- **`BSET`.** The parts of a bit set make the operand with bit `s` set. -/
-theorem lane_bset {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_bset {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_BSET j (a j) s 0)
       (if (bytesN a 8).testBit s then bytesN a 8 else bytesN a 8 + 2 ^ s) := by
   have hk : s / 8 < 8 := by omega
@@ -1063,7 +1063,7 @@ theorem lane_bset {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : 
   · simp [h]
 
 /-- **`BINV`.** The parts of a bit flip make the operand with bit `s` flipped. -/
-theorem lane_binv {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_binv {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_BINV j (a j) s 0)
       (if (bytesN a 8).testBit s then bytesN a 8 - 2 ^ s else bytesN a 8 + 2 ^ s) := by
   have hk : s / 8 < 8 := by omega
@@ -1086,7 +1086,7 @@ theorem lane_binv {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : 
     omega
 
 /-- **`BEXT`.** The parts of a bit extract make bit `s` of the operand. -/
-theorem lane_bext {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_bext {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_BEXT j (a j) s 0) (bytesN a 8 / 2 ^ s % 2) := by
   have e : ∀ j, extOut OP_BEXT j (a j) s 0 = if j = s / 8 then a (s / 8) / 2 ^ (s % 8) % 2 else 0 :=
     fun j => by
@@ -1105,7 +1105,7 @@ theorem lane_bext {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : 
 
 /-- **A lane of parts made of two pieces each.** If part `j` is `A j + B j`, and the halves of the
 sixteen pieces add without carries to `r`, the lane gives `r`. -/
-theorem laneOk_of_pairs {outs A B : ℕ → ℕ} {r : ℕ} (hA : ∀ j < 8, A j < 2 ^ 64)
+lemma laneOk_of_pairs {outs A B : ℕ → ℕ} {r : ℕ} (hA : ∀ j < 8, A j < 2 ^ 64)
     (hB : ∀ j < 8, B j < 2 ^ 64) (hout : ∀ j < 8, outs j % 2 ^ 64 = A j + B j)
     (hlo : ∑ j ∈ range 8, A j % 2 ^ 32 + ∑ j ∈ range 8, B j % 2 ^ 32 < 2 ^ 32)
     (hhi : ∑ j ∈ range 8, A j / 2 ^ 32 % 2 ^ 32 + ∑ j ∈ range 8, B j / 2 ^ 32 % 2 ^ 32 < 2 ^ 32)
@@ -1142,7 +1142,7 @@ theorem laneOk_of_pairs {outs A B : ℕ → ℕ} {r : ℕ} (hA : ∀ j < 8, A j 
     ring
 
 /-- Sixteen pieces, the eight `u` then the eight `v`, summed. -/
-theorem sum_pieces (u v : ℕ → ℕ) (f : ℕ → ℕ) :
+lemma sum_pieces (u v : ℕ → ℕ) (f : ℕ → ℕ) :
     ∑ k ∈ range 16, f (if k < 8 then u k else v (k - 8)) =
       ∑ j ∈ range 8, f (u j) + ∑ j ∈ range 8, f (v j) := by
   rw [show 16 = 8 + 8 from rfl, sum_range_add]
@@ -1150,7 +1150,7 @@ theorem sum_pieces (u v : ℕ → ℕ) (f : ℕ → ℕ) :
 
 /-- **A lane of parts in two pieces, in windows.** If part `j` is `u j + v j`, with the pieces `u`,
 then `v`, in consecutive windows, the lane gives the sum of the pieces. -/
-theorem laneOk_of_pieces {outs u v t : ℕ → ℕ} (hmono : ∀ k < 16, t k ≤ t (k + 1))
+lemma laneOk_of_pieces {outs u v t : ℕ → ℕ} (hmono : ∀ k < 16, t k ≤ t (k + 1))
     (htop : t 16 ≤ 64) (hu : ∀ j < 8, Window (t j) (t (j + 1)) (u j))
     (hv : ∀ j < 8, Window (t (8 + j)) (t (8 + j + 1)) (v j))
     (hout : ∀ j < 8, outs j % 2 ^ 64 = u j + v j) :
@@ -1187,7 +1187,7 @@ theorem laneOk_of_pieces {outs u v t : ℕ → ℕ} (hmono : ∀ k < 16, t k ≤
 
 /-- A rotation left by `0 < s < w` of a `w`-bit value `x`, bitwise: the low bits shifted up, and the
 top `s` bits wrapped to the bottom. -/
-theorem rot_bits {w x s : ℕ} (hx : x < 2 ^ w) (hs : s ≤ w) :
+lemma rot_bits {w x s : ℕ} (hx : x < 2 ^ w) (hs : s ≤ w) :
     ((x * 2 ^ s) ||| (x / 2 ^ (w - s))) % 2 ^ w = x * 2 ^ s % 2 ^ w + x / 2 ^ (w - s) := by
   have h64 : 2 ^ s * 2 ^ (w - s) = 2 ^ w := by rw [← pow_add]; congr 1; omega
   have hQ : x / 2 ^ (w - s) < 2 ^ s := Nat.div_lt_of_lt_mul (by rw [mul_comm, h64]; exact hx)
@@ -1212,7 +1212,7 @@ theorem rot_bits {w x s : ℕ} (hx : x < 2 ^ w) (hs : s ≤ w) :
   rw [e1, e2]
 
 /-- **`ROL`.** The parts of a rotation left by `s < 64` make the operand rotated. -/
-theorem lane_rol {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_rol {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_ROL j (a j) s 0) (rolBits 64 (bytesN a 8) s) := by
   have hX := bytesN_lt64 ha
   rcases Nat.eq_zero_or_pos s with rfl | hs0
@@ -1251,7 +1251,7 @@ theorem lane_rol {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s
 
 /-- **`ROR`.** The parts of a rotation right by `s < 64` make the operand rotated: a rotation left
 by `64 - s`. -/
-theorem lane_ror {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
+lemma lane_ror {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s < 64) :
     LaneOk (fun j => extOut OP_ROR j (a j) s 0) (rorBits 64 (bytesN a 8) s) := by
   have hX := bytesN_lt64 ha
   rcases Nat.eq_zero_or_pos s with rfl | hs0
@@ -1273,7 +1273,7 @@ theorem lane_ror {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s
 
 /-- The sign extension of two pieces of a 32-bit value, in windows one below the other, is the
 sum of theirs. -/
-theorem sextW_add_of_windows {lo mid hi top u v : ℕ} (h1 : lo ≤ mid) (h2 : mid ≤ hi)
+lemma sextW_add_of_windows {lo mid hi top u v : ℕ} (h1 : lo ≤ mid) (h2 : mid ≤ hi)
     (h3 : hi ≤ top) (h4 : top ≤ 32) (hu : Window lo mid u) (hv : Window hi top v) :
     sextW (u + v) = sextW u + sextW v := by
   have := (sext_sum_of_windows (n := 2) (o := fun k => if k = 0 then u else v)
@@ -1287,13 +1287,13 @@ theorem sextW_add_of_windows {lo mid hi top u v : ℕ} (h1 : lo ≤ mid) (h2 : m
   simpa [sum_range_succ] using this.symm
 
 /-- `sextW` keeps a 32-bit value below `2⁶⁴`. -/
-theorem sextW_lt {x : ℕ} (hx : x < 2 ^ 32) : sextW x < 2 ^ 64 := by
+lemma sextW_lt {x : ℕ} (hx : x < 2 ^ 32) : sextW x < 2 ^ 64 := by
   unfold sextW; split_ifs <;> omega
 
 /-- **A lane of sign-extended parts in two pieces, in windows.** If part `j` is the sign extension
 of `u j + v j`, with the pieces `u`, then `v`, in consecutive windows of 32 bits, the lane gives the
 sign extension of the sum of the pieces. -/
-theorem laneOk_of_pieces_sext {outs u v t : ℕ → ℕ} (hmono : ∀ k < 16, t k ≤ t (k + 1))
+lemma laneOk_of_pieces_sext {outs u v t : ℕ → ℕ} (hmono : ∀ k < 16, t k ≤ t (k + 1))
     (htop : t 16 ≤ 32) (hu : ∀ j < 8, Window (t j) (t (j + 1)) (u j))
     (hv : ∀ j < 8, Window (t (8 + j)) (t (8 + j + 1)) (v j))
     (hout : ∀ j < 8, outs j % 2 ^ 64 = sextW (u j + v j)) :
@@ -1328,7 +1328,7 @@ theorem laneOk_of_pieces_sext {outs u v t : ℕ → ℕ} (hmono : ∀ k < 16, t 
 
 /-- **`ROL_W`.** The parts of a 32-bit rotation left make the low 32 bits of the operand rotated by
 `s mod 32`, sign-extended. -/
-theorem lane_rol_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_rol_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_ROL_W j (a j) s 0) (sext32 (rolBits 32 (bytesN a 4) (s % 32))) := by
   have hb := lowBytes_lt ha
   set s' := s % 32 with hs'
@@ -1384,7 +1384,7 @@ theorem lane_rol_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`ROR_W`.** The parts of a 32-bit rotation right make the low 32 bits of the operand rotated
 by `s mod 32`, sign-extended: a rotation left by `32 - s mod 32`. -/
-theorem lane_ror_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_ror_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_ROR_W j (a j) s 0) (sext32 (rorBits 32 (bytesN a 4) (s % 32))) := by
   have hX : bytesN a 4 < 2 ^ 32 := by rw [← bytesN_mod32 ha]; exact Nat.mod_lt _ (by norm_num)
   have hs32 : s % 32 < 32 := Nat.mod_lt _ (by norm_num)
@@ -1411,7 +1411,7 @@ theorem lane_ror_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 /-! ## Packs -/
 
 /-- **`PACK`.** The parts of `PACK` make the bytes: the low half of `a` and the low half of `b`. -/
-theorem lane_pack {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_pack {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_PACK j (a j) s 0) (bytesN a 8) := by
   refine laneOk_bytes ha fun j hj => ?_
   simp only [extOut, opcodes, Nat.reduceEqDiff, ite_false, ite_true, Nat.shiftLeft_eq]
@@ -1419,7 +1419,7 @@ theorem lane_pack {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`PACK_H`.** The parts of `PACK_H` make the low byte of `a`, byte 0, and above it the low byte
 of `b`, byte 4. -/
-theorem lane_pack_h {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_pack_h {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_PACK_H j (a j) s 0) (a 0 + a 4 * 2 ^ 8) := by
   have h0 := ha 0 (by norm_num)
   have h4 := ha 4 (by norm_num)
@@ -1429,7 +1429,7 @@ theorem lane_pack_h {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
 
 /-- **`PACK_W`.** The parts of `PACK_W` make the low 16 bits of `a`, bytes 0 and 1, and above them
 the low 16 bits of `b`, bytes 4 and 5, sign-extended from bit 31. -/
-theorem lane_pack_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
+lemma lane_pack_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     LaneOk (fun j => extOut OP_PACK_W j (a j) s 0)
       (sextBits 32 (a 0 + 256 * a 1 + (a 4 + 256 * a 5) * 2 ^ 16)) := by
   have h0 := ha 0 (by norm_num)
@@ -1446,12 +1446,12 @@ theorem lane_pack_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     split_ifs <;> omega
 
 /-- A number of eight bytes, in halves of four. -/
-theorem bytesN_halves (a : ℕ → ℕ) :
+lemma bytesN_halves (a : ℕ → ℕ) :
     bytesN a 8 = bytesN a 4 + 2 ^ 32 * bytesN (fun j => a (j + 4)) 4 := by
   simp only [bytesN]; ring
 
 /-- The low 8 and 16 bits of a number of four bytes: its bytes 0 and 1. -/
-theorem bytesN4_low {a : ℕ → ℕ} (ha : ∀ j < 4, a j < 256) :
+lemma bytesN4_low {a : ℕ → ℕ} (ha : ∀ j < 4, a j < 256) :
     bytesN a 4 % 2 ^ 8 = a 0 ∧ bytesN a 4 % 2 ^ 16 = a 0 + 256 * a 1 := by
   have := ha 0 (by norm_num); have := ha 1 (by norm_num); have := ha 2 (by norm_num)
   have := ha 3 (by norm_num)
@@ -1461,7 +1461,7 @@ theorem bytesN4_low {a : ℕ → ℕ} (ha : ∀ j < 4, a j < 256) :
 /-! ## Zero counts -/
 
 /-- `takeWhile` reads its predicate on the list only. -/
-theorem takeWhile_congr' {α : Type} {p q : α → Bool} :
+lemma takeWhile_congr' {α : Type} {p q : α → Bool} :
     ∀ {l : List α}, (∀ a ∈ l, p a = q a) → l.takeWhile p = l.takeWhile q
   | [], _ => rfl
   | a :: l, h => by
@@ -1472,7 +1472,7 @@ theorem takeWhile_congr' {α : Type} {p q : α → Bool} :
 
 /-- Trailing zeros over `n + m` bits: those of the low `n` bits, and if they are all zero, those of
 the next `m`. -/
-theorem trailingZeros_add (n m x : ℕ) :
+lemma trailingZeros_add (n m x : ℕ) :
     trailingZeros (n + m) x =
       if trailingZeros n x = n then n + trailingZeros m (x / 2 ^ n) else trailingZeros n x := by
   simp only [trailingZeros, List.range_add, List.takeWhile_append, List.length_range,
@@ -1484,14 +1484,14 @@ theorem trailingZeros_add (n m x : ℕ) :
   split_ifs with h <;> simp [h]
 
 /-- Trailing zeros over `n` bits read those bits only. -/
-theorem trailingZeros_congr {n x y : ℕ} (h : ∀ k < n, x.testBit k = y.testBit k) :
+lemma trailingZeros_congr {n x y : ℕ} (h : ∀ k < n, x.testBit k = y.testBit k) :
     trailingZeros n x = trailingZeros n y := by
   simp only [trailingZeros]
   rw [takeWhile_congr' fun k hk => by rw [h k (List.mem_range.1 hk)]]
 
 /-- Leading zeros over `n + m` bits: those of the high `m` bits, and if they are all zero, those of
 the low `n`. -/
-theorem leadingZeros_add (n m x : ℕ) :
+lemma leadingZeros_add (n m x : ℕ) :
     leadingZeros (n + m) x =
       if leadingZeros m (x / 2 ^ n) = m then m + leadingZeros n x
       else leadingZeros m (x / 2 ^ n) := by
@@ -1505,31 +1505,31 @@ theorem leadingZeros_add (n m x : ℕ) :
   split_ifs with h <;> simp [h]
 
 /-- Leading zeros over `n` bits read those bits only. -/
-theorem leadingZeros_congr {n x y : ℕ} (h : ∀ k < n, x.testBit k = y.testBit k) :
+lemma leadingZeros_congr {n x y : ℕ} (h : ∀ k < n, x.testBit k = y.testBit k) :
     leadingZeros n x = leadingZeros n y := by
   simp only [leadingZeros]
   rw [takeWhile_congr' fun k hk => by rw [h k (by simpa using hk)]]
 
 /-- At most `n` trailing zeros among `n` bits. -/
-theorem trailingZeros_le (n x : ℕ) : trailingZeros n x ≤ n :=
+lemma trailingZeros_le (n x : ℕ) : trailingZeros n x ≤ n :=
   (List.takeWhile_sublist _).length_le.trans (by simp)
 
 /-- At most `n` leading zeros among `n` bits. -/
-theorem leadingZeros_le (n x : ℕ) : leadingZeros n x ≤ n :=
+lemma leadingZeros_le (n x : ℕ) : leadingZeros n x ≤ n :=
   (List.takeWhile_sublist _).length_le.trans (by simp)
 
 set_option maxRecDepth 10000 in
 /-- The generator's count of trailing zeros of a byte. -/
-theorem byteTz_eq : ∀ a < 256, byteTz a = trailingZeros 8 a := by decide
+lemma byteTz_eq : ∀ a < 256, byteTz a = trailingZeros 8 a := by decide
 
 set_option maxRecDepth 10000 in
 /-- The generator's count of leading zeros of a byte. -/
-theorem byteLz_eq : ∀ a < 256, byteLz a = leadingZeros 8 a := by decide
+lemma byteLz_eq : ∀ a < 256, byteLz a = leadingZeros 8 a := by decide
 
 /-- **A byte chain.** If the count entering byte `k` is `acc k`, from 0, and the byte adds `c k`
 when it is active (`P k`) and every byte before has added all it could (`acc k = q k`), and `G`
 grows the same way from 0, then the parts add up to `G 8`. -/
-theorem chain_sum {acc inc G q c : ℕ → ℕ} {P : ℕ → Prop} [DecidablePred P] (hG0 : G 0 = 0)
+lemma chain_sum {acc inc G q c : ℕ → ℕ} {P : ℕ → Prop} [DecidablePred P] (hG0 : G 0 = 0)
     (h0 : acc 0 = 0) (hacc : ∀ k < 7, acc (k + 1) = acc k + inc k)
     (hinc : ∀ k < 8, inc k = if P k ∧ acc k = q k then c k else 0)
     (hG : ∀ k < 8, G (k + 1) = if P k ∧ G k = q k then q k + c k else G k) :
@@ -1554,14 +1554,14 @@ theorem chain_sum {acc inc G q c : ℕ → ℕ} {P : ℕ → Prop} [DecidablePre
   · rw [add_zero]
 
 /-- The bits of a number of eight bytes from byte `k` up, read on 8 bits: those of byte `k`. -/
-theorem testBit_byte {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ} (hk : k < 8) :
+lemma testBit_byte {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ} (hk : k < 8) :
     ∀ i < 8, (bytesN a 8 / 2 ^ (8 * k)).testBit i = (a k).testBit i := by
   intro i hi
   rw [← bytesN_digit ha k hk, pow256, show (256 : ℕ) = 2 ^ 8 from rfl, Nat.testBit_mod_two_pow]
   simp [hi]
 
 /-- The trailing zeros of a number of eight bytes, byte by byte. -/
-theorem trailingZeros_step {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ} (hk : k < 8) :
+lemma trailingZeros_step {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ} (hk : k < 8) :
     trailingZeros (8 * (k + 1)) (bytesN a 8) =
       if trailingZeros (8 * k) (bytesN a 8) = 8 * k then 8 * k + byteTz (a k)
       else trailingZeros (8 * k) (bytesN a 8) := by
@@ -1569,7 +1569,7 @@ theorem trailingZeros_step {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : �
     trailingZeros_congr (testBit_byte ha hk)]
 
 /-- The leading zeros of the top `8k` bits of a number of eight bytes, byte by byte. -/
-theorem leadingZeros_step {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ} (hk : k < 8) :
+lemma leadingZeros_step {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ} (hk : k < 8) :
     leadingZeros (8 * (k + 1)) (bytesN a 8 / 2 ^ (64 - 8 * (k + 1))) =
       if leadingZeros (8 * k) (bytesN a 8 / 2 ^ (64 - 8 * k)) = 8 * k then
         8 * k + byteLz (a (7 - k))
@@ -1581,20 +1581,20 @@ theorem leadingZeros_step {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) {k : ℕ
 
 /-- A part of a zero count: the byte's count, in the low half, and the count entering it, in the
 high half. -/
-theorem zeroCount_part {inc acc : ℕ} (hinc : inc ≤ 8) : (inc + acc <<< 32) % 2 ^ 32 = inc := by
+lemma zeroCount_part {inc acc : ℕ} (hinc : inc ≤ 8) : (inc + acc <<< 32) % 2 ^ 32 = inc := by
   rw [Nat.shiftLeft_eq, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt (by omega)]
 
 /-- The generator's count of trailing zeros of a byte is at most 8. -/
-theorem byteTz_le {a : ℕ} (ha : a < 256) : byteTz a ≤ 8 := by
+lemma byteTz_le {a : ℕ} (ha : a < 256) : byteTz a ≤ 8 := by
   rw [byteTz_eq a ha]; exact trailingZeros_le 8 a
 
 /-- The generator's count of leading zeros of a byte is at most 8. -/
-theorem byteLz_le {a : ℕ} (ha : a < 256) : byteLz a ≤ 8 := by
+lemma byteLz_le {a : ℕ} (ha : a < 256) : byteLz a ≤ 8 := by
   rw [byteLz_eq a ha]; exact leadingZeros_le 8 a
 
 /-- **`CTZ`.** Along the forward chain, the parts of `CTZ` add up to the trailing zeros of the
 operand. -/
-theorem chain_ctz {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h0 : c1 0 = 0)
+lemma chain_ctz {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h0 : c1 0 = 0)
     (hstep : ∀ k < 7, c1 (k + 1) = c1 k + c0 k)
     (hc0 : ∀ k < 8, c0 k = extOut OP_CTZ k (a k) 0 (c1 k) % 2 ^ 32) :
     ∑ k ∈ range 8, c0 k = trailingZeros 64 (bytesN a 8) := by
@@ -1607,7 +1607,7 @@ theorem chain_ctz {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h0 : c1 0
 
 /-- **`CTZ_W`.** Along the forward chain, the parts of `CTZ_W` add up to the trailing zeros of the
 low 32 bits of the operand. -/
-theorem chain_ctz_w {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h0 : c1 0 = 0)
+lemma chain_ctz_w {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h0 : c1 0 = 0)
     (hstep : ∀ k < 7, c1 (k + 1) = c1 k + c0 k)
     (hc0 : ∀ k < 8, c0 k = extOut OP_CTZ_W k (a k) 0 (c1 k) % 2 ^ 32) :
     ∑ k ∈ range 8, c0 k = trailingZeros 32 (bytesN a 8) := by
@@ -1626,7 +1626,7 @@ theorem chain_ctz_w {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h0 : c1
 
 /-- **`CLZ`.** Along the reverse chain, the parts of `CLZ` add up to the leading zeros of the
 operand. -/
-theorem chain_clz {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h7 : c1 7 = 0)
+lemma chain_clz {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h7 : c1 7 = 0)
     (hstep : ∀ k < 7, c1 k = c1 (k + 1) + c0 (k + 1))
     (hc0 : ∀ k < 8, c0 k = extOut OP_CLZ k (a k) 0 (c1 k) % 2 ^ 32) :
     ∑ k ∈ range 8, c0 k = leadingZeros 64 (bytesN a 8) := by
@@ -1646,7 +1646,7 @@ theorem chain_clz {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h7 : c1 7
 
 /-- **`CLZ_W`.** Along the reverse chain, the parts of `CLZ_W` add up to the leading zeros of the
 low 32 bits of the operand: the high four bytes add nothing. -/
-theorem chain_clz_w {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h7 : c1 7 = 0)
+lemma chain_clz_w {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h7 : c1 7 = 0)
     (hstep : ∀ k < 7, c1 k = c1 (k + 1) + c0 (k + 1))
     (hc0 : ∀ k < 8, c0 k = extOut OP_CLZ_W k (a k) 0 (c1 k) % 2 ^ 32) :
     ∑ k ∈ range 8, c0 k = leadingZeros 32 (bytesN a 8) := by
@@ -1698,7 +1698,7 @@ def chainOps : List ℕ := [OP_CTZ, OP_CTZ_W, OP_CLZ, OP_CLZ_W]
 /-- An operation of the table is of family 1 (the shifts, the rotations and the bit operations), 8
 (the packs) or 0 (the sign extensions, `REV8`, `ORC_B` and the population counts), or it is a zero
 count, of family 2 (the forward chain) or 4 (the reverse chain). -/
-theorem ext_cases {op : ℕ} (h : op ∈ extOps) :
+lemma ext_cases {op : ℕ} (h : op ∈ extOps) :
     (op ∈ laneOps ∧ (extFlags op = 0 ∨ extFlags op = 1 ∨ extFlags op = 8)) ∨
       (op ∈ chainOps ∧ (extFlags op = 2 ∨ extFlags op = 4)) := by
   revert op
@@ -1709,7 +1709,7 @@ An operation of family 1 (the shifts, the rotations and the bit operations) acts
 the bytes `a`, with the low 6 bits `s` of `B`; one of family 8 (the packs) on the low halves of
 `A` and `B`, the low and the high four bytes; one of family 0 (the sign extensions, `REV8`, `ORC_B`
 and the population counts) on its operand `B`, the bytes. -/
-theorem lane_ext {op : ℕ} (hop : op ∈ laneOps) {a : ℕ → ℕ} {s A B : ℕ}
+lemma lane_ext {op : ℕ} (hop : op ∈ laneOps) {a : ℕ → ℕ} {s A B : ℕ}
     (ha : ∀ j < 8, a j < 256) (hs : s < 64)
     (hAB : if extFlags op = 1 then A = bytesN a 8 ∧ B % 64 = s
       else if extFlags op = 8 then
@@ -1760,7 +1760,7 @@ theorem lane_ext {op : ℕ} (hop : op ∈ laneOps) {a : ℕ → ℕ} {s A B : �
 
 /-- A part of a zero count: the count entering the byte is its high half, and its low half is at
 most 8. -/
-theorem chain_part {op : ℕ} (hop : op ∈ chainOps) {j a b acc : ℕ} (ha : a < 256) (hacc : acc < 64) :
+lemma chain_part {op : ℕ} (hop : op ∈ chainOps) {j a b acc : ℕ} (ha : a < 256) (hacc : acc < 64) :
     extOut op j a b acc / 2 ^ 32 % 2 ^ 32 = acc ∧ extOut op j a b acc % 2 ^ 32 ≤ 8 := by
   -- the part is a count of at most 8, plus the count entering, shifted to the high half
   have key : ∀ inc ≤ 8, (inc + acc <<< 32) / 2 ^ 32 % 2 ^ 32 = acc ∧
@@ -1777,7 +1777,7 @@ theorem chain_part {op : ℕ} (hop : op ∈ chainOps) {j a b acc : ℕ} (ha : a 
 
 /-- **A byte chain of a zero count.** Along the chain its family gives, the parts of a zero count
 add up to what it computes on its operand `B`, the bytes. -/
-theorem chain_ext {op : ℕ} (hop : op ∈ chainOps) {a c0 c1 : ℕ → ℕ} {A B : ℕ}
+lemma chain_ext {op : ℕ} (hop : op ∈ chainOps) {a c0 c1 : ℕ → ℕ} {A B : ℕ}
     (ha : ∀ j < 8, a j < 256) (hB : B = bytesN a 8)
     (hchain : if extFlags op = 2 then c1 0 = 0 ∧ ∀ k < 7, c1 (k + 1) = c1 k + c0 k
       else c1 7 = 0 ∧ ∀ k < 7, c1 k = c1 (k + 1) + c0 (k + 1))
@@ -1794,7 +1794,7 @@ theorem chain_ext {op : ℕ} (hop : op ∈ chainOps) {a c0 c1 : ℕ → ℕ} {A 
   · exact chain_clz_w ha hchain.1 hchain.2 hc0
 
 /-- A lane, with its halves spelled out: `c0 j`, `c1 j` are the halves of part `j`. -/
-theorem laneOk_sums {outs : ℕ → ℕ} {r : ℕ} (h : LaneOk outs r) {c0 c1 : ℕ → ℕ}
+lemma laneOk_sums {outs : ℕ → ℕ} {r : ℕ} (h : LaneOk outs r) {c0 c1 : ℕ → ℕ}
     (h0 : ∀ j < 8, c0 j = outs j % 2 ^ 32) (h1 : ∀ j < 8, c1 j = outs j / 2 ^ 32 % 2 ^ 32) :
     c0 0 + c0 1 + c0 2 + c0 3 + c0 4 + c0 5 + c0 6 + c0 7 < 2 ^ 32 ∧
       c1 0 + c1 1 + c1 2 + c1 3 + c1 4 + c1 5 + c1 6 + c1 7 < 2 ^ 32 ∧

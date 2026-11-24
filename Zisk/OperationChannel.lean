@@ -52,7 +52,7 @@ def OpPublic (publics : ℕ → ZMod p) (op a b : ℕ) : Prop :=
   op = OP_PUBOUT → a < NUM_PUBLIC_OUTPUTS ∧ b = publicOutput publics a
 
 /-- Operations other than `PUBOUT` say nothing about the public outputs. -/
-theorem opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_PUBOUT) :
+lemma opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_PUBOUT) :
     OpPublic publics op a b :=
   fun h' => absurd h' h
 
@@ -117,13 +117,13 @@ def wOps : List ℕ :=
 def wBase (op : ℕ) : ℕ := op - 0x10
 
 /-- The 32-bit variants are the operations of `wBaseOps`, each `0x10` above. -/
-theorem wOps_eq_map : wOps = wBaseOps.map (· + 0x10) := by decide
+lemma wOps_eq_map : wOps = wBaseOps.map (· + 0x10) := by decide
 
 /-- The 64-bit operation of the 32-bit variant of `op`, `0x10` above it, is `op`. -/
-@[simp] theorem wBase_add (op : ℕ) : wBase (op + 0x10) = op := by simp [wBase]
+@[simp] lemma wBase_add (op : ℕ) : wBase (op + 0x10) = op := by simp [wBase]
 
 /-- The 32-bit variant of an operation of `wBaseOps` is one of `wOps`. -/
-theorem add_mem_wOps {op : ℕ} (h : op ∈ wBaseOps) : op + 0x10 ∈ wOps := by
+lemma add_mem_wOps {op : ℕ} (h : op ∈ wBaseOps) : op + 0x10 ∈ wOps := by
   rw [wOps_eq_map]; exact List.mem_map_of_mem h
 
 /-- The binary operations whose result is a comparison, 0 or 1, returned as their flag too. -/
@@ -299,7 +299,7 @@ def opFlag (op a b : ℕ) : ℕ :=
   else 0
 
 /-- On a multiplication, the operation computes `mulResult` and returns flag 0. -/
-theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
+lemma opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
     opResult op a b = mulResult op a b ∧ opFlag op a b = 0 := by
   simp only [mulOps, List.mem_cons, List.not_mem_nil, or_false] at h
   have h1 : ¬ op = OP_PUBOUT := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
@@ -313,7 +313,7 @@ theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
   simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h5, h6, ite_false, and_self]
 
 /-- On a division, the operation computes `divResult` and returns `divFlag`. -/
-theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
+lemma opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
     opResult op a b = divResult op a b ∧ opFlag op a b = divFlag op b := by
   have h' := h
   simp only [divOps, List.mem_cons, List.not_mem_nil, or_false] at h'
@@ -328,7 +328,7 @@ theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
   simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h, ite_false, ite_true, and_self]
 
 /-- On an operation of Binary Extension, the operation computes `extResult` and returns flag 0. -/
-theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
+lemma opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
     opResult op a b = extResult op a b ∧ opFlag op a b = 0 := by
   have h' := h
   simp only [extOps, List.mem_cons, List.not_mem_nil, or_false] at h'
@@ -356,7 +356,7 @@ theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
 
 /-- On a 64-bit binary operation, the operation computes `aluResult 64`, and returns it as its
 flag if it is a comparison. -/
-theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
+lemma opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
     opResult op a b = aluResult 64 op a b ∧
       opFlag op a b = if op ∈ cmpOps then aluResult 64 op a b else 0 := by
   have h' := h
@@ -376,7 +376,7 @@ theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
 
 /-- On the 32-bit variant of a binary operation, the operation computes `wResult`, and returns
 it as its flag if it is a comparison. -/
-theorem opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
+lemma opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
     opResult (op + 0x10) a b = wResult op a b ∧
       opFlag (op + 0x10) a b = if op ∈ cmpOps then wResult op a b else 0 := by
   have h' := h
@@ -403,16 +403,16 @@ def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p
   c = opResult op.val a b ∧ flag = (opFlag op.val a b : ZMod p) ∧ OpPublic publics op.val a b
 
 /-- The 64-bit operations of Binary are modelled. -/
-theorem mem_modelledOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ modelledOps := by
+lemma mem_modelledOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ modelledOps := by
   simp [modelledOps, h]
 
 /-- Every modelled op code fits in a byte. -/
-theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
+lemma lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
   revert o
   decide
 
 /-- What a modelled operation computes, read off its op code. -/
-theorem opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o ∈ modelledOps)
+lemma opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o ∈ modelledOps)
     {a b c : ℕ} {flag : ZMod p} :
     OpSpec publics (o : ZMod p) a b c flag ↔
       c = opResult o a b ∧ flag = (opFlag o a b : ZMod p) ∧ OpPublic publics o a b := by

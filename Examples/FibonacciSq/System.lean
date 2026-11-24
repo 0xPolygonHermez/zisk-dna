@@ -49,15 +49,15 @@ def channel : ℕ → Channel (ZMod p) :=
 def channels : Channels (ZMod p) :=
   fun busId => (channel busId).toRaw
 
-@[simp] theorem channels_range (min max : ℕ) :
+@[simp] lemma channels_range (min max : ℕ) :
     channels (p := p) (rangeBusId min max) = (rangeChannel min max).toRaw := by
   simp [channels, channel]
 
-@[simp] theorem channels_module : channels (p := p) MODULE_BUS_ID = moduleChannel.toRaw := by
+@[simp] lemma channels_module : channels (p := p) MODULE_BUS_ID = moduleChannel.toRaw := by
   simp [channels, channel,
     withRanges_of_lt _ (show MODULE_BUS_ID < RANGE_BUS_ID_BASE by decide)]
 
-@[simp] theorem channels_io : channels (p := p) IO_BUS_ID = ioChannel.toRaw := by
+@[simp] lemma channels_io : channels (p := p) IO_BUS_ID = ioChannel.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show IO_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show IO_BUS_ID ≠ MODULE_BUS_ID by decide]
 
@@ -99,7 +99,7 @@ def fibonacciSqSystem : FormalSystem (ZMod p) where
 /-- The range tables rely on nothing; Module relies on the two range buses, which only the tables
 add requirements to; FibonacciSquare relies on the module bus, which only Module adds requirements
 to. -/
-theorem fibonacciSqSystem_ordered : (fibonacciSqSystem (p := p)).Ordered := by
+lemma fibonacciSqSystem_ordered : (fibonacciSqSystem (p := p)).Ordered := by
   -- no AIR narrows its requirements, so none needs a grounded bus
   refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
   swap

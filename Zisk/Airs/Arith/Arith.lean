@@ -146,13 +146,13 @@ def arithCarried (na nb np nr m32 dv : ℤ) (a b c d k : ℕ → ℤ) (P : ℕ �
 def chunks4 (x : ℕ → ℤ) : ℤ := x 0 + 2 ^ 16 * x 1 + 2 ^ 32 * x 2 + 2 ^ 48 * x 3
 
 /-- An integer that is 0 in the field and below `2³⁶ < p` in absolute value is 0. -/
-theorem lift_zero (hp : 2 ^ 36 < p) {X : ℤ} (h : (X : ZMod p) = 0) (h1 : -2 ^ 36 < X)
+lemma lift_zero (hp : 2 ^ 36 < p) {X : ℤ} (h : (X : ZMod p) = 0) (h1 : -2 ^ 36 < X)
     (h2 : X < 2 ^ 36) : X = 0 := by
   rw [ZMod.intCast_zmod_eq_zero_iff_dvd] at h
   exact Int.eq_zero_of_abs_lt_dvd h (by rw [abs_lt]; constructor <;> omega)
 
 /-- The product of two 16-bit chunks is below `2³²`. -/
-theorem prod_bound {x y : ℤ} (hx : 0 ≤ x ∧ x < 2 ^ 16) (hy : 0 ≤ y ∧ y < 2 ^ 16) :
+lemma prod_bound {x y : ℤ} (hx : 0 ≤ x ∧ x < 2 ^ 16) (hy : 0 ≤ y ∧ y < 2 ^ 16) :
     0 ≤ x * y ∧ x * y < 2 ^ 32 := by
   constructor
   · exact mul_nonneg hx.1 hy.1
@@ -176,7 +176,7 @@ with 16-bit chunks, carries of at most `262142` in absolute value and boolean fl
 on the integers, since none reaches `p > 2³⁶`; weighted by `2¹⁶ᵏ` and summed, the carries cancel,
 and what is left is `arithSum = 0`. A multiplication has no remainder sign, and a 32-bit one no
 signs at all, as the table says. `P i j` is the partial product `a i * b j`. -/
-theorem arith_identity (hp : 2 ^ 36 < p) {na nb np nr m32 dv : ℤ} {a b c d k : ℕ → ℤ}
+lemma arith_identity (hp : 2 ^ 36 < p) {na nb np nr m32 dv : ℤ} {a b c d k : ℕ → ℤ}
     {P : ℕ → ℕ → ℤ}
     (hna : na = 0 ∨ na = 1) (hnb : nb = 0 ∨ nb = 1) (hnp : np = 0 ∨ np = 1)
     (hnr : nr = 0 ∨ nr = 1) (hm32 : m32 = 0 ∨ m32 = 1) (hdv : dv = 0 ∨ dv = 1)
@@ -253,7 +253,7 @@ theorem arith_identity (hp : 2 ^ 36 < p) {na nb np nr m32 dv : ℤ} {a b c d k :
 /-- **A multiplication row.** With `div = 0` and no remainder sign, the sum of the equations is
 `|a| · |b| = (1 - 2 np) · (c + 2⁶⁴ d) + 2¹²⁸ np`, written out. For a 32-bit multiplication, whose
 signs are all 0, it is `a · b = c + 2⁶⁴ d`. -/
-theorem mul_form {na nb np m32 : ℤ} {a b c d : ℕ → ℤ} (hm32 : m32 = 0 ∨ m32 = 1)
+lemma mul_form {na nb np m32 : ℤ} {a b c d : ℕ → ℤ} (hm32 : m32 = 0 ∨ m32 = 1)
     (hm : m32 = 1 → na = 0 ∧ nb = 0 ∧ np = 0) (h : arithSum na nb np 0 m32 0 a b c d = 0) :
     (1 - 2 * na) * (1 - 2 * nb) * chunks4 a * chunks4 b +
         2 ^ 64 * (nb * (1 - 2 * na) * chunks4 a + na * (1 - 2 * nb) * chunks4 b) +
@@ -268,7 +268,7 @@ theorem mul_form {na nb np m32 : ℤ} {a b c d : ℕ → ℤ} (hm32 : m32 = 0 �
 /-- **A 64-bit division row.** With `div = 1` and `m32 = 0`, the sum of the equations says that
 the dividend `c` is the quotient `a` times the divisor `b` plus the remainder `d`, on magnitudes,
 written out as `div_result64` takes it. -/
-theorem div64_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (h : arithSum na nb np nr 0 1 a b c d = 0) :
+lemma div64_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (h : arithSum na nb np nr 0 1 a b c d = 0) :
     (1 - 2 * na) * (1 - 2 * nb) * chunks4 a * chunks4 b +
         2 ^ 64 * (nb * (1 - 2 * na) * chunks4 a + na * (1 - 2 * nb) * chunks4 b) +
         2 ^ 128 * (na * nb) - (1 - 2 * np) * chunks4 c + (1 - 2 * nr) * chunks4 d +
@@ -278,7 +278,7 @@ theorem div64_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (h : arithSum na 
 
 /-- **A 32-bit division row.** With `div = 1` and `m32 = 1`, and the high halves of `a`, `b`, `c`
 and `d` 0, the sum of the equations is what `div_result32` takes, on the low halves. -/
-theorem div32_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (ha2 : a 2 = 0) (ha3 : a 3 = 0)
+lemma div32_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (ha2 : a 2 = 0) (ha3 : a 3 = 0)
     (hb2 : b 2 = 0) (hb3 : b 3 = 0) (hc2 : c 2 = 0) (hc3 : c 3 = 0) (hd2 : d 2 = 0)
     (hd3 : d 3 = 0) (h : arithSum na nb np nr 1 1 a b c d = 0) :
     (1 - 2 * na) * (1 - 2 * nb) * (a 0 + 2 ^ 16 * a 1) * (b 0 + 2 ^ 16 * b 1) +
@@ -373,7 +373,7 @@ instance (op flags rab rcd : ℕ) : Decidable (RowSpec op flags rab rcd) := by
   unfold RowSpec; infer_instance
 
 /-- Every row of the table says what `RowSpec` says, checked row by row. -/
-theorem rowSpec_of_mem {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) :
+lemma rowSpec_of_mem {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) :
     RowSpec r.1 r.2.1 r.2.2.1 r.2.2.2 := by
   revert r
   decide +kernel
@@ -616,7 +616,7 @@ def arithMsgs (_ : ℕ) (msg : Array (ZMod p)) : Prop :=
 
 /-- No message of the operation bus is both one Arith relies on and one it adds requirements to:
 a comparison is neither a multiplication nor a division. -/
-theorem ltMsgs_disjoint {msg : Array (ZMod p)} :
+lemma ltMsgs_disjoint {msg : Array (ZMod p)} :
     ¬ (ltMsgs OPERATION_BUS_ID msg ∧ arithMsgs OPERATION_BUS_ID msg) := by
   rintro ⟨h1, ⟨y, hy, hyv⟩⟩
   obtain ⟨x, hx, hxv⟩ := h1 rfl
@@ -630,34 +630,34 @@ variable [Fact p.Prime]
 /-! ### Reading a row -/
 
 /-- A field element is the image of its value. -/
-theorem eq_val (x : ZMod p) : x = (x.val : ZMod p) := (ZMod.natCast_zmod_val x).symm
+lemma eq_val (x : ZMod p) : x = (x.val : ZMod p) := (ZMod.natCast_zmod_val x).symm
 
 /-- A boolean column is 0 or 1, as a number. -/
-theorem val_bool {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := by
+lemma val_bool {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := by
   rcases h with h | h <;> simp [h, ZMod.val_one]
 
 /-- A flag, as an integer, is 0 or 1. -/
-theorem int_bool {n : ℕ} (h : n ≤ 1) : (n : ℤ) = 0 ∨ (n : ℤ) = 1 := by omega
+lemma int_bool {n : ℕ} (h : n ≤ 1) : (n : ℤ) = 0 ∨ (n : ℤ) = 1 := by omega
 
 /-- A chunk, as an integer, is 16-bit. -/
-theorem int_chunk {n : ℕ} (h : n < 2 ^ 16) : 0 ≤ (n : ℤ) ∧ (n : ℤ) < 2 ^ 16 := by omega
+lemma int_chunk {n : ℕ} (h : n < 2 ^ 16) : 0 ≤ (n : ℤ) ∧ (n : ℤ) < 2 ^ 16 := by omega
 
 /-- A check at a sign slot, `POS` for `n = 0` and `NEG` for `n = 1`, gives the sign: `n = 1`
 exactly when the top bit of the chunk is set. -/
-theorem sign_of_slot {s n v : ℕ} (hn : n ≤ 1) (hs : slotRange s = 1 + n)
+lemma sign_of_slot {s n v : ℕ} (hn : n ≤ 1) (hs : slotRange s = 1 + n)
     (h : InArithRange (slotRange s) v) : n = 1 ↔ 2 ^ 15 ≤ v := by
   rw [hs] at h
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hn with rfl | rfl <;> simp [InArithRange] at h <;> omega
 
 /-- Two 16-bit chunks make a 32-bit value, with no wrap-around. -/
-theorem val_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
+lemma val_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
     (hhi : hi.val < 2 ^ 16) : (lo + hi * 65536).val = lo.val + 2 ^ 16 * hi.val := by
   have := (Fact.out : 2 ^ 36 < p)
   rw [mul_comm, show (65536 : ZMod p) = 2 ^ 16 by norm_num]
   exact val_lo_hi (B := 2 ^ 16) (by omega) hlo hhi
 
 /-- Two 16-bit chunks that make 0 are 0. -/
-theorem zero_of_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
+lemma zero_of_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
     (hhi : hi.val < 2 ^ 16) (h : lo + hi * 65536 = 0) : lo.val = 0 ∧ hi.val = 0 := by
   have e := val_limb16 hlo hhi
   rw [h, ZMod.val_zero] at e
@@ -665,7 +665,7 @@ theorem zero_of_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 
 
 /-- The high limb of a remainder check, `hi + m32 · n · (2³² - 1)`: the limb, sign-extended if the
 value is 32-bit and negative. -/
-theorem val_limbExt [Fact (2 ^ 36 < p)] {lo hi m n : ZMod p} (hlo : lo.val < 2 ^ 16)
+lemma val_limbExt [Fact (2 ^ 36 < p)] {lo hi m n : ZMod p} (hlo : lo.val < 2 ^ 16)
     (hhi : hi.val < 2 ^ 16) (hm : m = 0 ∨ m = 1) (hn : n = 0 ∨ n = 1) :
     (lo + hi * 65536 + m * n * 4294967295).val =
       lo.val + 2 ^ 16 * hi.val + m.val * n.val * (2 ^ 32 - 1) := by
@@ -677,7 +677,7 @@ theorem val_limbExt [Fact (2 ^ 36 < p)] {lo hi m n : ZMod p} (hlo : lo.val < 2 ^
   rcases hm with rfl | rfl <;> rcases hn with rfl | rfl <;> simp [ZMod.val_one] <;> omega
 
 /-- Four 16-bit chunks whose sum is 0 are 0. -/
-theorem zero_of_sum4 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
+lemma zero_of_sum4 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
     (h0 : x0.val < 2 ^ 16) (h1 : x1.val < 2 ^ 16) (h2 : x2.val < 2 ^ 16) (h3 : x3.val < 2 ^ 16)
     (h : x0 + x1 + x2 + x3 = 0) : x0.val = 0 ∧ x1.val = 0 ∧ x2.val = 0 ∧ x3.val = 0 := by
   have hp := (Fact.out : 2 ^ 36 < p)
@@ -687,7 +687,7 @@ theorem zero_of_sum4 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
   omega
 
 /-- Eight 16-bit chunks whose sum is 0 are 0. -/
-theorem zero_of_sum8 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
+lemma zero_of_sum8 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
     (h0 : x0.val < 2 ^ 16) (h1 : x1.val < 2 ^ 16) (h2 : x2.val < 2 ^ 16) (h3 : x3.val < 2 ^ 16)
     (h4 : x4.val < 2 ^ 16) (h5 : x5.val < 2 ^ 16) (h6 : x6.val < 2 ^ 16) (h7 : x7.val < 2 ^ 16)
     (h : x0 + x1 + x2 + x3 + (x4 + x5 + x6 + x7) = 0) :
@@ -702,7 +702,7 @@ theorem zero_of_sum8 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
   omega
 
 /-- `bus_res0`: the low limb of `c`, `a` or `d`, as `main_mul` and `main_div` say. -/
-theorem val_res0 [Fact (2 ^ 36 < p)] {mm md a0 a1 c0 c1 d0 d1 : ZMod p} (hmm : mm = 0 ∨ mm = 1)
+lemma val_res0 [Fact (2 ^ 36 < p)] {mm md a0 a1 c0 c1 d0 d1 : ZMod p} (hmm : mm = 0 ∨ mm = 1)
     (hmd : md = 0 ∨ md = 1) (hmmd : mm * md = 0) (ha0 : a0.val < 2 ^ 16) (ha1 : a1.val < 2 ^ 16)
     (hc0 : c0.val < 2 ^ 16) (hc1 : c1.val < 2 ^ 16) (hd0 : d0.val < 2 ^ 16)
     (hd1 : d1.val < 2 ^ 16) :
@@ -717,7 +717,7 @@ theorem val_res0 [Fact (2 ^ 36 < p)] {mm md a0 a1 c0 c1 d0 d1 : ZMod p} (hmm : m
 
 /-- `bus_res1`: all ones or all zeros for a sign-extended 32-bit result, the high limb of `c`, `a`
 or `d` otherwise. -/
-theorem val_res1 [Fact (2 ^ 36 < p)] {sext m32 mm md a2 a3 c2 c3 d2 d3 : ZMod p}
+lemma val_res1 [Fact (2 ^ 36 < p)] {sext m32 mm md a2 a3 c2 c3 d2 d3 : ZMod p}
     (hs : sext = 0 ∨ sext = 1) (hm32 : m32 = 0 ∨ m32 = 1) (hmm : mm = 0 ∨ mm = 1)
     (hmd : md = 0 ∨ md = 1) (hmmd : mm * md = 0) (hsx : m32.val = 0 → sext.val = 0)
     (ha2 : a2.val < 2 ^ 16) (ha3 : a3.val < 2 ^ 16) (hc2 : c2.val < 2 ^ 16)
@@ -741,7 +741,7 @@ theorem val_res1 [Fact (2 ^ 36 < p)] {sext m32 mm md a2 a3 c2 c3 d2 d3 : ZMod p}
       norm_num
 
 /-- `bus_a0`, `bus_a1`: a limb of `c` for a division, of `a` otherwise. -/
-theorem val_busA [Fact (2 ^ 36 < p)] {dv a0 a1 c0 c1 : ZMod p} (hdv : dv = 0 ∨ dv = 1)
+lemma val_busA [Fact (2 ^ 36 < p)] {dv a0 a1 c0 c1 : ZMod p} (hdv : dv = 0 ∨ dv = 1)
     (ha0 : a0.val < 2 ^ 16) (ha1 : a1.val < 2 ^ 16) (hc0 : c0.val < 2 ^ 16)
     (hc1 : c1.val < 2 ^ 16) :
     (dv * (c0 + c1 * 65536) + (1 - dv) * (a0 + a1 * 65536)).val =
@@ -751,27 +751,27 @@ theorem val_busA [Fact (2 ^ 36 < p)] {dv a0 a1 c0 c1 : ZMod p} (hdv : dv = 0 ∨
   · simp [ZMod.val_one, val_limb16 hc0 hc1]
 
 /-- Two 16-bit chunks make a 32-bit limb. -/
-theorem limb_lt {x y : ℕ} (hx : x < 2 ^ 16) (hy : y < 2 ^ 16) : x + 2 ^ 16 * y < 4294967296 := by
+lemma limb_lt {x y : ℕ} (hx : x < 2 ^ 16) (hy : y < 2 ^ 16) : x + 2 ^ 16 * y < 4294967296 := by
   omega
 
 /-- `bus_res1` is a 32-bit limb. -/
-theorem res1_lt {s m x : ℕ} (hs : s ≤ 1) (hm : m ≤ 1) (hsx : m = 0 → s = 0) (hx : x < 2 ^ 32) :
+lemma res1_lt {s m x : ℕ} (hs : s ≤ 1) (hm : m ≤ 1) (hsx : m = 0 → s = 0) (hx : x < 2 ^ 32) :
     s * (2 ^ 32 - 1) + (1 - m) * x < 4294967296 := by
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hm with rfl | rfl <;> simp <;> omega
 
 /-- The comparison of a remainder check, on boolean signs: `cmpOp`. -/
-theorem ltOp_eval {nr nb : ZMod p} (hnr : nr = 0 ∨ nr = 1) (hnb : nb = 0 ∨ nb = 1) :
+lemma ltOp_eval {nr nb : ZMod p} (hnr : nr = 0 ∨ nr = 1) (hnb : nb = 0 ∨ nb = 1) :
     (1 - nr) * (1 - nb) * ((OP_LTU : ℕ) : ZMod p) + nr * (1 - nb) * ((OP_LT_ABS_NP : ℕ) : ZMod p) +
         (1 - nr) * nb * ((OP_LT_ABS_PN : ℕ) : ZMod p) + nr * nb * ((OP_GT : ℕ) : ZMod p) =
       ((cmpOp nr.val nb.val : ℕ) : ZMod p) := by
   rcases hnr with rfl | rfl <;> rcases hnb with rfl | rfl <;> simp [cmpOp, ZMod.val_one]
 
 /-- The comparison of a remainder check is one of those Arith relies on. -/
-theorem cmpOp_ltMsgs {nr nb : ℕ} : cmpOp nr nb ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT] := by
+lemma cmpOp_ltMsgs {nr nb : ℕ} : cmpOp nr nb ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT] := by
   unfold cmpOp; split_ifs <;> simp
 
 /-- An operation of Arith is not `PUBOUT`. -/
-theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBOUT := by
+lemma arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBOUT := by
   simp only [mulOps, divOps, List.cons_append, List.nil_append, List.mem_cons,
     List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -782,7 +782,7 @@ theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBO
 set_option linter.unusedTactic false in
 /-- The constraint on `eq[k]` is the cast of its integer form, on the values of the columns, once
 `fab`, `na_fb` and `nb_fa` are what their constraints make them. -/
-theorem carried_eval {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
+lemma carried_eval {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
     (hi : i < arithAir.N) {κ : ℕ → ℤ}
     (hκ : ∀ j < 7, (κ j : ZMod p) = inst.witness j i)
     (hfab : inst.witness 28 i = 1 - 2 * inst.witness 23 i - 2 * inst.witness 24 i +
@@ -817,7 +817,7 @@ variable [Fact p.Prime]
 namespace Arith
 
 /-- A field element equal to a number below `p` has that number as its value. -/
-theorem val_of_eq {x : ZMod p} {n : ℕ} (hn : n < p) (h : x = (n : ZMod p)) : x.val = n := by
+lemma val_of_eq {x : ZMod p} {n : ℕ} (hn : n < p) (h : x = (n : ZMod p)) : x.val = n := by
   rw [h]; exact val_natCast_of_lt hn
 
 end Arith
@@ -826,7 +826,7 @@ open Arith in
 /-- The remainder check of a division row, by the guarantee of Binary's comparison: if the high
 limbs it compares, sign-extended for a negative 32-bit value, are 32-bit, then `|d| < |b|`, as the
 comparison its signs choose says. -/
-theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
+lemma ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)}
     (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
@@ -888,7 +888,7 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
 open Arith in
 /-- The push of a row meets its requirement once its result limbs are 32-bit and make what its
 operation, one of Arith's, computes on its operands, with its flag. -/
-theorem proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
+lemma proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)} {i : ℕ}
     (hi : i < arithAir.N) (hop : (inst.witness 34 i).val ∈ mulOps ++ divOps)
@@ -923,35 +923,35 @@ theorem proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
 namespace Arith
 
 /-- A flag whose value is 1 is 1. -/
-theorem one_of_val {x : ZMod p} (h : x.val = 1) : x = 1 := by
+lemma one_of_val {x : ZMod p} (h : x.val = 1) : x = 1 := by
   rw [eq_val x, h, Nat.cast_one]
 
 /-- A flag whose value is 0 is 0. -/
-theorem zero_of_val {x : ZMod p} (h : x.val = 0) : x = 0 := by
+lemma zero_of_val {x : ZMod p} (h : x.val = 0) : x = 0 := by
   rw [eq_val x, h, Nat.cast_zero]
 
 /-- Four 16-bit chunks, as two 32-bit limbs. -/
-theorem chunksN_limbs (x : ℕ → ℕ) :
+lemma chunksN_limbs (x : ℕ → ℕ) :
     chunksN x = x 0 + 2 ^ 16 * x 1 + 2 ^ 32 * (x 2 + 2 ^ 16 * x 3) := by
   unfold chunksN; ring
 
 /-- Four 16-bit chunks make a 64-bit value. -/
-theorem chunksN_lt {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16)
+lemma chunksN_lt {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16)
     (h3 : x 3 < 2 ^ 16) : chunksN x < 2 ^ 64 := by
   unfold chunksN; omega
 
 /-- The sign of a 64-bit value is the top bit of its highest chunk. -/
-theorem top64 {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16) :
+lemma top64 {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16) :
     2 ^ 15 ≤ x 3 ↔ 2 ^ 63 ≤ chunksN x := by
   unfold chunksN; omega
 
 /-- The sign of a 32-bit value is the top bit of its high chunk. -/
-theorem top32 {lo hi : ℕ} (h : lo < 2 ^ 16) : 2 ^ 15 ≤ hi ↔ 2 ^ 31 ≤ lo + 2 ^ 16 * hi := by
+lemma top32 {lo hi : ℕ} (h : lo < 2 ^ 16) : 2 ^ 15 ≤ hi ↔ 2 ^ 31 ≤ lo + 2 ^ 16 * hi := by
   omega
 
 omit [Fact p.Prime] in
 /-- The messages of the buses other than the operation bus are all relied on. -/
-theorem ltMsgs_of_ne {bus : ℕ} (h : bus ≠ OPERATION_BUS_ID) (msg : Array (ZMod p)) :
+lemma ltMsgs_of_ne {bus : ℕ} (h : bus ≠ OPERATION_BUS_ID) (msg : Array (ZMod p)) :
     ltMsgs bus msg :=
   fun h' => absurd h' h
 
@@ -1573,7 +1573,7 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
 namespace Arith
 
 /-- Every row of the table is a multiplication or a division. -/
-theorem op_mem_of_row {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) : r.1 ∈ mulOps ++ divOps := by
+lemma op_mem_of_row {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) : r.1 ∈ mulOps ++ divOps := by
   revert r
   decide +kernel
 
@@ -1581,7 +1581,7 @@ end Arith
 
 open Arith in
 /-- The remainder check is a pull: its selector, `div · (1 - div_by_zero)`, is 0 or 1. -/
-theorem ltCheck_requirements {channels : Channels (ZMod p)}
+lemma ltCheck_requirements {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)}
     (hc : arithAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < arithAir.N) :

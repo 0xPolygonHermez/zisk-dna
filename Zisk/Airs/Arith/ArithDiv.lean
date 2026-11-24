@@ -25,13 +25,13 @@ def mag (W x n : ℕ) : ℕ := if n = 1 then W - x else x
 
 /-- If `q · m + r = n` with `r < m`, then `q` and `r` are the quotient and the remainder of `n`
 by `m`. -/
-theorem mag_div {Q M R N : ℕ} (h : Q * M + R = N) (hR : R < M) : Q = N / M ∧ R = N % M := by
+lemma mag_div {Q M R N : ℕ} (h : Q * M + R = N) (hR : R < M) : Q = N / M ∧ R = N % M := by
   have hM : 0 < M := by omega
   obtain ⟨h1, h2⟩ := (Nat.div_mod_unique (a := N) (d := Q) (c := R) hM).2 ⟨by rw [← h]; ring, hR⟩
   exact ⟨h1.symm, h2.symm⟩
 
 /-- A value read as signed is its sign times its magnitude, when its sign is its top bit. -/
-theorem toSignedW_mag {w x n : ℕ} (hx : x < 2 ^ w) (hn : n ≤ 1)
+lemma toSignedW_mag {w x n : ℕ} (hx : x < 2 ^ w) (hn : n ≤ 1)
     (h : n = 1 ↔ 2 ^ (w - 1) ≤ x) :
     toSignedW w x = (1 - 2 * (n : ℤ)) * mag (2 ^ w) x n := by
   unfold toSignedW mag
@@ -46,7 +46,7 @@ theorem toSignedW_mag {w x n : ℕ} (hx : x < 2 ^ w) (hn : n ≤ 1)
 
 /-- The truncated quotient of signed magnitudes: the product of the signs, times the quotient of
 the magnitudes. -/
-theorem tdiv_signs {s t : ℕ} (hs : s ≤ 1) (ht : t ≤ 1) (N M : ℕ) :
+lemma tdiv_signs {s t : ℕ} (hs : s ≤ 1) (ht : t ≤ 1) (N M : ℕ) :
     ((1 - 2 * (s : ℤ)) * N).tdiv ((1 - 2 * (t : ℤ)) * M) =
       (1 - 2 * (s : ℤ)) * (1 - 2 * (t : ℤ)) * ((N / M : ℕ) : ℤ) := by
   interval_cases s <;> interval_cases t <;>
@@ -54,13 +54,13 @@ theorem tdiv_signs {s t : ℕ} (hs : s ≤ 1) (ht : t ≤ 1) (N M : ℕ) :
 
 /-- The truncated remainder of signed magnitudes: the sign of the dividend, times the remainder of
 the magnitudes. -/
-theorem tmod_signs {s t : ℕ} (hs : s ≤ 1) (ht : t ≤ 1) (N M : ℕ) :
+lemma tmod_signs {s t : ℕ} (hs : s ≤ 1) (ht : t ≤ 1) (N M : ℕ) :
     ((1 - 2 * (s : ℤ)) * N).tmod ((1 - 2 * (t : ℤ)) * M) = (1 - 2 * (s : ℤ)) * ((N % M : ℕ) : ℤ) := by
   interval_cases s <;> interval_cases t <;>
     simp [Int.tmod_neg, Int.neg_tmod, ← Int.ofNat_tmod]
 
 /-- A value is its sign times its magnitude, written back in two's complement. -/
-theorem toUnsignedW_mag {w x n : ℕ} (hx : x < 2 ^ w) (hn : n ≤ 1) :
+lemma toUnsignedW_mag {w x n : ℕ} (hx : x < 2 ^ w) (hn : n ≤ 1) :
     toUnsignedW w ((1 - 2 * (n : ℤ)) * mag (2 ^ w) x n) = x := by
   unfold toUnsignedW mag
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hn with rfl | rfl
@@ -75,18 +75,18 @@ theorem toUnsignedW_mag {w x n : ℕ} (hx : x < 2 ^ w) (hn : n ≤ 1) :
     simp
 
 /-- A magnitude is below `W`, or `W` itself for a negative `0`. -/
-theorem mag_le {W x n : ℕ} (hx : x < W) : mag W x n ≤ W := by
+lemma mag_le {W x n : ℕ} (hx : x < W) : mag W x n ≤ W := by
   unfold mag; split_ifs <;> omega
 
 /-- A value of magnitude 0 is 0. -/
-theorem eq_zero_of_mag {W x n : ℕ} (hx : x < W) (h : mag W x n = 0) : x = 0 := by
+lemma eq_zero_of_mag {W x n : ℕ} (hx : x < W) (h : mag W x n = 0) : x = 0 := by
   unfold mag at h; split_ifs at h <;> omega
 
 /-- **The signed quotient.** If the magnitude of the quotient is the quotient of the magnitudes,
 and its sign is the product of the signs of the dividend and the divisor (unless it is 0, or the
 quotient `2ʷ⁻¹` of `MIN / -1`, whose sign wraps around), then it is the truncated quotient ZisK
 computes, in two's complement. -/
-theorem quot_signed {w A B C na nb np : ℕ} (hA : A < 2 ^ w) (hB : B < 2 ^ w) (hC : C < 2 ^ w)
+lemma quot_signed {w A B C na nb np : ℕ} (hA : A < 2 ^ w) (hB : B < 2 ^ w) (hC : C < 2 ^ w)
     (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1)
     (sB : nb = 1 ↔ 2 ^ (w - 1) ≤ B) (sC : np = 1 ↔ 2 ^ (w - 1) ≤ C)
     (hq : mag (2 ^ w) A na = mag (2 ^ w) C np / mag (2 ^ w) B nb)
@@ -116,7 +116,7 @@ theorem quot_signed {w A B C na nb np : ℕ} (hA : A < 2 ^ w) (hB : B < 2 ^ w) (
 /-- **The signed remainder.** If the magnitude of the remainder is the remainder of the
 magnitudes, and its sign is that of the dividend (unless it is 0), then it is the truncated
 remainder ZisK computes, in two's complement. -/
-theorem rem_signed {w B C D nb np nr : ℕ} (hB : B < 2 ^ w) (hC : C < 2 ^ w) (hD : D < 2 ^ w)
+lemma rem_signed {w B C D nb np nr : ℕ} (hB : B < 2 ^ w) (hC : C < 2 ^ w) (hD : D < 2 ^ w)
     (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1)
     (sB : nb = 1 ↔ 2 ^ (w - 1) ≤ B) (sC : np = 1 ↔ 2 ^ (w - 1) ≤ C)
     (hr : mag (2 ^ w) D nr = mag (2 ^ w) C np % mag (2 ^ w) B nb)
@@ -129,7 +129,7 @@ theorem rem_signed {w B C D nb np nr : ℕ} (hB : B < 2 ^ w) (hC : C < 2 ^ w) (h
   · exact (toUnsignedW_mag hD hnr).symm
 
 /-- A magnitude, on integers: `x`, or `W - x` if negative. -/
-theorem mag_int {W x n : ℕ} (hx : x < W) (hn : n ≤ 1) :
+lemma mag_int {W x n : ℕ} (hx : x < W) (hn : n ≤ 1) :
     (mag W x n : ℤ) = (1 - 2 * (n : ℤ)) * x + W * n := by
   unfold mag
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hn with rfl | rfl
@@ -139,7 +139,7 @@ theorem mag_int {W x n : ℕ} (hx : x < W) (hn : n ≤ 1) :
 /-- **The 64-bit division identity, on magnitudes.** The chunk equations of a 64-bit division row,
 summed (`|a| · |b| - |c| + |d| = 0` written out with the signs), say that the magnitude of the
 dividend is the magnitude of the quotient times that of the divisor, plus that of the remainder. -/
-theorem mag_identity64 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 64) (hB : B < 2 ^ 64)
+lemma mag_identity64 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 64) (hB : B < 2 ^ 64)
     (hC : C < 2 ^ 64) (hD : D < 2 ^ 64) (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1)
     (h : (1 - 2 * (na : ℤ)) * (1 - 2 * (nb : ℤ)) * A * B +
         2 ^ 64 * ((nb : ℤ) * (1 - 2 * na) * A + na * (1 - 2 * nb) * B) + 2 ^ 128 * (na * nb) -
@@ -155,7 +155,7 @@ theorem mag_identity64 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 64) (hB : B < 2
 
 /-- **The 32-bit division identity, on magnitudes.** The same as `mag_identity64`, on 32-bit
 values. -/
-theorem mag_identity32 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 32) (hB : B < 2 ^ 32)
+lemma mag_identity32 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 32) (hB : B < 2 ^ 32)
     (hC : C < 2 ^ 32) (hD : D < 2 ^ 32) (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1)
     (h : (1 - 2 * (na : ℤ)) * (1 - 2 * (nb : ℤ)) * A * B +
         2 ^ 32 * ((nb : ℤ) * (1 - 2 * na) * A + na * (1 - 2 * nb) * B) + 2 ^ 64 * (na * nb) -
@@ -178,12 +178,12 @@ def cmpOp (nr nb : ℕ) : ℕ :=
   else (if nb = 0 then OP_LT_ABS_NP else OP_GT)
 
 /-- The comparison is one of Binary's 64-bit operations. -/
-theorem cmpOp_mem {nr nb : ℕ} : cmpOp nr nb ∈ aluOps := by
+lemma cmpOp_mem {nr nb : ℕ} : cmpOp nr nb ∈ aluOps := by
   unfold cmpOp; split_ifs <;> decide
 
 /-- **The 64-bit remainder check.** The comparison of a remainder `d` with a divisor `b`, chosen by
 their signs, holds exactly when `|d| < |b|`. -/
-theorem lt_mag64 {D B nr nb : ℕ} (hD : D < 2 ^ 64) (hB : B < 2 ^ 64) (hnr : nr ≤ 1) (hnb : nb ≤ 1)
+lemma lt_mag64 {D B nr nb : ℕ} (hD : D < 2 ^ 64) (hB : B < 2 ^ 64) (hnr : nr ≤ 1) (hnb : nb ≤ 1)
     (sD : nr = 1 → 2 ^ 63 ≤ D) (sB : nb = 1 → 2 ^ 63 ≤ B)
     (h : aluResult 64 (cmpOp nr nb) D B = 1) : mag (2 ^ 64) D nr < mag (2 ^ 64) B nb := by
   unfold mag
@@ -194,7 +194,7 @@ theorem lt_mag64 {D B nr nb : ℕ} (hD : D < 2 ^ 64) (hB : B < 2 ^ 64) (hnr : nr
 /-- **The 32-bit remainder check.** On a 32-bit division, the comparison reads the remainder and
 the divisor sign-extended to 64 bits, `d + 2³² · nr · (2³² - 1)` and the same for `b`, and holds
 exactly when `|d| < |b|` on 32 bits. -/
-theorem lt_mag32 {D B nr nb : ℕ} (hD : D < 2 ^ 32) (hB : B < 2 ^ 32) (hnr : nr ≤ 1) (hnb : nb ≤ 1)
+lemma lt_mag32 {D B nr nb : ℕ} (hD : D < 2 ^ 32) (hB : B < 2 ^ 32) (hnr : nr ≤ 1) (hnb : nb ≤ 1)
     (sD : nr = 1 → 2 ^ 31 ≤ D) (sB : nb = 1 → 2 ^ 31 ≤ B)
     (h : aluResult 64 (cmpOp nr nb) (D + 2 ^ 32 * (nr * (2 ^ 32 - 1)))
       (B + 2 ^ 32 * (nb * (2 ^ 32 - 1))) = 1) :
@@ -208,7 +208,7 @@ theorem lt_mag32 {D B nr nb : ℕ} (hD : D < 2 ^ 32) (hB : B < 2 ^ 32) (hnr : nr
 
 /-- The magnitudes of a 64-bit division: `|a|` and `|d|` are the quotient and the remainder of
 `|c|` by `|b|`, from the chunk equations and the remainder check. -/
-theorem div_core64 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 64) (hB : B < 2 ^ 64) (hC : C < 2 ^ 64)
+lemma div_core64 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 64) (hB : B < 2 ^ 64) (hC : C < 2 ^ 64)
     (hD : D < 2 ^ 64) (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1)
     (sD : nr = 1 → 2 ^ 63 ≤ D) (sB : nb = 1 → 2 ^ 63 ≤ B)
     (hlt : aluResult 64 (cmpOp nr nb) D B = 1)
@@ -221,7 +221,7 @@ theorem div_core64 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 64) (hB : B < 2 ^ 6
 
 /-- The magnitudes of a 32-bit division: `|a|` and `|d|` are the quotient and the remainder of
 `|c|` by `|b|`, on 32 bits. -/
-theorem div_core32 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 32) (hB : B < 2 ^ 32) (hC : C < 2 ^ 32)
+lemma div_core32 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 32) (hB : B < 2 ^ 32) (hC : C < 2 ^ 32)
     (hD : D < 2 ^ 32) (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1)
     (sD : nr = 1 → 2 ^ 31 ≤ D) (sB : nb = 1 → 2 ^ 31 ≤ B)
     (hlt : aluResult 64 (cmpOp nr nb) (D + 2 ^ 32 * (nr * (2 ^ 32 - 1)))
@@ -234,7 +234,7 @@ theorem div_core32 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 32) (hB : B < 2 ^ 3
   mag_div (mag_identity32 hA hB hC hD hna hnb hnp hnr h) (lt_mag32 hD hB hnr hnb sD sB hlt)
 
 /-- `sext32` of a 32-bit value is the value plus all ones above it, if its top bit is set. -/
-theorem sext32_of_bit {x s : ℕ} (hx : x < 2 ^ 32) (hs : s ≤ 1) (h : s = 1 ↔ 2 ^ 31 ≤ x) :
+lemma sext32_of_bit {x s : ℕ} (hx : x < 2 ^ 32) (hs : s ≤ 1) (h : s = 1 ↔ 2 ^ 31 ≤ x) :
     x + 2 ^ 32 * (s * (2 ^ 32 - 1)) = sext32 x := by
   unfold sext32
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hs with rfl | rfl
@@ -246,7 +246,7 @@ flags, what the constraints say of a division by zero, of `MIN / -1`, of a non-z
 a zero quotient or remainder, the remainder check and the chunk equations, the result the row puts
 on the bus (the quotient `a` or the remainder `d`) is what ZisK computes on the dividend `c` and
 the divisor `b`, and its flag says whether it divides by zero. -/
-theorem div_result64 {op na nb np nr md dz dov rz remz A B C D : ℕ}
+lemma div_result64 {op na nb np nr md dz dov rz remz A B C D : ℕ}
     (hA : A < 2 ^ 64) (hB : B < 2 ^ 64) (hC : C < 2 ^ 64) (hD : D < 2 ^ 64)
     (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1) (hdz : dz ≤ 1) (hdov : dov ≤ 1)
     (hrz : rz ≤ 1) (hremz : remz ≤ 1)
@@ -356,7 +356,7 @@ theorem div_result64 {op na nb np nr md dz dov rz remz A B C D : ℕ}
 dividend, the divisor, the quotient and the remainder are 0 by the constraints. The result on the
 bus is the quotient or the remainder, sign-extended as `sext` says, which the table ties to its
 top bit. -/
-theorem div_result32 {op na nb np nr sext md dz dov rz remz Alo Blo Clo Dlo : ℕ}
+lemma div_result32 {op na nb np nr sext md dz dov rz remz Alo Blo Clo Dlo : ℕ}
     (hAlo : Alo < 2 ^ 32) (hBlo : Blo < 2 ^ 32) (hClo : Clo < 2 ^ 32) (hDlo : Dlo < 2 ^ 32)
     (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hnr : nr ≤ 1) (hsext : sext ≤ 1) (hmdb : md ≤ 1)
     (hdz : dz ≤ 1)

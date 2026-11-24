@@ -27,12 +27,12 @@ def msgOn (t : BusTerm) (env : Env F) (i : ℕ) {n : ℕ} (h : t.msg.length = n)
   ⟨(t.msg.map (·.eval env i)).toArray, by simpa using h⟩
 
 /-- Entry `k` of the message is expression `k` of the bus term, evaluated. -/
-@[simp] theorem msgOn_getElem (t : BusTerm) (env : Env F) (i : ℕ) {n : ℕ} (h : t.msg.length = n)
+@[simp] lemma msgOn_getElem (t : BusTerm) (env : Env F) (i : ℕ) {n : ℕ} (h : t.msg.length = n)
     (k : ℕ) (hk : k < n) : (t.msgOn env i h)[k] = (t.msg[k]'(by omega)).eval env i := by
   simp [msgOn]
 
 /-- A pull whose selector is 0 or 1 adds no requirement: its multiplicity is `0` or `-1`. -/
-theorem assumes_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .assumes)
+lemma assumes_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .assumes)
     (hsel : t.mult.eval env i = 0 ∨ t.mult.eval env i = 1) :
     (t.eval env i).Requirements (channels t.busId) publics := by
   rw [h]
@@ -41,7 +41,7 @@ theorem assumes_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .as
   rcases hsel with hs | hs <;> simp_all
 
 /-- A pull whose selector is 1 is guaranteed its channel's predicate on its message. -/
-theorem assumes_guarantees (h : channels t.busId = c.toRaw) (hk : t.kind = .assumes)
+lemma assumes_guarantees (h : channels t.busId = c.toRaw) (hk : t.kind = .assumes)
     (hsel : t.mult.eval env i = 1) (hsize : t.msg.length = c.arity)
     (g : (t.eval env i).Guarantees (channels t.busId) publics) :
     c.Predicate publics (t.msgOn env i hsize) := by
@@ -51,7 +51,7 @@ theorem assumes_guarantees (h : channels t.busId = c.toRaw) (hk : t.kind = .assu
 
 /-- A push meets its requirement if its channel's predicate holds on its message wherever its
 multiplicity is not 0. -/
-theorem proves_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .proves)
+lemma proves_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .proves)
     (hsize : t.msg.length = c.arity)
     (hp : t.mult.eval env i ≠ 0 → c.Predicate publics (t.msgOn env i hsize)) :
     (t.eval env i).Requirements (channels t.busId) publics := by
@@ -61,7 +61,7 @@ theorem proves_requirements (h : channels t.busId = c.toRaw) (hk : t.kind = .pro
 
 /-- On a channel that only counts, whose predicate is `True`, an interaction adds no
 requirement. -/
-theorem counted_requirements {name : String} {n : ℕ}
+lemma counted_requirements {name : String} {n : ℕ}
     (h : channels t.busId = (Channel.counted name n).toRaw) :
     (t.eval env i).Requirements (channels t.busId) publics := by
   rw [h]

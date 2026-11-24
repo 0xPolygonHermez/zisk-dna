@@ -44,7 +44,7 @@ def ClockInv (M : ℕ) (P : List (ℕ × ZMod p)) (y : ℕ × ZMod p) (c k : ℕ
   (crossed = false → ∀ x ∈ P, x.1 = y.1 → ∃ e : ℕ, 0 < e ∧ e ≤ c ∧ x.2 = y.2 - (e : ZMod p))
 
 /-- The value of `a - e`, for `e < p`: `a - e` if that is a number, and `p + a - e` otherwise. -/
-theorem val_sub_natCast [NeZero p] (a : ZMod p) {e : ℕ} (he : e < p) :
+lemma val_sub_natCast [NeZero p] (a : ZMod p) {e : ℕ} (he : e < p) :
     (e ≤ a.val ∧ (a - (e : ZMod p)).val = a.val - e) ∨
       (a.val < e ∧ (a - (e : ZMod p)).val = p + a.val - e) := by
   have ha := ZMod.val_lt a
@@ -60,17 +60,17 @@ theorem val_sub_natCast [NeZero p] (a : ZMod p) {e : ℕ} (he : e < p) :
     exact ⟨by omega, by rw [show a.val + p - e = p + a.val - e by omega]; exact Nat.mod_eq_of_lt (by omega)⟩
 
 /-- The value of `a + n`, for `a.val + n < p`. -/
-theorem val_add_natCast [NeZero p] (a : ZMod p) {n : ℕ} (h : a.val + n < p) :
+lemma val_add_natCast [NeZero p] (a : ZMod p) {n : ℕ} (h : a.val + n < p) :
     (a + (n : ZMod p)).val = a.val + n := by
   rw [show a + (n : ZMod p) = ((a.val + n : ℕ) : ZMod p) by push_cast; simp, ZMod.val_natCast,
     Nat.mod_eq_of_lt h]
 
 /-- The first access: nothing before it. -/
-theorem ClockInv.start (M : ℕ) (y : ℕ × ZMod p) : ClockInv M [] y 0 0 false := by
+lemma ClockInv.start (M : ℕ) (y : ℕ × ZMod p) : ClockInv M [] y 0 0 false := by
   simp [ClockInv]
 
 /-- **One more access.** -/
-theorem ClockInv.next [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) {P : List (ℕ × ZMod p)}
+lemma ClockInv.next [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) {P : List (ℕ × ZMod p)}
     {y z : ℕ × ZMod p} {c k : ℕ} {b : Bool} (h : ClockInv M P y c k b) (hk : k + 1 ≤ M)
     (hf : StepFollows y z) :
     ∃ c' b', ClockInv M (P ++ [y]) z c' (k + 1) b' := by
@@ -142,7 +142,7 @@ theorem ClockInv.next [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) {P : L
       rcases fwd x hx hxz with h | h <;> rw [e] at h <;> omega
 
 /-- **The end of a segment**, at a step below `2³⁸`: the run there has crossed it. -/
-theorem ClockInv.cross [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) {P : List (ℕ × ZMod p)}
+lemma ClockInv.cross [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) {P : List (ℕ × ZMod p)}
     {y : ℕ × ZMod p} {c k : ℕ} {b : Bool} (h : ClockInv M P y c k b) (hk : k ≤ M)
     (hy : y.2.val < 2 ^ 38) : ClockInv M P y 0 0 true := by
   obtain ⟨hpw, hle, hc, hT, hF⟩ := h
@@ -155,7 +155,7 @@ theorem ClockInv.cross [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) {P : 
   · exact (hT rfl).2 x hx hxy
 
 /-- A run of accesses within a segment of at most `M`. -/
-theorem ClockInv.run [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) :
+lemma ClockInv.run [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) :
     ∀ (seg P : List (ℕ × ZMod p)) (y : ℕ × ZMod p) (c k : ℕ) (b : Bool), ClockInv M P y c k b →
       k + seg.length ≤ M → (y :: seg).IsChain StepFollows →
       ∃ P' z c' k' b', P' ++ [z] = P ++ y :: seg ∧ (y :: seg).getLast? = some z ∧ k' ≤ M ∧
@@ -173,7 +173,7 @@ theorem ClockInv.run [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) :
       hk', h''⟩
 
 /-- Segments after the end of one, from a crossed run. -/
-theorem ClockInv.segs [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) :
+lemma ClockInv.segs [NeZero p] {M : ℕ} (hp : M * 2 ^ 39 + 2 ^ 40 < p) :
     ∀ (S : List (List (ℕ × ZMod p))), (∀ seg ∈ S, seg.length ≤ M) →
       (∀ seg ∈ S, ∀ e ∈ seg.getLast?, e.2.val < 2 ^ 38) →
       ∀ (P : List (ℕ × ZMod p)) (y : ℕ × ZMod p), ClockInv M P y 0 0 true →

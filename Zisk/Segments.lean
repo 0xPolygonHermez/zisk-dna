@@ -26,7 +26,7 @@ open Main
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
 /-- How many times `m` is among the images of `l`: how many of its elements `f` maps to `m`. -/
-theorem count_map_eq_countP {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+lemma count_map_eq_countP {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
     (f : α → β) (m : β) : (l.map f).count m = l.countP fun a => f a = m := by
   rw [List.count_eq_countP, List.countP_map]
   apply List.countP_congr
@@ -34,7 +34,7 @@ theorem count_map_eq_countP {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq 
   simp
 
 /-- How many times `m` is among the images of the elements of `l` that `c` does not drop. -/
-theorem count_flatMap_ite {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+lemma count_flatMap_ite {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
     (c : α → Prop) [DecidablePred c] (f : α → β) (m : β) :
     (l.flatMap fun a => if c a then [] else [f a]).count m =
       l.countP fun a => decide (c a) = false ∧ f a = m := by
@@ -54,7 +54,7 @@ def segEndMsg (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) := #[0, 1, b.1, 
 
 /-- What a Main instance of an accepted proof establishes: its spec and its constraints, with the
 proof's public inputs. -/
-theorem ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+lemma ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
@@ -220,7 +220,7 @@ def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) :
 
 /-- What a Mem instance of an accepted proof establishes: its range bounds, the bound on the step
 it hands on, and its constraints; `ziskSystem_mem_bounds` also gives its region. -/
-theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+lemma ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
@@ -368,7 +368,7 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
 `M · 2³⁹ + 2⁴⁰ < p`, if the selected rows of its Mem instances have addresses below `2³²`, which the
 region checks give, then in the order of the Mem segments no address repeats a step: Mem holds at
 most one access per address and step. -/
-theorem ziskSystem_memClock (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+lemma ziskSystem_memClock (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)

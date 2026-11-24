@@ -173,7 +173,7 @@ def binaryExtensionTable : Channel (ZMod p) where
   lookupAssumes BINARY_EXTENSION_TABLE_BUS_ID [op, oaf, a, b, c0, c1]
 
 /-- What a lookup lets its AIR assume: the message is a row of the table. -/
-theorem extLookup_guarantees {channels : Channels (ZMod p)}
+lemma extLookup_guarantees {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     {op oaf a b c0 c1 : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((extLookup op oaf a b c0 c1).eval env i).Guarantees
@@ -184,7 +184,7 @@ theorem extLookup_guarantees {channels : Channels (ZMod p)}
     BusTerm.assumes_guarantees (t := extLookup ..) h_table rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
-theorem extLookup_requirements {channels : Channels (ZMod p)}
+lemma extLookup_requirements {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (op oaf a b c0 c1 : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((extLookup op oaf a b c0 c1).eval env i).Requirements
@@ -233,13 +233,13 @@ def binaryExtensionTableAir : Air where
     .fixed 3 0, .fixed 4 0, .fixed 5 0] (.witness 0 0)]
 
 /-- Every operation of the table is below `2⁷`. -/
-theorem extOps_lt {op : ℕ} (h : op ∈ extOps) : op < 2 ^ 7 := by
+lemma extOps_lt {op : ℕ} (h : op ∈ extOps) : op < 2 ^ 7 := by
   simp only [extOps, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
     h | h | h | h | h | h | h | h <;> subst h <;> decide
 
 /-- The family of an operation is at most 8. -/
-theorem extFlags_le (op : ℕ) : extFlags op ≤ 8 := by
+lemma extFlags_le (op : ℕ) : extFlags op ≤ 8 := by
   unfold extFlags; split_ifs <;> omega
 
 /-- The table is sound in every system that gives its bus the meaning `binaryExtensionTable`: row

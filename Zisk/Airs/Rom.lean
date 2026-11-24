@@ -152,7 +152,7 @@ def Program.at (prog : Program) (pc : ZMod p) : Instr :=
 
 /-- When no two rows share an address, the instruction at the address of row `r` is that of row
 `r`. -/
-theorem Program.at_eq (prog : Program)
+lemma Program.at_eq (prog : Program)
     (haddr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s)
     {r : ℕ} (hr : r < prog.size) {pc : ZMod p} (h : (prog.addr r : ZMod p) = pc) :
     prog.at pc = prog.instr r := by
@@ -185,7 +185,7 @@ def romChannel (prog : Program) : Channel (ZMod p) where
 /-! ## Reading an instruction -/
 
 /-- A 64-bit immediate, split in two 32-bit limbs, is what they stand for. -/
-theorem limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
+lemma limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
     limbs ((n % 2 ^ 32 : ℕ) : ZMod p) ((n / 2 ^ 32 : ℕ) : ZMod p) = n ∧
       ((n % 2 ^ 32 : ℕ) : ZMod p).val < 2 ^ 32 ∧ ((n / 2 ^ 32 : ℕ) : ZMod p).val < 2 ^ 32 := by
   have hlo : n % 2 ^ 32 < 2 ^ 32 := Nat.mod_lt _ (by norm_num)
@@ -194,7 +194,7 @@ theorem limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
   exact ⟨Nat.mod_add_div n (2 ^ 32), hlo, hhi⟩
 
 /-- Unpacking `rom_flags`: boolean flags packed one per bit are the instruction's flags. -/
-theorem Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
+lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
     {x1 x2 x3 x4 x5 x6 x7 x8 x9 : ZMod p}
     (h1 : x1 * (1 - x1) = 0) (h2 : x2 * (1 - x2) = 0) (h3 : x3 * (1 - x3) = 0)
     (h4 : x4 * (1 - x4) = 0) (h5 : x5 * (1 - x5) = 0) (h6 : x6 * (1 - x6) = 0)
@@ -256,7 +256,7 @@ store_offset, jmp_offset1, jmp_offset2, rom_flags])` -/
   lookupAssumes ROM_BUS_ID [pc, aImm0, aImm1, bImm0, bImm1, width, op, store, jmp1, jmp2, flags]
 
 /-- What a ROM lookup lets its AIR assume: its fields are a row of the program. -/
-theorem romLookup_guarantees {prog : Program} {channels : Channels (ZMod p)}
+lemma romLookup_guarantees {prog : Program} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
     {pc aImm0 aImm1 bImm0 bImm1 width op store jmp1 jmp2 flags : Expr} {env : Env (ZMod p)}
     {i : ℕ} {publics : ℕ → ZMod p}
@@ -276,7 +276,7 @@ theorem romLookup_guarantees {prog : Program} {channels : Channels (ZMod p)}
   simpa [romChannel] using BusTerm.assumes_guarantees (t := romLookup ..) h_rom rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
-theorem romLookup_requirements {prog : Program} {channels : Channels (ZMod p)}
+lemma romLookup_requirements {prog : Program} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
     (pc aImm0 aImm1 bImm0 bImm1 width op store jmp1 jmp2 flags : Expr) (env : Env (ZMod p)) (i : ℕ)
     {publics : ℕ → ZMod p} :

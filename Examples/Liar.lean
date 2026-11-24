@@ -187,7 +187,7 @@ def witness : (liarSystem isPrime).system.Witness (ZMod 5) where
   instances k := if k.val = 0 then [liarInst] else [consumerInst]
 
 /-- Everything on the bus: the Liar's pull and push of `[4]`, then the Consumer's pull. -/
-theorem witness_interactions :
+lemma witness_interactions :
     witness.interactions (fun _ => 0) =
       [⟨LIAR_BUS_ID, -1 * 1, #[4]⟩, ⟨LIAR_BUS_ID, 1 * 2, #[4]⟩, ⟨LIAR_BUS_ID, -1 * 1, #[4]⟩] := by
   simp [System.Witness.interactions, System.Witness.airInteractions, System.globalInteractions,
@@ -198,7 +198,7 @@ theorem witness_interactions :
 
 /-- The verifier accepts it: neither AIR has constraints, and on `[4]` the multiplicities add up
 to `-1 + 2 - 1 = 0`. -/
-theorem witness_accepts : (liarSystem isPrime).system.Accepts (fun _ => 0) witness := by
+lemma witness_accepts : (liarSystem isPrime).system.Accepts (fun _ => 0) witness := by
   refine ⟨?_, ?_⟩
   · -- neither AIR has constraints
     intro k inst _ c hc
@@ -222,7 +222,7 @@ def consumerIndex : Fin (liarSystem isPrime).system.airs.length :=
   ⟨1, by simp [FormalSystem.system, liarSystem]⟩
 
 /-- In the accepted witness, the Consumer believes that 4 is prime. -/
-theorem consumer_believes_four_is_prime : ¬ ConsumerSpec isPrime (fun _ => 0) consumerInst := by
+lemma consumer_believes_four_is_prime : ¬ ConsumerSpec isPrime (fun _ => 0) consumerInst := by
   intro h
   have := h 0 (by simp [consumerAir])
   exact absurd this (by decide)

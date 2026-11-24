@@ -209,23 +209,23 @@ def load8 (mem : ℕ → ℕ) (a : ℕ) : ℕ := loadN mem a 8
 def store8 (mem : ℕ → ℕ) (a v : ℕ) : ℕ → ℕ := storeN mem a v 8
 
 /-- Storing `w` bytes keeps every byte a byte. -/
-theorem storeN_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a v w x : ℕ) : storeN mem a v w x < 256 := by
+lemma storeN_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a v w x : ℕ) : storeN mem a v w x < 256 := by
   unfold storeN
   split_ifs
   · exact Nat.mod_lt _ (by norm_num)
   · exact h x
 
 /-- A word of bytes is below `2⁶⁴`. -/
-theorem load8_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) : load8 mem a < 2 ^ 64 := by
+lemma load8_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) : load8 mem a < 2 ^ 64 := by
   rw [load8, loadN, ← bytesN_eq_sum (fun k => mem (a + k)) 8]
   exact bytesN_lt fun k _ => h _
 
 /-- Storing a word keeps every byte a byte. -/
-theorem store8_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a v x : ℕ) : store8 mem a v x < 256 :=
+lemma store8_lt {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a v x : ℕ) : store8 mem a v x < 256 :=
   storeN_lt h a v 8 x
 
 /-- The word just stored is read back. -/
-theorem load8_store8_self (mem : ℕ → ℕ) (a : ℕ) {v : ℕ} (hv : v < 2 ^ 64) :
+lemma load8_store8_self (mem : ℕ → ℕ) (a : ℕ) {v : ℕ} (hv : v < 2 ^ 64) :
     load8 (store8 mem a v) a = v := by
   have e : load8 (store8 mem a v) a = bytesN (fun k => v / 256 ^ k % 256) 8 := by
     rw [load8, loadN, bytesN_eq_sum]
@@ -235,7 +235,7 @@ theorem load8_store8_self (mem : ℕ → ℕ) (a : ℕ) {v : ℕ} (hv : v < 2 ^ 
   rw [e, bytesN_bytes, Nat.mod_eq_of_lt (by norm_num; omega)]
 
 /-- A word stored elsewhere leaves the word at `b` alone. -/
-theorem load8_store8_of_disjoint (mem : ℕ → ℕ) {a b : ℕ} (v : ℕ) (h : a + 8 ≤ b ∨ b + 8 ≤ a) :
+lemma load8_store8_of_disjoint (mem : ℕ → ℕ) {a b : ℕ} (v : ℕ) (h : a + 8 ≤ b ∨ b + 8 ≤ a) :
     load8 (store8 mem a v) b = load8 mem b := by
   unfold load8 loadN
   refine Finset.sum_congr rfl fun k hk => ?_
@@ -243,7 +243,7 @@ theorem load8_store8_of_disjoint (mem : ℕ → ℕ) {a b : ℕ} (v : ℕ) (h : 
   rw [store8, storeN, ite_eq_right (show ¬ (a ≤ b + k ∧ b + k < a + 8) by omega)]
 
 /-- A value stored elsewhere leaves the word at `b` alone. -/
-theorem load8_storeN_of_disjoint (mem : ℕ → ℕ) {a b w : ℕ} (v : ℕ) (h : a + w ≤ b ∨ b + 8 ≤ a) :
+lemma load8_storeN_of_disjoint (mem : ℕ → ℕ) {a b w : ℕ} (v : ℕ) (h : a + w ≤ b ∨ b + 8 ≤ a) :
     load8 (storeN mem a v w) b = load8 mem b := by
   unfold load8 loadN
   refine Finset.sum_congr rfl fun k hk => ?_
@@ -251,11 +251,11 @@ theorem load8_storeN_of_disjoint (mem : ℕ → ℕ) {a b w : ℕ} (v : ℕ) (h 
   rw [storeN, ite_eq_right (show ¬ (a ≤ b + k ∧ b + k < a + w) by omega)]
 
 /-- The word of bytes from `a` as `bytesN`. -/
-theorem load8_eq_bytesN (mem : ℕ → ℕ) (a : ℕ) : load8 mem a = bytesN (fun k => mem (a + k)) 8 := by
+lemma load8_eq_bytesN (mem : ℕ → ℕ) (a : ℕ) : load8 mem a = bytesN (fun k => mem (a + k)) 8 := by
   rw [load8, loadN, bytesN_eq_sum]
 
 /-- Byte `o` of the word from `a` is the byte at `a + o`. -/
-theorem load8_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o : ℕ} (ho : o < 8) :
+lemma load8_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o : ℕ} (ho : o < 8) :
     load8 mem a / 256 ^ o % 256 = mem (a + o) := by
   rw [load8_eq_bytesN]
   have := bytesN_window (x := fun k => mem (a + k)) (n := 8) (o := o) (w := 1)
@@ -263,7 +263,7 @@ theorem load8_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o : �
   simpa [bytesN, Nat.add_assoc] using this
 
 /-- Storing the byte `c` at `a + o` changes the word from `a` by its byte `o`. -/
-theorem load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o c : ℕ} (ho : o < 8)
+lemma load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {o c : ℕ} (ho : o < 8)
     (hc : c < 256) :
     load8 (storeN mem (a + o) c 1) a + load8 mem a / 256 ^ o % 256 * 256 ^ o =
       load8 mem a + c * 256 ^ o := by
@@ -702,11 +702,11 @@ variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : �
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The first fixed column of Main is `SEGMENT_L1`, `1` on the first row only. -/
-theorem hL1 : (mainAir N).fixed[0]? = some firstRow := rfl
+lemma hL1 : (mainAir N).fixed[0]? = some firstRow := rfl
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- What `previous_c` reads on row `i`. -/
-theorem eval_previousC {k : ℕ} (hi : i < N) :
+lemma eval_previousC {k : ℕ} (hi : i < N) :
     (previousC k).eval ((mainAir N).env publics inst) i = prevCVal inst i k := by
   cases i with
   | zero =>
@@ -719,7 +719,7 @@ theorem eval_previousC {k : ℕ} (hi : i < N) :
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- What `expected_current_pc` reads on row `i + 1`: `next_pc` on row `i`. -/
-theorem eval_expectedPc (hi : i + 1 < N) :
+lemma eval_expectedPc (hi : i + 1 < N) :
     expectedPc.eval ((mainAir N).env publics inst) (i + 1) = nextPcVal inst i := by
   simp [expectedPc, setPcPrev, cPrev, jmp1Prev, jmp2Prev, pcPrev, flagPrev, nextPcVal, setPcVal,
     cVal, jmp1Val, jmp2Val, pcVal, flagVal,
@@ -727,26 +727,26 @@ theorem eval_expectedPc (hi : i + 1 < N) :
 
 omit [Fact (2 ^ 36 < p)] in
 /-- `SEGMENT_L1` on the first row. -/
-theorem eval_L1_first (hN : 0 < N) : L1.eval ((mainAir N).env publics inst) 0 = 1 := by
+lemma eval_L1_first (hN : 0 < N) : L1.eval ((mainAir N).env publics inst) 0 = 1 := by
   rw [L1, eval_firstRow hL1 (show 0 < (mainAir N).N from hN)]
   simp
 
 omit [Fact (2 ^ 36 < p)] in
 /-- `SEGMENT_LAST` on the last row. -/
-theorem eval_LN_last (hN : 0 < N) : LN.eval ((mainAir N).env publics inst) (N - 1) = 1 := by
+lemma eval_LN_last (hN : 0 < N) : LN.eval ((mainAir N).env publics inst) (N - 1) = 1 := by
   rw [LN, eval_firstRow_next hL1 (show N - 1 < (mainAir N).N by simp [mainAir]; omega)]
   simp [mainAir]
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- What `next_pc` reads on row `i`. -/
-theorem eval_nextPc
+lemma eval_nextPc
     (hi : i < N) : nextPc.eval ((mainAir N).env publics inst) i = nextPcVal inst i := by
   simp [nextPc, nextPcVal, c, pc, flag, setPc, jmp1, jmp2, cVal, pcVal, flagVal, setPcVal,
     jmp1Val, jmp2Val, Air.eval_witness_cur _ _ (show i < (mainAir N).N from hi)]
 
 omit [Fact (2 ^ 36 < p)] in
 /-- A boolean column is 0 or 1. -/
-theorem eval_bool {x : Expr} (hc : (mainAir N).ConstraintsHold publics inst)
+lemma eval_bool {x : Expr} (hc : (mainAir N).ConstraintsHold publics inst)
     (hx : boolean x ∈ (mainAir N).constraints) (hi : i < N) :
     x.eval ((mainAir N).env publics inst) i = 0 ∨ x.eval ((mainAir N).env publics inst) i = 1 := by
   have e := hc _ hx i hi
@@ -758,13 +758,13 @@ theorem eval_bool {x : Expr} (hc : (mainAir N).ConstraintsHold publics inst)
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- What `STEP` reads on row `i`. -/
-theorem eval_step
+lemma eval_step
     (hi : i < N) : (step N).eval ((mainAir N).env publics inst) i = stepVal N inst i := by
   simp [step, segmentNumber, segStep, stepVal, Air.env, mainAir, rowAt_zero hi]
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The operation is pulled with selector `is_external_op`: 0 or 1. -/
-theorem assumeOp_sel (hc : (mainAir N).ConstraintsHold publics inst) (hi : i < N) :
+lemma assumeOp_sel (hc : (mainAir N).ConstraintsHold publics inst) (hi : i < N) :
     assumeOp.mult.eval ((mainAir N).env publics inst) i = 0 ∨
       assumeOp.mult.eval ((mainAir N).env publics inst) i = 1 :=
   eval_bool hc (x := isExternalOp) (by simp [mainAir]) hi
@@ -776,7 +776,7 @@ end Main
 omit [Fact (2 ^ 36 < p)] in
 /-- An operand is read from where the instruction says: its 64-bit immediate, a word of memory, or
 the previous result. Either way it is 32-bit limbs, if the previous result and the word are. -/
-theorem operand_src {srcImm srcMem : Bool} {imm m : ℕ} (hp : 2 ^ 32 < p) (himm : imm < 2 ^ 64)
+lemma operand_src {srcImm srcMem : Bool} {imm m : ℕ} (hp : 2 ^ 32 < p) (himm : imm < 2 ^ 64)
     (hexcl : srcImm = true → srcMem = false)
     {sI sM x0 x1 i0 i1 c0 c1 : ZMod p} (hsI : sI = (srcImm.toNat : ZMod p))
     (hsM : sM = (srcMem.toNat : ZMod p))
@@ -806,7 +806,7 @@ theorem operand_src {srcImm srcMem : Bool} {imm m : ℕ} (hp : 2 ^ 32 < p) (himm
 omit [Fact (2 ^ 36 < p)] in
 /-- An indirect address read as a number: if `offset + a` is, in the field, a number below `2³²`,
 then it is that number, `a + offset` without wrapping. -/
-theorem indAddr_of_field (hp : 2 ^ 34 < p) {a X : ℕ} {off : ℤ} (ha : a < 2 ^ 32)
+lemma indAddr_of_field (hp : 2 ^ 34 < p) {a X : ℕ} {off : ℤ} (ha : a < 2 ^ 32)
     (hoff : off.natAbs < 2 ^ 32) (hX : X < 2 ^ 32)
     (h : (off : ZMod p) + (a : ZMod p) = (X : ZMod p)) : indAddr a off = X := by
   have e := intCast_inj (p := p) (a := (a : ℤ) + off) (b := X) (by push_cast; linear_combination h)
@@ -1055,7 +1055,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
 open Main in
 /-- Row `i` of an instance reads the instruction at its program counter, a valid one, from its
 constraints and its guarantee on the ROM bus. -/
-theorem mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
+lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
     (hc : (mainAir N).ConstraintsHold publics inst)
@@ -1110,8 +1110,7 @@ theorem mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
 /-! ## What an instance establishes -/
 
 open Main in
-/-- What an instance of Main establishes about its rows, with the public inputs `publics`, when the
-ROM bus means the ROM of `prog`. -/
+/-- What an instance of Main establishes about its rows when the ROM bus means the ROM of `prog`. -/
 structure MainSpec (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
     Prop where
   /-- Every row is one step of the machine, from any memory its loads agree with: from its program
@@ -1149,7 +1148,7 @@ structure MainSpec (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (inst :
 open Main in
 /-- The rows of an instance, from its constraints and its guarantees on the operation bus, the
 segment number's range bus and the ROM bus. -/
-theorem mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
+lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
@@ -1214,7 +1213,7 @@ open Main
 variable {N : ℕ}
 
 /-- The segment number after one below `MAX_STEPS` does not wrap around. -/
-theorem val_segment_succ {s : ZMod p} (hs : s.val < MAX_STEPS) : (s + 1).val = s.val + 1 := by
+lemma val_segment_succ {s : ZMod p} (hs : s.val < MAX_STEPS) : (s + 1).val = s.val + 1 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   simp only [MAX_STEPS, MAIN_STEP_BITS] at hs
   have e : s + 1 = ((s.val + 1 : ℕ) : ZMod p) := by
@@ -1223,14 +1222,14 @@ theorem val_segment_succ {s : ZMod p} (hs : s.val < MAX_STEPS) : (s + 1).val = s
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A segment number in range is below `MAX_STEPS`. -/
-theorem segment_lt_max {s : ℕ} (hs : s ≤ MAX_STEPS / N - 1) : s < MAX_STEPS := by
+lemma segment_lt_max {s : ℕ} (hs : s ≤ MAX_STEPS / N - 1) : s < MAX_STEPS := by
   have := Nat.div_le_self MAX_STEPS N
   have : 0 < MAX_STEPS := by simp [MAX_STEPS]
   omega
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A segment whose number is in range ends after at most `MAX_STEPS` steps. -/
-theorem steps_le_max (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) {s : ℕ}
+lemma steps_le_max (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) {s : ℕ}
     (hs : s ≤ MAX_STEPS / N - 1) : s * N + N ≤ MAX_STEPS := by
   have h1 : 1 ≤ MAX_STEPS / N := (Nat.one_le_div_iff hN).2 hN_max
   calc s * N + N = (s + 1) * N := by ring
@@ -1247,7 +1246,7 @@ variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {x : In
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- Every interaction of Main on the operation bus is its operation pull, on some row. -/
-theorem mainAir_mem_operation (hx : x ∈ (mainAir N).interactions publics inst)
+lemma mainAir_mem_operation (hx : x ∈ (mainAir N).interactions publics inst)
     (h_bus : x.busId = OPERATION_BUS_ID) :
     ∃ j < N, x = assumeOp.eval ((mainAir N).env publics inst) j := by
   obtain ⟨t, ht, ⟨hscope, j, hj, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
@@ -1266,7 +1265,7 @@ theorem mainAir_mem_operation (hx : x ∈ (mainAir N).interactions publics inst)
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- Every interaction of Main on the continuation bus is its start pull or its end push. -/
-theorem mainAir_mem_continuation (hx : x ∈ (mainAir N).interactions publics inst)
+lemma mainAir_mem_continuation (hx : x ∈ (mainAir N).interactions publics inst)
     (h_bus : x.busId = MAIN_CONTINUATION_BUS_ID) :
     x = pullStart.eval ((mainAir N).env publics inst) 0 ∨ x =
         pushEnd.eval ((mainAir N).env publics inst) 0 := by
@@ -1285,7 +1284,7 @@ theorem mainAir_mem_continuation (hx : x ∈ (mainAir N).interactions publics in
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- Every interaction of Main on the memory bus is the load of `a`, the load of `b` or the store
 of `c`, on some row. -/
-theorem mainAir_mem_memory (hx : x ∈ (mainAir N).interactions publics inst)
+lemma mainAir_mem_memory (hx : x ∈ (mainAir N).interactions publics inst)
     (h_bus : x.busId = MEMORY_BUS_ID) :
     ∃ j < N, x = (loadA N).eval ((mainAir N).env publics inst) j ∨
       x = (loadB N).eval ((mainAir N).env publics inst) j ∨ x =
@@ -1310,7 +1309,7 @@ omit [Fact (2 ^ 36 < p)] in
 /-- Main's interactions, on any row and once per instance, add no requirement on the buses it
 uses, given its constraints: its pulls have selectors 0 or 1, and the memory and continuation
 buses only count. -/
-theorem mainAir_requirements (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
+lemma mainAir_requirements (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
@@ -1412,14 +1411,14 @@ open Main
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The row terms of Main. -/
-theorem mainAir_rowTerms :
+lemma mainAir_rowTerms :
     (mainAir N).rowTerms = [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom,
       loadA N, loadB N, storeC N] := by
   simp [Air.rowTerms, mainAir, assumeOp, readRom, loadA, loadB, storeC, pullStart, pushEnd]
 
 omit [Fact (2 ^ 36 < p)] in
 /-- What the `k`-th memory step reads on row `i`. -/
-theorem eval_memStep {i : ℕ} (hi : i < N) (k : ℕ) :
+lemma eval_memStep {i : ℕ} (hi : i < N) (k : ℕ) :
     (Mem.mainStepToMemStep (step N) k).eval ((mainAir N).env publics inst) i =
       (memStepVal N inst i k : ZMod p) := by
   rw [Mem.mainStepToMemStep, Expr.eval_add', Expr.eval_add', Expr.eval_mul', eval_step hi]
@@ -1428,7 +1427,7 @@ theorem eval_memStep {i : ℕ} (hi : i < N) (k : ℕ) :
 omit [Fact (2 ^ 36 < p)] in
 /-- On a row that reads a valid instruction, `b` comes from at most one place in memory, and `c`
 goes to at most one: their selectors are 0 or 1. -/
-theorem sel_bits {prog : Program} {i : ℕ} (hr : RowReads prog inst i) :
+lemma sel_bits {prog : Program} {i : ℕ} (hr : RowReads prog inst i) :
     (bSrcMemVal inst i + bSrcIndVal inst i = 0 ∨ bSrcMemVal inst i + bSrcIndVal inst i = 1) ∧
     (storeMemVal inst i + storeIndVal inst i = 0 ∨ storeMemVal inst i + storeIndVal inst i = 1) := by
   obtain ⟨hv, -, -, -, hBM, hSM, -, -, -, hBI, hSI, -⟩ := hr
@@ -1442,7 +1441,7 @@ theorem sel_bits {prog : Program} {i : ℕ} (hr : RowReads prog inst i) :
     · simp [hv.storeKind h]
 
 /-- On one row, Main pulls its accesses from the memory bus, and pushes nothing there. -/
-theorem mainAir_countP_row_memory {prog : Program}
+lemma mainAir_countP_row_memory {prog : Program}
     (hc : (mainAir N).ConstraintsHold publics inst) {i : ℕ}
     (hi : i < N) (hr : RowReads prog inst i) (m : Array (ZMod p)) :
     ((mainAir N).rowInteractions publics inst i).countP
@@ -1485,7 +1484,7 @@ theorem mainAir_countP_row_memory {prog : Program}
 
 omit [Fact (2 ^ 36 < p)] in
 /-- Main's interactions once per instance are on its continuation bus. -/
-theorem mainAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
+lemma mainAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
     (hq : ∀ x, q x = true → x.busId = MEMORY_BUS_ID) :
     ((mainAir N).instanceInteractions publics inst).countP q = 0 := by
   rw [List.countP_eq_zero]
@@ -1496,7 +1495,7 @@ theorem mainAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
   rcases hx with rfl | rfl <;> simp [BusTerm.eval, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID] at this
 
 /-- An instance of Main pulls its accesses from the memory bus, and pushes nothing there. -/
-theorem mainAir_countP_memory {prog : Program} (hc : (mainAir N).ConstraintsHold publics inst)
+lemma mainAir_countP_memory {prog : Program} (hc : (mainAir N).ConstraintsHold publics inst)
     (hr : ∀ i < N, RowReads prog inst i) (m : Array (ZMod p)) :
     ((mainAir N).interactions publics inst).countP
         (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) =
@@ -1526,7 +1525,7 @@ open Main
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A Main instance adds two interactions to the continuation bus: its start pull and its end
 push. -/
-theorem mainAir_countP_continuation (N : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
+lemma mainAir_countP_continuation (N : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
     (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MAIN_CONTINUATION_BUS_ID) :
     ((mainAir N).interactions publics inst).countP q =
       (if q (pullStart.eval ((mainAir N).env publics inst) 0) then 1 else 0) +
@@ -1582,7 +1581,7 @@ open Main
 rows read the ROM, has multiplicities `0`, `1` and `-1` only, and pushes and pulls there what
 `Main.pushes` and `Main.pulls` say. It needs the ROM: that `b` is not loaded both directly and
 indirectly, nor `c` stored both ways, is the program's. -/
-theorem mainAir_ledger {prog : Program} {channels : Channels (ZMod p)}
+lemma mainAir_ledger {prog : Program} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p) {bus : ℕ}
     (hbus : bus ∈ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
     (hc : (mainAir N).ConstraintsHold publics inst)

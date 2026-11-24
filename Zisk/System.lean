@@ -121,29 +121,29 @@ omit [Fact (2 ^ 36 < p)]
 variable {prog : Program}
 
 /-- The bus of the range `[min, max]` means that range. -/
-@[simp] theorem channels_range (min max : ℕ) :
+@[simp] lemma channels_range (min max : ℕ) :
     channels (p := p) prog (rangeBusId min max) = (rangeChannel min max).toRaw := by
   simp [channels, channel]
 
 /-- The operation bus means `operation`. -/
-@[simp] theorem channels_operation :
+@[simp] lemma channels_operation :
     channels (p := p) prog OPERATION_BUS_ID = operation.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show OPERATION_BUS_ID < RANGE_BUS_ID_BASE by decide)]
 
 /-- The binary table bus means `binaryTable`. -/
-@[simp] theorem channels_binaryTable :
+@[simp] lemma channels_binaryTable :
     channels (p := p) prog BINARY_TABLE_BUS_ID = binaryTable.toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show BINARY_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID by decide]
 
 /-- The ROM bus means the ROM of `prog`. -/
-@[simp] theorem channels_rom :
+@[simp] lemma channels_rom :
     channels (p := p) prog ROM_BUS_ID = (romChannel prog).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show ROM_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show ROM_BUS_ID ≠ OPERATION_BUS_ID by decide, show ROM_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide]
 
 /-- Main's continuation bus is counted, as `mainContinuation`. -/
-@[simp] theorem channels_continuation :
+@[simp] lemma channels_continuation :
     channels (p := p) prog MAIN_CONTINUATION_BUS_ID =
       (mainContinuation (p := p)).toRaw := by
   simp [channels, channel,
@@ -153,14 +153,14 @@ variable {prog : Program}
     show MAIN_CONTINUATION_BUS_ID ≠ ROM_BUS_ID by decide]
 
 /-- The memory bus is counted, as `memory`. -/
-@[simp] theorem channels_memory :
+@[simp] lemma channels_memory :
     channels (p := p) prog MEMORY_BUS_ID = (memory (p := p)).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show MEMORY_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show MEMORY_BUS_ID ≠ OPERATION_BUS_ID by decide, show MEMORY_BUS_ID ≠ BINARY_TABLE_BUS_ID by decide,
     show MEMORY_BUS_ID ≠ ROM_BUS_ID by decide, show MEMORY_BUS_ID ≠ MAIN_CONTINUATION_BUS_ID by decide]
 
 /-- Mem's continuation bus is counted, as `memoryContinuation`. -/
-@[simp] theorem channels_memoryContinuation :
+@[simp] lemma channels_memoryContinuation :
     channels (p := p) prog MEMORY_CONTINUATION_BUS_ID =
       (memoryContinuation (p := p)).toRaw := by
   simp [channels, channel,
@@ -172,7 +172,7 @@ variable {prog : Program}
     show MEMORY_CONTINUATION_BUS_ID ≠ MEMORY_BUS_ID by decide]
 
 /-- The arithmetic table bus means `arithTable`. -/
-@[simp] theorem channels_arithTable :
+@[simp] lemma channels_arithTable :
     channels (p := p) prog ARITH_TABLE_BUS_ID = (arithTable (p := p)).toRaw := by
   simp [channels, channel, withRanges_of_lt _ (show ARITH_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show ARITH_TABLE_BUS_ID ≠ OPERATION_BUS_ID by decide,
@@ -183,7 +183,7 @@ variable {prog : Program}
     show ARITH_TABLE_BUS_ID ≠ MEMORY_CONTINUATION_BUS_ID by decide]
 
 /-- The arithmetic range table bus means `arithRange`. -/
-@[simp] theorem channels_arithRange :
+@[simp] lemma channels_arithRange :
     channels (p := p) prog ARITH_RANGE_TABLE_BUS_ID = (arithRange (p := p)).toRaw := by
   simp [channels, channel,
     withRanges_of_lt _ (show ARITH_RANGE_TABLE_BUS_ID < RANGE_BUS_ID_BASE by decide),
@@ -196,7 +196,7 @@ variable {prog : Program}
     show ARITH_RANGE_TABLE_BUS_ID ≠ ARITH_TABLE_BUS_ID by decide]
 
 /-- The binary extension table bus means `binaryExtensionTable`. -/
-@[simp] theorem channels_binaryExtensionTable :
+@[simp] lemma channels_binaryExtensionTable :
     channels (p := p) prog BINARY_EXTENSION_TABLE_BUS_ID =
       (binaryExtensionTable (p := p)).toRaw := by
   simp [channels, channel,
@@ -211,7 +211,7 @@ variable {prog : Program}
     show BINARY_EXTENSION_TABLE_BUS_ID ≠ ARITH_RANGE_TABLE_BUS_ID by decide]
 
 /-- The dual byte bus means `dualByte`. -/
-@[simp] theorem channels_dualByte :
+@[simp] lemma channels_dualByte :
     channels (p := p) prog DUAL_RANGE_BYTE_BUS_ID = (dualByte (p := p)).toRaw := by
   simp [channels, channel,
     withRanges_of_lt _ (show DUAL_RANGE_BYTE_BUS_ID < RANGE_BUS_ID_BASE by decide),
@@ -226,7 +226,7 @@ variable {prog : Program}
     show DUAL_RANGE_BYTE_BUS_ID ≠ BINARY_EXTENSION_TABLE_BUS_ID by decide]
 
 /-- MemAlign's ROM bus means `memAlignRom`. -/
-@[simp] theorem channels_memAlignRom :
+@[simp] lemma channels_memAlignRom :
     channels (p := p) prog MEMORY_ALIGN_ROM_BUS_ID = (memAlignRom (p := p)).toRaw := by
   simp [channels, channel,
     withRanges_of_lt _ (show MEMORY_ALIGN_ROM_BUS_ID < RANGE_BUS_ID_BASE by decide),
@@ -244,15 +244,15 @@ variable {prog : Program}
 end
 
 /-- The binary table bus is not the operation bus. -/
-@[simp] theorem binaryTable_ne_operation : BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID := by decide
+@[simp] lemma binaryTable_ne_operation : BINARY_TABLE_BUS_ID ≠ OPERATION_BUS_ID := by decide
 
 /-- No range bus is the operation bus. -/
-@[simp] theorem rangeBusId_ne_operation (min max : ℕ) : rangeBusId min max ≠ OPERATION_BUS_ID :=
+@[simp] lemma rangeBusId_ne_operation (min max : ℕ) : rangeBusId min max ≠ OPERATION_BUS_ID :=
   rangeBusId_ne_of_lt (by decide) min max
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A bus below the range buses is not a range bus. -/
-theorem eq_rangeBusId_false {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (a b : ℕ) :
+lemma eq_rangeBusId_false {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (a b : ℕ) :
     (busId = rangeBusId a b) = False :=
   eq_false fun e => rangeBusId_ne_of_lt h a b e.symm
 
@@ -558,7 +558,7 @@ end
 
 /-- Mem's ledger: it counts the memory bus and its continuation bus, and pushes and pulls there
 what `Mem.pushes` and `Mem.pulls` say. -/
-theorem ziskSystem_formal_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+lemma ziskSystem_formal_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).countedBuses =
       [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID] ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (memIndex N M hM prog hprog)).pushes =
@@ -569,7 +569,7 @@ theorem ziskSystem_formal_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog :
 
 /-- Main's ledger: it counts its continuation bus and the memory bus, and pushes and pulls there
 what `Main.pushes` and `Main.pulls` say. -/
-theorem ziskSystem_formal_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
+lemma ziskSystem_formal_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) :
     ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).countedBuses =
       [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID] ∧
     ((ziskSystem (p := p) N M hM prog hprog).formal (mainIndex N M hM prog hprog)).pushes =
@@ -580,7 +580,7 @@ theorem ziskSystem_formal_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
 
 /-- MemAlignByte's ledger: it counts the memory bus, and pushes and pulls there what
 `MemAlignByte.pushes` and `MemAlignByte.pulls` say. -/
-theorem ziskSystem_formal_memAlignByte (N M : ℕ) (hM : 0 < M) (prog : Program)
+lemma ziskSystem_formal_memAlignByte (N M : ℕ) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p) :
     ((ziskSystem (p := p) N M hM prog hprog).formal
         (memAlignByteIndex N M hM prog hprog)).countedBuses = [MEMORY_BUS_ID] ∧
@@ -592,7 +592,7 @@ theorem ziskSystem_formal_memAlignByte (N M : ℕ) (hM : 0 < M) (prog : Program)
 
 /-- MemAlign's ledger: it counts the memory bus, and pushes and pulls there what
 `MemAlign.pushes` and `MemAlign.pulls` say. -/
-theorem ziskSystem_formal_memAlign (N M : ℕ) (hM : 0 < M) (prog : Program)
+lemma ziskSystem_formal_memAlign (N M : ℕ) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p) :
     ((ziskSystem (p := p) N M hM prog hprog).formal
         (memAlignIndex N M hM prog hprog)).countedBuses = [MEMORY_BUS_ID] ∧
@@ -604,7 +604,7 @@ theorem ziskSystem_formal_memAlign (N M : ℕ) (hM : 0 < M) (prog : Program)
 
 /-- Only Mem, Main, MemAlignByte and MemAlign count buses: the tables, the ROMs and the AIRs of
 operations have no ledger. -/
-theorem ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
+lemma ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p) (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length)
     (hk : k ≠ memIndex N M hM prog hprog) (hk' : k ≠ mainIndex N M hM prog hprog)
     (hk'' : k ≠ memAlignByteIndex N M hM prog hprog) (hk''' : k ≠ memAlignIndex N M hM prog hprog) :
@@ -622,7 +622,7 @@ theorem ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
 /-- By their ledgers, the AIRs other than Mem, Main, MemAlignByte and MemAlign push and pull
 nothing; Mem nothing on Main's continuation bus, Main nothing on Mem's, and MemAlignByte and
 MemAlign nothing off the memory bus. -/
-theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+lemma ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length) {bus : ℕ}
     (hmem : k = memIndex N M hM prog hprog → bus ∉ [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID])
     (hmain : k = mainIndex N M hM prog hprog → bus ∉ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
@@ -652,7 +652,7 @@ theorem ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hpro
 /-! ## Every public output is pulled -/
 
 /-- Two public-output messages are the same only for the same index. -/
-theorem publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS)
+lemma publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS)
     (hj : j < NUM_PUBLIC_OUTPUTS) :
     ((publicOutputTerm j).eval (System.globalEnv publics) 0).msg =
         ((publicOutputTerm i).eval (System.globalEnv publics) 0).msg ↔ j = i := by
@@ -668,7 +668,7 @@ theorem publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i 
 
 /-- On the operation bus, the global terms carry the message of public output `i` once: its own
 term pushes it, and no other global term carries it. -/
-theorem globalBalance_publicOutput (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+lemma globalBalance_publicOutput (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) {i : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS) :
     balanceOf (((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions
         publics).filter (·.busId = OPERATION_BUS_ID))

@@ -33,17 +33,17 @@ open PilLean.Utils
 /-! ## Bytes of numbers -/
 
 /-- Byte `i` of `V`, for `i` below `n`, is byte `i` of `V` modulo `256ⁿ`. -/
-theorem byte_mod {V n i : ℕ} (hi : i < n) : V % 256 ^ n / 256 ^ i % 256 = V / 256 ^ i % 256 := by
+lemma byte_mod {V n i : ℕ} (hi : i < n) : V % 256 ^ n / 256 ^ i % 256 = V / 256 ^ i % 256 := by
   rw [show (256 : ℕ) ^ n = 256 ^ i * 256 ^ (n - i) by rw [← pow_add]; congr 1; omega,
     Nat.mod_mul_right_div_self]
   exact Nat.mod_mod_of_dvd _ (dvd_pow_self 256 (by omega))
 
 /-- Byte `i` of `V / 256ⁿ` is byte `n + i` of `V`. -/
-theorem byte_div {V n i : ℕ} : V / 256 ^ n / 256 ^ i % 256 = V / 256 ^ (n + i) % 256 := by
+lemma byte_div {V n i : ℕ} : V / 256 ^ n / 256 ^ i % 256 = V / 256 ^ (n + i) % 256 := by
   rw [Nat.div_div_eq_div_mul, ← pow_add]
 
 /-- The bytes of `lo + 256ᵒ · Y`, with `lo` below `256ᵒ`: those of `lo`, then those of `Y`. -/
-theorem byte_add_mul {lo Y o i : ℕ} (hlo : lo < 256 ^ o) :
+lemma byte_add_mul {lo Y o i : ℕ} (hlo : lo < 256 ^ o) :
     (lo + 256 ^ o * Y) / 256 ^ i % 256 = if i < o then lo / 256 ^ i % 256
       else Y / 256 ^ (i - o) % 256 := by
   split_ifs with h
@@ -56,7 +56,7 @@ theorem byte_add_mul {lo Y o i : ℕ} (hlo : lo < 256 ^ o) :
 
 /-- **Reading a window.** Byte `j` of the `w` bytes of `V` from byte `o` is byte `o + j` of `V`,
 and `0` past `w`. -/
-theorem byte_window {V o w j : ℕ} :
+lemma byte_window {V o w j : ℕ} :
     V / 256 ^ o % 256 ^ w / 256 ^ j % 256 = if j < w then V / 256 ^ (o + j) % 256 else 0 := by
   split_ifs with h
   · rw [byte_mod h, byte_div]
@@ -67,7 +67,7 @@ theorem byte_window {V o w j : ℕ} :
 /-- **Writing a window.** If `A` is `B` with its `w` bytes from byte `o` replaced by the low `w`
 bytes of `x`, byte `i` of `A` is byte `i - o` of `x` inside the window, and byte `i` of `B`
 outside. -/
-theorem byte_replace {A B x o w i : ℕ}
+lemma byte_replace {A B x o w i : ℕ}
     (h : A + B / 256 ^ o % 256 ^ w * 256 ^ o = B + x % 256 ^ w * 256 ^ o) :
     A / 256 ^ i % 256 = if o ≤ i ∧ i < o + w then x / 256 ^ (i - o) % 256
       else B / 256 ^ i % 256 := by
@@ -139,7 +139,7 @@ def Valid : MemOp p → Prop
   | .byte op => op.Valid
 
 /-- Every op pulls something. -/
-theorem pulls_ne_nil (o : MemOp p) : o.pulls ≠ [] := by
+lemma pulls_ne_nil (o : MemOp p) : o.pulls ≠ [] := by
   cases o with
   | align op => simp only [pulls, AlignOp.wordMsgs]; split_ifs <;> simp
   | byte op => simp [pulls, ByteOp.wordMsgs]
@@ -151,7 +151,7 @@ abbrev Tree (q : Array (ZMod p)) (L : List (Array (ZMod p))) : Prop :=
   Resolves MemOp.push MemOp.pulls MemOp.Valid q L
 
 /-- A tree has leaves. -/
-theorem Tree.ne_nil {q : Array (ZMod p)} {L : List (Array (ZMod p))} (h : Tree q L) : L ≠ [] := by
+lemma Tree.ne_nil {q : Array (ZMod p)} {L : List (Array (ZMod p))} (h : Tree q L) : L ≠ [] := by
   induction h with
   | leaf m => simp
   | node o _ C hC hres ih =>
@@ -163,19 +163,19 @@ theorem Tree.ne_nil {q : Array (ZMod p)} {L : List (Array (ZMod p))} (h : Tree q
     exact ih x hx (List.flatMap_eq_nil_iff.1 h x hx)
 
 /-- The children of a node, when its op pulls one message. -/
-theorem children_one {C : List (Array (ZMod p) × List (Array (ZMod p)))} {a : Array (ZMod p)}
+lemma children_one {C : List (Array (ZMod p) × List (Array (ZMod p)))} {a : Array (ZMod p)}
     (h : C.map Prod.fst = [a]) : ∃ La, C = [(a, La)] := by
   match C, h with
   | [(a', La)], h => simp at h; subst h; exact ⟨La, rfl⟩
 
 /-- The children of a node, when its op pulls two messages. -/
-theorem children_two {C : List (Array (ZMod p) × List (Array (ZMod p)))} {a b : Array (ZMod p)}
+lemma children_two {C : List (Array (ZMod p) × List (Array (ZMod p)))} {a b : Array (ZMod p)}
     (h : C.map Prod.fst = [a, b]) : ∃ La Lb, C = [(a, La), (b, Lb)] := by
   match C, h with
   | [(a', La), (b', Lb)], h => simp at h; obtain ⟨rfl, rfl⟩ := h; exact ⟨La, Lb, rfl⟩
 
 /-- The children of a node, when its op pulls four messages. -/
-theorem children_four {C : List (Array (ZMod p) × List (Array (ZMod p)))}
+lemma children_four {C : List (Array (ZMod p) × List (Array (ZMod p)))}
     {a b c d : Array (ZMod p)} (h : C.map Prod.fst = [a, b, c, d]) :
     ∃ La Lb Lc Ld, C = [(a, La), (b, Lb), (c, Lc), (d, Ld)] := by
   match C, h with
@@ -186,7 +186,7 @@ theorem children_four {C : List (Array (ZMod p) × List (Array (ZMod p)))}
 
 /-- The fields of the message of a MemAlign op: its op code, its byte address `addr * 8 + offset`,
 its step, its width and its value, which is canonical exactly when both limbs are below `2³²`. -/
-@[simp] theorem AlignOp.msg_get (op : AlignOp p) :
+@[simp] lemma AlignOp.msg_get (op : AlignOp p) :
     op.msg[0]! = AlignOp.opCode op.write ∧ op.msg[1]! = op.addr * 8 + (op.offset : ZMod p) ∧
       op.msg[2]! = op.step ∧ op.msg[3]! = (op.width : ZMod p) ∧
       msgNum op.msg = limbs op.value.1 op.value.2 ∧
@@ -195,21 +195,21 @@ its step, its width and its value, which is canonical exactly when both limbs ar
 
 /-- The fields of a word message of MemAlign: its op code, its byte address `a * 8`, its step and
 its width 8. -/
-@[simp] theorem AlignOp.wordMsg_get (w : Bool) (a s : ZMod p) (V : ℕ) :
+@[simp] lemma AlignOp.wordMsg_get (w : Bool) (a s : ZMod p) (V : ℕ) :
     (AlignOp.wordMsg w a s V)[0]! = AlignOp.opCode w ∧ (AlignOp.wordMsg w a s V)[1]! = a * 8 ∧
       (AlignOp.wordMsg w a s V)[2]! = s ∧ (AlignOp.wordMsg w a s V)[3]! = 8 := by
   simp [AlignOp.wordMsg]
 
 /-- The fields of the message of a MemAlignByte op: its op code, its byte address `addr * 8 +
 offset`, its step, its width 1 and its value, the byte. -/
-@[simp] theorem ByteOp.msg_get (op : ByteOp p) :
+@[simp] lemma ByteOp.msg_get (op : ByteOp p) :
     op.msg[0]! = ByteOp.opCode op.write ∧ op.msg[1]! = op.addr * 8 + (op.offset : ZMod p) ∧
       op.msg[2]! = op.step ∧ op.msg[3]! = 1 ∧ msgNum op.msg = (op.byte : ZMod p).val := by
   simp [ByteOp.msg, msgNum, limbs]
 
 /-- The fields of a word message of MemAlignByte: its op code, its byte address `a * 8`, its step,
 its width 8 and its value, which is canonical exactly when both limbs are below `2³²`. -/
-@[simp] theorem ByteOp.wordMsg_get (w : Bool) (a s : ZMod p) (v : ZMod p × ZMod p) :
+@[simp] lemma ByteOp.wordMsg_get (w : Bool) (a s : ZMod p) (v : ZMod p × ZMod p) :
     (ByteOp.wordMsg w a s v)[0]! = ByteOp.opCode w ∧ (ByteOp.wordMsg w a s v)[1]! = a * 8 ∧
       (ByteOp.wordMsg w a s v)[2]! = s ∧ (ByteOp.wordMsg w a s v)[3]! = 8 ∧
       msgNum (ByteOp.wordMsg w a s v) = limbs v.1 v.2 ∧
@@ -222,34 +222,34 @@ section
 variable [Fact p.Prime]
 
 /-- Loads and stores have different op codes. -/
-theorem load_ne_store (hp : 2 < p) : (MEMORY_LOAD_OP : ZMod p) ≠ MEMORY_STORE_OP := fun h => by
+lemma load_ne_store (hp : 2 < p) : (MEMORY_LOAD_OP : ZMod p) ≠ MEMORY_STORE_OP := fun h => by
   have := natCast_inj (p := p) (m := 1) (n := 2) (by omega) (by omega)
     (by simpa [MEMORY_LOAD_OP, MEMORY_STORE_OP] using h)
   omega
 
 /-- An op's code is a load's exactly when it reads. -/
-theorem AlignOp.opCode_load (hp : 2 < p) {w : Bool} :
+lemma AlignOp.opCode_load (hp : 2 < p) {w : Bool} :
     AlignOp.opCode (p := p) w = MEMORY_LOAD_OP ↔ w = false := by
   cases w <;> simp [AlignOp.opCode, (load_ne_store hp).symm]
 
 /-- An op's code is a store's exactly when it writes. -/
-theorem AlignOp.opCode_store (hp : 2 < p) {w : Bool} :
+lemma AlignOp.opCode_store (hp : 2 < p) {w : Bool} :
     AlignOp.opCode (p := p) w = MEMORY_STORE_OP ↔ w = true := by
   cases w <;> simp [AlignOp.opCode, load_ne_store hp]
 
 /-- A byte op's code is a load's exactly when it reads. -/
-theorem ByteOp.opCode_load (hp : 2 < p) {w : Bool} :
+lemma ByteOp.opCode_load (hp : 2 < p) {w : Bool} :
     ByteOp.opCode (p := p) w = MEMORY_LOAD_OP ↔ w = false := by
   cases w <;> simp [ByteOp.opCode, (load_ne_store hp).symm]
 
 /-- A byte op's code is a store's exactly when it writes. -/
-theorem ByteOp.opCode_store (hp : 2 < p) {w : Bool} :
+lemma ByteOp.opCode_store (hp : 2 < p) {w : Bool} :
     ByteOp.opCode (p := p) w = MEMORY_STORE_OP ↔ w = true := by
   cases w <;> simp [ByteOp.opCode, load_ne_store hp]
 
 omit [Fact p.Prime] in
 /-- The value of an aligned access of the word `V` below `2⁶⁴` is `V`, in 32-bit limbs. -/
-theorem wordMsg_num (hp : 2 ^ 32 < p) {w : Bool} {a s : ZMod p} {V : ℕ} (hV : V < 2 ^ 64) :
+lemma wordMsg_num (hp : 2 ^ 32 < p) {w : Bool} {a s : ZMod p} {V : ℕ} (hV : V < 2 ^ 64) :
     msgNum (AlignOp.wordMsg w a s V) = V ∧ Canon (AlignOp.wordMsg w a s V) := by
   obtain ⟨h1, h2, h3⟩ := limbs_limbsOf (p := p) hp hV
   simp only [msgNum, Canon, AlignOp.wordMsg]
@@ -257,7 +257,7 @@ theorem wordMsg_num (hp : 2 ^ 32 < p) {w : Bool} {a s : ZMod p} {V : ℕ} (hV : 
 
 omit [Fact p.Prime] in
 /-- A byte of a word in 32-bit limbs: of the low limb below 4, of the high one from 4. -/
-theorem byteAt_limbs {a b : ZMod p} (ha : a.val < 2 ^ 32) (i : ℕ) :
+lemma byteAt_limbs {a b : ZMod p} (ha : a.val < 2 ^ 32) (i : ℕ) :
     limbs a b / 256 ^ i % 256 =
       if i < 4 then a.val / 256 ^ i % 256 else b.val / 256 ^ (i - 4) % 256 := by
   rw [limbs, show (2 : ℕ) ^ 32 = 256 ^ 4 by norm_num]
@@ -398,7 +398,7 @@ theorem load_tree (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod 
 /-- **How a word store is resolved.** A store of 8 bytes is a leaf, or the push of a MemAlign
 write of 8 bytes at a non-zero offset, which spans two words: it reads both at its step and writes
 both one step later, each resolved by a tree in turn. -/
-theorem store8_cases (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}
+lemma store8_cases (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}
     (h : Tree q L) (h0 : q[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : q[3]! = 8) :
     L = [q] ∨ ∃ op : AlignOp p, op.Valid ∧ op.write = true ∧ op.width = 8 ∧ 0 < op.offset ∧
       op.offset < 8 ∧ q = op.msg ∧ ∃ Lr1 Lw1 Lw2 Lr2,
@@ -546,7 +546,7 @@ def Sourced (S : List (Array (ZMod p))) (a : ZMod p) (b : ℕ) : Prop :=
     b = byteAt ℓ i
 
 /-- A byte a read among `S` returned is one a read among a larger list returned. -/
-theorem Sourced.mono {S S' : List (Array (ZMod p))} {a : ZMod p} {b : ℕ} (h : Sourced S a b)
+lemma Sourced.mono {S S' : List (Array (ZMod p))} {a : ZMod p} {b : ℕ} (h : Sourced S a b)
     (hS : ∀ x ∈ S, x ∈ S') : Sourced S' a b := by
   obtain ⟨ℓ, hℓ, rest⟩ := h
   exact ⟨ℓ, hS ℓ hℓ, rest⟩
@@ -562,13 +562,13 @@ def WordFacts (q : Array (ZMod p)) (w : ℕ) (u : Array (ZMod p)) (S : List (Arr
       Sourced S (u[1]! + (i : ZMod p)) (byteAt u i))
 
 /-- Small numbers are equal in the field only if they are equal. -/
-theorem small_inj (hp : 2 ^ 40 < p) {a b : ℕ} (ha : a < 2 ^ 39) (hb : b < 2 ^ 39)
+lemma small_inj (hp : 2 ^ 40 < p) {a b : ℕ} (ha : a < 2 ^ 39) (hb : b < 2 ^ 39)
     (h : (a : ZMod p) = b) : a = b :=
   natCast_inj (p := p) (by omega) (by omega) h
 
 /-- **A read word, byte by byte.** Every byte of a word read by a tree whose leaves are canonical
 messages Mem may push is a byte of a leaf read, at the same address. -/
-theorem load_word (hp : 2 ^ 40 < p) {r : Array (ZMod p)} {L : List (Array (ZMod p))}
+lemma load_word (hp : 2 ^ 40 < p) {r : Array (ZMod p)} {L : List (Array (ZMod p))}
     (h : Tree r L) (h0 : r[0]! = (MEMORY_LOAD_OP : ZMod p)) (h3 : r[3]! = 8)
     (hleaf : ∀ ℓ ∈ L, LeafMsg ℓ ∧ (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) → Canon ℓ)) :
     (∀ ℓ ∈ L, ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ ℓ[2]! = r[2]!) ∧ Canon r ∧
@@ -586,7 +586,7 @@ theorem load_word (hp : 2 ^ 40 < p) {r : Array (ZMod p)} {L : List (Array (ZMod 
 omit [Fact p.Prime] in
 /-- The bytes a MemAlign write leaves: inside its window, those of its value; outside, those it
 found. -/
-theorem AlignOp.after_byte {op : AlignOp p} (hv : op.Valid) (hw : op.write = true) (k : ℕ) :
+lemma AlignOp.after_byte {op : AlignOp p} (hv : op.Valid) (hw : op.write = true) (k : ℕ) :
     op.after / 256 ^ k % 256 = if op.offset ≤ k ∧ k < op.offset + op.width
       then msgNum op.msg / 256 ^ (k - op.offset) % 256 else op.before / 256 ^ k % 256 := by
   rw [(AlignOp.msg_get op).2.2.2.2.1]
@@ -595,7 +595,7 @@ theorem AlignOp.after_byte {op : AlignOp p} (hv : op.Valid) (hw : op.write = tru
 omit [Fact p.Prime] in
 /-- The bytes a byte op leaves, when it writes a canonical word: its byte at its offset, and
 the bytes it found elsewhere; and the word it leaves is canonical. -/
-theorem ByteOp.after_byte {op : ByteOp p} (hv : op.Valid) (hw : op.write = true)
+lemma ByteOp.after_byte {op : ByteOp p} (hv : op.Valid) (hw : op.write = true)
     (hc : op.before.1.val < 2 ^ 32 ∧ op.before.2.val < 2 ^ 32) :
     (op.after.1.val < 2 ^ 32 ∧ op.after.2.val < 2 ^ 32) ∧ ∀ k, limbs op.after.1 op.after.2 /
       256 ^ k % 256 = if k = op.offset then op.byte else limbs op.before.1 op.before.2 /
@@ -631,7 +631,7 @@ theorem ByteOp.after_byte {op : ByteOp p} (hv : op.Valid) (hw : op.write = true)
           omega]
 
 /-- Distinct small offsets from the same address are distinct addresses. -/
-theorem add_ne_add (hp : 2 ^ 40 < p) (a : ZMod p) {i k : ℕ} (hi : i < 2 ^ 39) (hk : k < 2 ^ 39)
+lemma add_ne_add (hp : 2 ^ 40 < p) (a : ZMod p) {i k : ℕ} (hi : i < 2 ^ 39) (hk : k < 2 ^ 39)
     (h : i ≠ k) : a + (i : ZMod p) ≠ a + (k : ZMod p) := fun e =>
   h (small_inj hp hi hk (add_left_cancel e))
 
@@ -655,7 +655,7 @@ theorem WordFacts.compose {q u ℓ : Array (ZMod p)} {w : ℕ} {S1 S2 : List (Ar
 
 /-- **What a MemAlign write writes**, word by word: each word it writes holds its value in its
 window, and elsewhere the bytes it read. -/
-theorem AlignOp.word_facts (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
+lemma AlignOp.word_facts (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
     (hw : op.write = true) {S : List (Array (ZMod p))}
     (hr : ∀ k : ℕ, k < (if op.twoWords then 16 else 8) →
       Sourced S (op.addr * 8 + (k : ZMod p)) (op.before / 256 ^ k % 256)) :
@@ -697,7 +697,7 @@ theorem AlignOp.word_facts (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
 
 /-- **What a byte op writes**: the word it writes holds its byte at its offset, and elsewhere the
 bytes it read. -/
-theorem ByteOp.word_facts (hp : 2 ^ 40 < p) {op : ByteOp p} (hv : op.Valid)
+lemma ByteOp.word_facts (hp : 2 ^ 40 < p) {op : ByteOp p} (hv : op.Valid)
     (hw : op.write = true) (hc : op.before.1.val < 2 ^ 32 ∧ op.before.2.val < 2 ^ 32)
     {S : List (Array (ZMod p))}
     (hr : ∀ k : ℕ, k < 8 → Sourced S (op.addr * 8 + (k : ZMod p))
@@ -723,7 +723,7 @@ theorem ByteOp.word_facts (hp : 2 ^ 40 < p) {op : ByteOp p} (hv : op.Valid)
     exact add_ne_add hp _ (by omega) (by omega) he
 
 /-- The bytes a MemAlign op read, by the trees of the words it read. -/
-theorem AlignOp.read_sources (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
+lemma AlignOp.read_sources (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
     {Lr1 Lr2 : List (Array (ZMod p))}
     (t1 : Tree (AlignOp.wordMsg false op.addr op.step (op.before % 2 ^ 64)) Lr1)
     (t2 : op.twoWords → Tree (AlignOp.wordMsg false (op.addr + 1) op.step (op.before / 2 ^ 64)) Lr2)
@@ -762,7 +762,7 @@ theorem AlignOp.read_sources (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
 /-- **A word written through one more op.** A store of 8 bytes, resolved by a tree whose leaves
 are messages Mem may push with distinct keys, is a leaf, or the push of a MemAlign write whose
 leaves are reads at its step and writes one step later, each holding what it writes. -/
-theorem word_detour (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod p))}
+lemma word_detour (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod p))}
     (h : Tree u Lu) (h0 : u[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : u[3]! = 8)
     (hleaf : ∀ ℓ ∈ Lu, LeafMsg ℓ ∧ (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) → Canon ℓ))
     (hnd : (Lu.map leafKey).Nodup) :
@@ -829,7 +829,7 @@ def Written (q : Array (ZMod p)) (L : List (Array (ZMod p))) : Prop :=
 /-- **An op writing one word.** A store of `w` bytes whose op reads, at its step, the leaves
 `Lr`, and writes one word `u` one step later holding what it writes, resolved by a tree, writes
 its bytes one or two steps later. -/
-theorem single_word (hp : 2 ^ 40 < p) {q u : Array (ZMod p)} {w : ℕ}
+lemma single_word (hp : 2 ^ 40 < p) {q u : Array (ZMod p)} {w : ℕ}
     {Lr Lu : List (Array (ZMod p))} (hw : w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8)
     (h3 : q[3]! = (w : ZMod p)) (hcq : Canon q)
     (hLr : ∀ ℓ ∈ Lr, ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ ℓ[2]! = q[2]!)
@@ -1028,7 +1028,7 @@ theorem load_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
 
 /-- **The leaves of a written word**, whatever their values: the word itself, or reads at its step
 and writes one step later. -/
-theorem word_shape (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod p))}
+lemma word_shape (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod p))}
     (h : Tree u Lu) (h0 : u[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : u[3]! = 8)
     (hleaf : ∀ ℓ ∈ Lu, LeafMsg ℓ) (hnd : (Lu.map leafKey).Nodup) :
     Lu = [u] ∨ ∀ ℓ ∈ Lu, (ℓ[0]! = (MEMORY_STORE_OP : ZMod p) ∧ ℓ[2]! = u[2]! + 1) ∨

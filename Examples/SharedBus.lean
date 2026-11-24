@@ -67,7 +67,7 @@ def OUT : ℕ := 1
 variable {F : Type} [Field F]
 
 /-- The two op codes differ in every field. -/
-theorem one_ne_two' : (1 : F) ≠ 2 := fun h =>
+lemma one_ne_two' : (1 : F) ≠ 2 := fun h =>
   one_ne_zero (add_left_cancel (a := (1 : F)) (by rw [one_add_one_eq_two, add_zero, h]))
 
 /-! ## Channels -/
@@ -96,10 +96,10 @@ def channels : Channels F := fun bus =>
   else if bus = TAG_BUS_ID then tagChannel.toRaw
   else unused.toRaw
 
-@[simp] theorem channels_op : channels (F := F) OP_BUS_ID = opChannel.toRaw := by
+@[simp] lemma channels_op : channels (F := F) OP_BUS_ID = opChannel.toRaw := by
   simp [channels]
 
-@[simp] theorem channels_tag : channels (F := F) TAG_BUS_ID = tagChannel.toRaw := by
+@[simp] lemma channels_tag : channels (F := F) TAG_BUS_ID = tagChannel.toRaw := by
   simp [channels, OP_BUS_ID, TAG_BUS_ID]
 
 /-! ## The tag table -/
@@ -308,7 +308,7 @@ def sharedBusSystem : FormalSystem F where
 before it adds requirements to, and on the increments, which `Inc` before it may add
 requirements to, and `Add2` itself does not. The tag bus it narrows its requirements with is
 grounded. -/
-theorem sharedBusSystem_ordered : (sharedBusSystem (F := F)).Ordered := by
+lemma sharedBusSystem_ordered : (sharedBusSystem (F := F)).Ordered := by
   have h12 : (1 : F) ≠ 2 := one_ne_two'
   have hbus : OP_BUS_ID ≠ TAG_BUS_ID := by decide
   refine ⟨?_, ?_⟩

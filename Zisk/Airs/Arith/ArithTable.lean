@@ -61,7 +61,7 @@ def arithTableRows : List (ℕ × ℕ × ℕ × ℕ) :=
     (0xbf, 10375, 6, 12), (0xbf, 10527, 16, 6), (0xbf, 14339, 12, 12), (0xbf, 14347, 14, 12)]
 
 /-- Every entry of the table is below `2¹⁴`. -/
-theorem arithTableRows_lt : ∀ r ∈ arithTableRows,
+lemma arithTableRows_lt : ∀ r ∈ arithTableRows,
     r.1 < 2 ^ 14 ∧ r.2.1 < 2 ^ 14 ∧ r.2.2.1 < 2 ^ 14 ∧ r.2.2.2 < 2 ^ 14 := by
   decide +kernel
 
@@ -79,7 +79,7 @@ main_div, signed, result_is_zero, remainder_is_zero, range_ab, range_cd)`, with 
   lookupAssumes ARITH_TABLE_BUS_ID [op, flags, rangeAB, rangeCD]
 
 /-- What a lookup lets its AIR assume: its message is a row of the table. -/
-theorem arithTableLookup_guarantees {channels : Channels (ZMod p)}
+lemma arithTableLookup_guarantees {channels : Channels (ZMod p)}
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     {op flags rangeAB rangeCD : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((arithTableLookup op flags rangeAB rangeCD).eval env i).Guarantees
@@ -90,7 +90,7 @@ theorem arithTableLookup_guarantees {channels : Channels (ZMod p)}
     BusTerm.assumes_guarantees (t := arithTableLookup ..) h_table rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
-theorem arithTableLookup_requirements {channels : Channels (ZMod p)}
+lemma arithTableLookup_requirements {channels : Channels (ZMod p)}
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw) (op flags rangeAB rangeCD : Expr)
     (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((arithTableLookup op flags rangeAB rangeCD).eval env i).Requirements
@@ -103,7 +103,7 @@ theorem arithTableLookup_requirements {channels : Channels (ZMod p)}
 def arithTableRow (i : ℕ) : ℕ × ℕ × ℕ × ℕ := arithTableRows.getD i (0xb0, 512, 3, 3)
 
 /-- Every row of the table, padding included, is one of its combinations. -/
-theorem arithTableRow_mem (i : ℕ) : arithTableRow i ∈ arithTableRows := by
+lemma arithTableRow_mem (i : ℕ) : arithTableRow i ∈ arithTableRows := by
   unfold arithTableRow
   by_cases h : i < arithTableRows.length
   · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h, Option.getD_some]

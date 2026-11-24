@@ -30,7 +30,7 @@ def msgAccess (m : Array (ZMod p)) : MemAccess (ZMod p × ZMod p) :=
   ⟨decide (m[0]! = (MEMORY_STORE_OP : ZMod p)), m[1]!.val, m[2]!.val, (m[4]!, m[5]!)⟩
 
 /-- An access whose address and step are below `p` is read back from its message. -/
-theorem msgAccess_accessMsg {x : MemAccess (ZMod p × ZMod p)} (ha : x.addr < p) (hs : x.step < p) :
+lemma msgAccess_accessMsg {x : MemAccess (ZMod p × ZMod p)} (ha : x.addr < p) (hs : x.step < p) :
     msgAccess (accessMsg x) = x := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have h12 : (MEMORY_LOAD_OP : ZMod p) ≠ MEMORY_STORE_OP := fun h => by
