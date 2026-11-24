@@ -119,6 +119,31 @@ function resolveIdent(tok, ctx) {
   return null;
 }
 
+// A link for the identifier `tok`, or nothing if it names no declaration.
+function identLink(tok, ctx) {
+  const r = ctx && resolveIdent(tok, ctx);
+  if (r && r.ours && r.name !== ctx.name) return `<a class="tk-id" data-decl="${esc(r.name)}" title="${esc(r.name)}">${esc(tok)}</a>`;
+  if (r && !r.ours) return `<a class="tk-ext" href="${MATHLIB_DOCS}${encodeURIComponent(r.name)}#doc" target="_blank" rel="noopener" title="${esc(r.name)} (Lean or Mathlib)">${esc(tok)}</a>`;
+  return null;
+}
+
+// A dotted identifier the whole of which names nothing, like `air.rowTerms.map`: from left to
+// right, the longest run of parts that names a declaration is linked, and the rest is left as is.
+function dottedLinks(tok, ctx) {
+  const parts = tok.split('.');
+  const out = [];
+  for (let k = 0; k < parts.length;) {
+    let j = parts.length;
+    let link = null;
+    for (; j > k; j--) {
+      link = identLink(parts.slice(k, j).join('.'), ctx);
+      if (link) break;
+    }
+    if (link) { out.push(link); k = j; } else { out.push(esc(parts[k])); k++; }
+  }
+  return out.join('.');
+}
+
 function highlight(code, ctx) {
   let out = '';
   for (const m of code.matchAll(TOKEN_RE)) {
@@ -128,10 +153,7 @@ function highlight(code, ctx) {
     else if (num) out += `<span class="tk-num">${esc(tok)}</span>`;
     else if (id) {
       if (KEYWORDS.has(tok)) { out += `<span class="tk-kw">${esc(tok)}</span>`; continue; }
-      const r = ctx && resolveIdent(tok, ctx);
-      if (r && r.ours && r.name !== ctx.name) out += `<a class="tk-id" data-decl="${esc(r.name)}" title="${esc(r.name)}">${esc(tok)}</a>`;
-      else if (r && !r.ours) out += `<a class="tk-ext" href="${MATHLIB_DOCS}${encodeURIComponent(r.name)}#doc" target="_blank" rel="noopener" title="${esc(r.name)} (Lean or Mathlib)">${esc(tok)}</a>`;
-      else out += esc(tok);
+      out += identLink(tok, ctx) || (tok.includes('.') ? dottedLinks(tok, ctx) : esc(tok));
     } else if (SYMBOLS.has(tok)) out += `<span class="tk-kw">${esc(tok)}</span>`;
     else out += esc(tok);
   }
@@ -253,6 +275,12 @@ function openDrawer(name, push = true) {
   drawer.appendChild(declCard(name, { view: 'written' }));
   drawer.hidden = false;
   drawer.scrollTop = 0;
+}
+
+// Back to the declaration opened before this one, or to the page if this is the first.
+function drawerBack() {
+  if (drawerHistory.length) openDrawer(drawerHistory.pop(), false);
+  else closeDrawer();
 }
 
 function closeDrawer() {
@@ -556,6 +584,7 @@ function renderExplorerBody() {
   const body = $('#ex-body');
   const q = explorer.query.trim().toLowerCase();
   if (q) {
+    $('.mod-tree .mod-toc')?.remove();
     const hits = DB.decls.filter((d) => visibleDecl(d) && (d.name.toLowerCase().includes(q) || d.doc.toLowerCase().includes(q))).slice(0, 300);
     body.innerHTML = hits.length ? `<p class="muted">${hits.length === 300 ? 'The first 300' : hits.length} matches.</p>${hits.map(rowDecl).join('')}` : '<p class="empty">Nothing matches.</p>';
     return;
@@ -573,6 +602,24 @@ function renderExplorerBody() {
   const href = SOURCE_URL ? `<a href="${esc(`${SOURCE_URL}/${moduleFile(m.name)}`)}" target="_blank" rel="noopener">Source ↗</a>` : '';
   const imports = m.imports.length ? `<p class="muted">Imports ${m.imports.map((i) => `<a data-module="${esc(i)}">${esc(i)}</a>`).join(', ')}.</p>` : '';
   body.innerHTML = `<h2 style="margin-top:0"><span class="mono" style="font-size:0.8em">${esc(moduleFile(m.name))}</span></h2>${imports}${note}${href}${items.map((i) => i.html).join('')}`;
+  renderModuleToc(body);
+}
+
+// The sections of the open module, from the headings of its docstrings, listed under it in the
+// module tree. The first heading is the module's title, and is left out.
+function renderModuleToc(body) {
+  const tree = $('.mod-tree');
+  if (!tree) return;
+  tree.querySelector('.mod-toc')?.remove();
+  const heads = [...body.querySelectorAll('.mod-doc h1, .mod-doc h2, .mod-doc h3')].slice(1);
+  if (!heads.length) return;
+  const toc = document.createElement('div');
+  toc.className = 'mod-toc';
+  toc.innerHTML = heads.map((h, n) => {
+    h.id = `sec-${n}`;
+    return `<a data-sec="${h.id}" class="l${h.tagName[1]}">${esc(h.textContent)}</a>`;
+  }).join('');
+  tree.querySelector('a.active')?.after(toc);
 }
 
 function openModule(name, spec) {
@@ -648,11 +695,7 @@ document.addEventListener('click', (e) => {
   if (act) {
     const drawer = $('#drawer');
     if (act.dataset.act === 'close') closeDrawer();
-    // back to the declaration opened before this one, or to the page if this is the first
-    else if (act.dataset.act === 'back') {
-      if (drawerHistory.length) openDrawer(drawerHistory.pop(), false);
-      else closeDrawer();
-    }
+    else if (act.dataset.act === 'back') drawerBack();
     else if (act.dataset.act === 'module') {
       const d = DB.byName.get(drawer.dataset.current);
       closeDrawer();
@@ -660,15 +703,54 @@ document.addEventListener('click', (e) => {
     }
     return;
   }
+  const sec = e.target.closest('[data-sec]');
+  if (sec) { e.preventDefault(); document.getElementById(sec.dataset.sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const mod = e.target.closest('[data-module]');
   if (mod) { e.preventDefault(); openModule(mod.dataset.module, mod.dataset.spec ? true : undefined); return; }
   const ref = e.target.closest('[data-decl]');
   if (ref && DB.byName.has(ref.dataset.decl)) { e.preventDefault(); openDrawer(ref.dataset.decl); }
 });
 document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
   if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer();
-  if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); $('#search').focus(); }
+  if (e.key === 'ArrowLeft' && !$('#drawer').hidden && !typing && !e.altKey && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    drawerBack();
+  }
+  if (e.key === '/' && !typing) { e.preventDefault(); $('#search').focus(); }
 });
+// The theme: the system's, until the reader picks one with the button of the top bar or `t`. The
+// choice is kept in this browser, and `index.html` applies it before the page paints.
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function currentTheme() {
+  return document.documentElement.dataset.theme || (darkQuery.matches ? 'dark' : 'light');
+}
+
+function showThemeButton() {
+  const btn = $('#theme-btn');
+  const dark = currentTheme() === 'dark';
+  const label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+  btn.dataset.shows = dark ? 'dark' : 'light';
+  btn.setAttribute('aria-label', label);
+  btn.title = `${label} (t)`;
+}
+
+function toggleTheme() {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('theme', next); } catch (e) { /* not kept: private window */ }
+  showThemeButton();
+}
+
+$('#theme-btn').addEventListener('click', toggleTheme);
+darkQuery.addEventListener('change', showThemeButton);
+document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  if (e.key === 't' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) toggleTheme();
+});
+showThemeButton();
+
 // The help panel: `pages/help.md`, opened from the `?` button of the top bar, on any page.
 async function toggleHelp(open) {
   const pop = $('#help-pop');

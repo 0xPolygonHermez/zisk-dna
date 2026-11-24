@@ -10,6 +10,8 @@
 | Key | What it does |
 |---|---|
 | <kbd>/</kbd> | Jump to the search box, from anywhere outside a text field. |
+| <kbd>t</kbd> | Switch between the light and dark themes. The site starts in your system's theme and remembers your choice. |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move through the search results. |
 | <kbd>Enter</kbd> | Open the selected search result. |
+| <kbd>←</kbd> | In the declaration panel, go back to the declaration you came from, or close the panel. |
 | <kbd>Esc</kbd> | Close what is open: the search results, the declaration panel, or this help. |
