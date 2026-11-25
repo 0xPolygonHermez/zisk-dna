@@ -4,7 +4,7 @@
 
 ## AIR
 
-An AIR is a value of type [[PilLean.Air]]: a name, a number of rows `N`, witness columns, fixed columns, air values, polynomial constraints and bus terms. Expressions ([[PilLean.Expr]]) are polynomials over columns read at a row offset, air values and public inputs, with integer constants, so the IR does not depend on a field.
+An AIR is a value of type [[PilLean.Air]]: a name, a number of rows `N`, witness columns, fixed columns, cached columns, air values, polynomial constraints and bus terms. Witness columns are the prover's, and fixed columns are part of the AIR. Cached columns are the prover's too, but committed apart, once per program: the verifier holds the commitment, and every instance must open it ([[PilLean.CachedColumn]], [[PilLean.Air.Opens]]). Expressions ([[PilLean.Expr]]) are polynomials over columns read at a row offset, air values and public inputs, with integer constants, so the IR does not depend on a field.
 
 {{decl PilLean.Air}}
 
@@ -18,7 +18,7 @@ An instance of an AIR is a trace of `N` rows plus its air values and the public 
 - Its *interactions* are its row terms evaluated on every row, then its instance terms evaluated once ([[PilLean.Air.interactions]]). An interaction ([[PilLean.Interaction]]) is a bus, a multiplicity and a message, all values.
 - A list of interactions *balances* when, on each bus, every message has total multiplicity zero ([[PilLean.BalancedInteractions]]).
 
-A system accepts a witness, for given public inputs, when every instance satisfies its constraints and every bus balances, including the global terms ([[PilLean.System.Accepts]]).
+A system accepts a witness, for given public inputs, when every instance satisfies its constraints and opens the commitment, and every bus balances, including the global terms ([[PilLean.System.Accepts]]).
 
 In this vocabulary, a *pull* is an interaction with multiplicity `-1` and a *push* is any other non-zero multiplicity. What counts is the multiplicity's value: an `assumes` whose selector is `-1` is a push, and an AIR that forgets to make its selector boolean is unsound ([[Examples.Selector.brokenAir_not_sound]]).
 
@@ -50,7 +50,7 @@ An AIR is sound for a rank when, on every instance that satisfies its constraint
 
 Every AIR of ZisK has such a theorem, proved for any assignment of channels that gives its buses their meaning, for instance [[Zisk.binaryAddAir_soundness]]. Most AIRs argue row by row, and [[PilLean.Air.soundness_of_rows]] reduces the statement to a single row. Most also share one argument: the verifier's equations hold in the field, and range checks on the limbs keep both sides below `p`, so they hold on numbers too. The Limbs example shows it on a 32-bit addition ([[Examples.Limbs.add32Air_soundness]]), and what goes wrong without the checks ([[Examples.Limbs.uncheckedAir_not_sound]]).
 
-A [[PilLean.FormalAir]] packs an AIR with its spec, its soundness proof, and what it needs to compose:
+A [[PilLean.FormalAir]] packs an AIR with its spec, its soundness proof, and what it needs to compose.
 
 - `ranks`: what the AIR needs of the rank, a condition its proof assumes. Most AIRs need nothing: a table's pushes follow from its fixed columns, and an AIR that only pulls has no requirement. BinaryAdd needs its ranges below the operations it proves ([[Zisk.BinaryAddRanks]]); Arith needs its tables and ranges below its operations, and the comparisons it asks of Binary below its multiplications and divisions ([[Zisk.ArithRanks]]).
 - On every counted bus it uses, its *ledger*: what an instance pushes and pulls there.
@@ -65,7 +65,7 @@ Nothing was ever established: the fact circulates and gets amplified. Ranks rule
 
 {{decl Examples.Liar.liarAir_not_sound}}
 
-A [[PilLean.FormalSystem]] fixes the channels and the rank, lists its formal AIRs, and proves that the rank meets what each AIR needs (`ranked`). The order of the list does not matter. With that, local soundness composes ([[PilLean.FormalSystem.soundness]]). The proof is a strong induction on the rank: if every interaction of rank below `n` gets its guarantee, so does every interaction of rank `n`, since by balance its message is pushed somewhere, and every such push meets its requirement from guarantees of lower rank.
+A [[PilLean.FormalSystem]] fixes the channels, the rank and the commitment, lists its formal AIRs, and proves that the rank meets what each AIR needs (`ranked`). The order of the list does not matter. With that, local soundness composes ([[PilLean.FormalSystem.soundness]]). The proof is a strong induction on the rank: if every interaction of rank below `n` gets its guarantee, so does every interaction of rank `n`, since by balance its message is pushed somewhere, and every such push meets its requirement from guarantees of lower rank.
 
 {{decl PilLean.FormalSystem.soundness}}
 

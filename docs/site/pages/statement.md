@@ -10,7 +10,8 @@ This page goes through [[Zisk.ziskSystem_run]] clause by clause, and lists every
 | `M * 2 ^ 39 + 2 ^ 40 < p` | Room in the field. Mem's steps climb at most `2³⁸` per row and segments end below `2³⁸`; with this bound they cannot wrap around `p`. Goldilocks (`p ≈ 2⁶⁴`) meets it for `M ≤ 2²⁴`. |
 | `0 < N`, `N ≤ MAX_STEPS`, `0 < M` | Row counts of Main and Mem instances. |
 | `prog.Valid p` | [[Zisk.Program.Valid]]: program's instructions sit at distinct addresses, even modulo `p`, and each one is [[Zisk.Instr.Valid]]: a modelled operation, 64-bit immediates, 32-bit offsets, 1/2/4/8-byte indirect accesses. |
-| `w`, `accepts` | A witness for the system built from `prog`, which the verifier accepts with public inputs `publics`. |
+| `w`, `accepts` | A witness for the ZisK system, which the verifier accepts with public inputs `publics`, holding the commitment of `prog`'s ROM. The system is the same for every program ([[Zisk.ziskSystem_system]]). |
+| `prog.romCommitment` | [[Zisk.Program.romCommitment]]: the commitment made once per program in preprocessing, of its ROM's columns row by row, the rows past the program repeating its first. That the verifier holds it, and not another program's, is assumed, like holding the right system (the verification key). The verifier only checks that the proof opens it. |
 | `∃ n ≤ MAX_STEPS, …pc = END_PC_ADDR ∧ …c = 0` | After `n` steps from [[Zisk.State.boot]], the run is at `END_PC_ADDR` with result `0`. `n` is the total number of Main rows. |
 | `OutputsAgree prog publics n` | [[Zisk.OutputsAgree]]: every `PUBOUT` among those `n` steps writes, to an index below 32, the public output the public inputs hold there. |
 | `∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput …` | [[Zisk.WritesOutput]]: every public output is written by some step. Together with the previous clause, the public outputs are exactly what the run writes. |
@@ -34,18 +35,19 @@ The run is defined by a small interpreter written for this proof. A state is a p
 
 ## The Verifier: What “Accepts” Means
 
-A system is a list of AIRs and some global bus terms ([[PilLean.System]]). A witness gives each AIR any number of instances ([[PilLean.System.Witness]]), and the verifier accepts it, with the public inputs `publics`, when two things hold.
+A system is a list of AIRs and some global bus terms ([[PilLean.System]]). A witness gives each AIR any number of instances ([[PilLean.System.Witness]]), and the verifier accepts it, with the public inputs `publics` and holding a commitment to the cached columns, when three things hold.
 
 {{decl PilLean.System.Accepts source}}
 
 - Every instance satisfies its AIR's polynomial constraints on every row ([[PilLean.System.Witness.ConstraintsHold]], [[PilLean.Air.ConstraintsHold]]).
 - Every bus balances: for each message, the multiplicities of all interactions sum to zero, and each bus carries fewer interactions than `p` ([[PilLean.System.Witness.Balanced]], [[PilLean.BalancedInteractions]]). The interactions are every instance's bus terms evaluated on every row, plus the global terms evaluated on the public inputs.
+- Every instance's cached columns open the commitment ([[PilLean.System.Witness.Opens]], [[PilLean.Air.Opens]]).
 
 This is the verifier as an algebraic object. In ZisK, balance is what the LogUp argument establishes and the PIOP, the commitments and Fiat–Shamir make it hold with high probability.
 
 ## The AIRs
 
-[[Zisk.ziskSystem]] builds the system from `prog`. The statement uses only its `.system` field ([[PilLean.FormalSystem.system]]), which is the list of AIRs and the global terms.
+[[Zisk.ziskSystem]] builds the system from `prog`. The statement uses only its `.system` field ([[PilLean.FormalSystem.system]]), which is the list of AIRs and the global terms, and does not depend on `prog`: the program reaches the verifier only through the commitment of its ROM.
 
 {{decl PilLean.FormalSystem.system source}}
 

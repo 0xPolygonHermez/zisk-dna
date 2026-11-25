@@ -1498,16 +1498,17 @@ open Mem in
 that needs a guarantee, and counts the memory bus and its continuation bus. It needs rows: that
 the flag of the last segment is a boolean, and so the multiplicity of its end push `0` or `1`, is
 a constraint on rows. -/
-def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
+def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p)) {commitment : Commitment}
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h22 : channels (rangeBusId 0 (2 ^ 22 - 1)) = (rangeChannel 0 (2 ^ 22 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) (hp : 2 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := memAir N
   Spec _ inst := MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst
-  soundness rank _ := memAir_soundness N channels rank h16 h22 h_mem h_cont
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    memAir_soundness N channels rank h16 h22 h_mem h_cont
   ledger := {
     buses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
     pushes := Mem.pushes N

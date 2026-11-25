@@ -27,7 +27,7 @@ The assignment is [[Zisk.channel]]. On the operation bus, a message promises som
 
 The framework needs a rank on messages under which every AIR proves its facts from facts of lower rank only. The order of the AIRs in the list does not matter. The AIRs are:
 
-1. **Tables.** Five range tables, the dual byte table, the binary and binary extension tables, the arithmetic table and range table, and the ROM. They rely on nothing; every row they push is true by construction.
+1. **Tables.** Five range tables, the dual byte table, the binary and binary extension tables, the arithmetic table and range table, and the ROM. They rely on nothing; every row they push is true by construction. The ROM's columns are cached: on instances that open the commitment of `prog` ([[Zisk.Program.romCommitment]]), it pushes rows of `prog` ([[Zisk.romAir_soundness]]). The verifier holds that commitment, so the system does not depend on the program ([[Zisk.ziskSystem_system]]).
 2. **Operations.** [[Zisk.binaryAddAir]] (64-bit additions), [[Zisk.binaryAir]] (comparisons, bitwise operations, `SH*ADD`, min/max, and the 32-bit variants, byte by byte), [[Zisk.binaryExtensionAir]] (shifts, rotations, bit operations, sign extensions, counts) and [[Zisk.arithAir]] (multiplications and divisions in 16-bit chunks). They prove operations from their tables and ranges. Arith also relies on Binary's comparisons to check a remainder against its divisor, on the same bus where it proves multiplications ([[Zisk.ArithRanks]]).
 3. **Mem**. The memory log, with `M` rows per instance.
 4. **Main**. The main processor, with `N` rows per instance. It relies on the operation bus and the ROM, and counts the memory and continuation buses.

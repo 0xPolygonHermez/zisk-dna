@@ -1,3 +1,4 @@
+import Mathlib.Tactic.IntervalCases
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
@@ -11,27 +12,37 @@ The ZisK ROM: the program, as a table of instructions at their addresses, which 
 up by program counter.
 
 ```pil
-airtemplate Rom(const int N) {
-    col fixed PC;                    // the address of the instruction
-    col fixed A_OFFSET_IMM0, A_IMM1; // the immediate `a`, in two 32-bit limbs; the low one is also
-                                     // byte address `a` is read from
-    col fixed B_OFFSET_IMM0, B_IMM1; // the same for `b`; on an indirect load of `b`, its signed
-                                     // offset from `a`
-    col fixed IND_WIDTH;             // the bytes of an indirect load or store: 1, 2, 4 or 8
-    col fixed OP;                    // the operation of the instruction
-    col fixed STORE_OFFSET;          // the byte address the result is stored to, or, on an indirect store,
-                                     // its signed offset from `a`
-    col fixed JMP_OFFSET1;           // the first jump offset of the instruction
-    col fixed JMP_OFFSET2;           // the second jump offset of the instruction
-    col fixed FLAGS;                 // the packed flags of the instruction
+airtemplate Rom(const int N = 2**21) {
+    col cached line;                   // the address of the instruction
+    col cached a_offset_imm0, a_imm1;  // the immediate `a`, in two 32-bit limbs; the low one is also
+                                       // byte address `a` is read from
+    col cached b_offset_imm0, b_imm1;  // the same for `b`; on an indirect load of `b`, its signed
+                                       // offset from `a`
+    col cached ind_width;              // the bytes of an indirect load or store: 1, 2, 4 or 8
+    col cached op;                     // the operation of the instruction
+    col cached store_offset;           // the byte address the result is stored to, or, on an indirect
+                                       // store, its signed offset from `a`
+    col cached jmp_offset1;            // the first jump offset of the instruction
+    col cached jmp_offset2;            // the second jump offset of the instruction
+    col cached flags;                  // the packed flags of the instruction
 
     col witness multiplicity;
-    lookup_proves(ROM_BUS_ID, [PC, A_OFFSET_IMM0, A_IMM1, B_OFFSET_IMM0, B_IMM1, IND_WIDTH, OP,
-        STORE_OFFSET, JMP_OFFSET1, JMP_OFFSET2, FLAGS], multiplicity);
+    lookup_proves(ROM_BUS_ID, [line, a_offset_imm0, a_imm1, b_offset_imm0, b_imm1, ind_width, op,
+        store_offset, jmp_offset1, jmp_offset2, flags], mul: multiplicity);
 }
 ```
 
-Row `r` proves the instruction at address `addr r`.
+The program is not part of the AIR: its columns are cached, committed once per program
+(`Program.romCommitment`), so the AIR is the same for every program. On an instance that opens
+the commitment of `prog`, every row proves an instruction of `prog` (`romAir_soundness`).
+
+## Differences from ZisK
+
+* ZisK declares the ROM's columns as custom-commit columns (`commit stage(0) public(rom_root) rom;
+  col rom …`); we write them `col cached`, as the model calls them.
+* ZisK's ROM also has data rows (`is_data = 1`), which initialize the ROM data region of memory
+  through `mem_op`. The model has no ROM data region, so the ROM holds code only.
+* The ROM has no `stack_enabled` columns, and its rows past the program repeat the first row.
 -/
 
 namespace Zisk
@@ -137,6 +148,8 @@ structure Program where
 
 /-- A valid program Main can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
+  /-- The program has an instruction: the ROM's rows past the program repeat the first. -/
+  size : 0 < prog.size
   /-- No two rows of the program share an address, even in the field. -/
   addr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s
   /-- Every instruction of the program is valid. -/
@@ -287,48 +300,80 @@ lemma romLookup_requirements {prog : Program} {channels : Channels (ZMod p)}
 
 /-! ## The Table -/
 
-/-- The ROM of `prog`: one row per instruction. -/
-def romAir (prog : Program) : Air where
-  name := "Rom"
-  N := prog.size
-  witness := ["multiplicity"]
-  fixed := [{ name := "PC", value := fun r => (prog.addr r : ℤ) },
-    { name := "A_OFFSET_IMM0", value := fun r => ((prog.instr r).aImm % 2 ^ 32 : ℕ) },
-    { name := "A_IMM1", value := fun r => ((prog.instr r).aImm / 2 ^ 32 : ℕ) },
-    { name := "B_OFFSET_IMM0", value := fun r => (prog.instr r).bOffset0 },
-    { name := "B_IMM1", value := fun r => ((prog.instr r).bImm / 2 ^ 32 : ℕ) },
-    { name := "IND_WIDTH", value := fun r => ((prog.instr r).indWidth : ℤ) },
-    { name := "OP", value := fun r => ((prog.instr r).op : ℤ) },
-    { name := "STORE_OFFSET", value := fun r => (prog.instr r).storeOffset0 },
-    { name := "JMP_OFFSET1", value := fun r => (prog.instr r).jmp1 },
-    { name := "JMP_OFFSET2", value := fun r => (prog.instr r).jmp2 },
-    { name := "FLAGS", value := fun r => ((prog.instr r).flags : ℤ) }]
-  busTerms := [lookupProves ROM_BUS_ID [.fixed 0 0, .fixed 1 0, .fixed 2 0, .fixed 3 0, .fixed 4 0,
-    .fixed 5 0, .fixed 6 0, .fixed 7 0, .fixed 8 0, .fixed 9 0, .fixed 10 0] (.witness 0 0)]
+/-- The rows of the ROM: the most instructions a program may have. -/
+def ROM_ROWS : ℕ := 2 ^ 21
 
-/-- The ROM is sound in every system that gives its bus the meaning `romChannel prog`: row `r`
-pushes the program's row `r`, whatever its multiplicity. -/
-theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
-    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) :
-    (romAir prog).Soundness channels rank fun _ _ => True := by
-  apply Air.soundness_of_rows
-  · intro _ inst _ i hi x hx _
-    simp [Air.rowInteractions, Air.rowTerms, romAir] at hx
-    subst hx
+/-- Column `j` of the ROM at row `r` of `prog`, in the order of the lookup: the address, the
+immediate `a` in two limbs, `b`'s low limb or offset and high limb, the width, the operation, the
+store offset, the two jump offsets and the flags. -/
+def Program.romValue (prog : Program) (j r : ℕ) : ℤ :=
+  match j with
+  | 0 => prog.addr r
+  | 1 => ((prog.instr r).aImm % 2 ^ 32 : ℕ)
+  | 2 => ((prog.instr r).aImm / 2 ^ 32 : ℕ)
+  | 3 => (prog.instr r).bOffset0
+  | 4 => ((prog.instr r).bImm / 2 ^ 32 : ℕ)
+  | 5 => (prog.instr r).indWidth
+  | 6 => (prog.instr r).op
+  | 7 => (prog.instr r).storeOffset0
+  | 8 => (prog.instr r).jmp1
+  | 9 => (prog.instr r).jmp2
+  | 10 => (prog.instr r).flags
+  | _ => 0
+
+/-- The commitment of `prog`'s ROM: column `j` at row `r` is column `j` of `prog` at that row,
+and the rows past the program repeat its first row. -/
+def Program.romCommitment (prog : Program) : Commitment :=
+  fun j r => prog.romValue j (if r < prog.size then r else 0)
+
+/-- The ROM: its 11 columns are cached, and the AIR is the same for every program. -/
+def romAir : Air where
+  name := "Rom"
+  N := ROM_ROWS
+  witness := ["multiplicity"]
+  cached := [⟨"line", 0⟩, ⟨"a_offset_imm0", 1⟩, ⟨"a_imm1", 2⟩, ⟨"b_offset_imm0", 3⟩,
+    ⟨"b_imm1", 4⟩, ⟨"ind_width", 5⟩, ⟨"op", 6⟩, ⟨"store_offset", 7⟩, ⟨"jmp_offset1", 8⟩,
+    ⟨"jmp_offset2", 9⟩, ⟨"flags", 10⟩]
+  busTerms := [lookupProves ROM_BUS_ID [.cached 0 0, .cached 1 0, .cached 2 0, .cached 3 0,
+    .cached 4 0, .cached 5 0, .cached 6 0, .cached 7 0, .cached 8 0, .cached 9 0, .cached 10 0]
+    (.witness 0 0)]
+
+/-- The ROM is sound for every system that gives its bus the meaning `romChannel prog`:
+every row pushes an instruction of `prog`, whatever its multiplicity. -/
+theorem romAir_soundness (prog : Program) (hsize : 0 < prog.size) (channels : Channels (ZMod p))
+    (rank : Rank (ZMod p)) (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) :
+    romAir.Soundness channels rank (fun _ _ => True) prog.romCommitment := by
+  intro publics inst _ hopens
+  refine ⟨fun x hx _ => ?_, fun _ => trivial⟩
+  obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hx
+  · simp only [romAir, List.mem_singleton] at ht
+    subst ht
     apply BusTerm.proves_requirements h_rom rfl rfl
     intro _
-    refine ⟨i, hi, ?_⟩
-    simp [romChannel, Air.env, rowAt_zero (show i < prog.size from hi)]
-    refine ⟨?_, ?_, ?_⟩ <;> norm_cast
-  · intro _ inst _ x hx _
-    simp [Air.instanceInteractions, Air.instanceTerms, romAir] at hx
-  · intros
-    trivial
+    -- the row of the program that row `i` holds
+    refine ⟨if i < prog.size then i else 0, by split <;> omega, ?_⟩
+    -- cached column `j` on row `i` opens the commitment: column `j` of the program at that row
+    have c (j : ℕ) (hj : j < 11) : (Expr.cached j 0).eval (romAir.env publics inst) i =
+        (prog.romValue j (if i < prog.size then i else 0) : ZMod p) := by
+      simp only [Expr.eval_cached, Air.env, rowAt_zero hi]
+      have := hopens j (by simpa [romAir] using hj) i hi
+      interval_cases j <;> exact this
+    simp only [romChannel, BusTerm.msgOn, lookupProves, List.map_cons, List.map_nil]
+    simp only [c 0 (by norm_num), c 1 (by norm_num), c 2 (by norm_num), c 3 (by norm_num),
+      c 4 (by norm_num), c 5 (by norm_num), c 6 (by norm_num), c 7 (by norm_num),
+      c 8 (by norm_num), c 9 (by norm_num), c 10 (by norm_num)]
+    simp only [Program.romValue, Int.cast_natCast]
+    simp
+  · simp only [romAir, List.mem_singleton] at ht
+    subst ht
+    simp at hs
 
-/-- The ROM as a formal AIR of any system that gives its bus the meaning `romChannel prog`. -/
-def romFormal (prog : Program) (channels : Channels (ZMod p))
-    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) : FormalAir (ZMod p) channels where
-  air := romAir prog
-  soundness rank _ := romAir_soundness prog channels rank h_rom
+/-- The ROM as a formal AIR of any system that gives its bus the meaning `romChannel prog` and
+holds the commitment of `prog`. -/
+def romFormal (prog : Program) (hsize : 0 < prog.size) (channels : Channels (ZMod p))
+    (commitment : Commitment) (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
+    (h_commit : commitment = prog.romCommitment) : FormalAir (ZMod p) channels commitment where
+  air := romAir
+  soundness rank _ := h_commit ▸ romAir_soundness prog hsize channels rank h_rom
 
 end Zisk

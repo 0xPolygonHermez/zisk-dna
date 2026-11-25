@@ -1096,17 +1096,22 @@ end
 
 /-! ## What an Accepted Proof Shows -/
 
-/-- **What an accepted proof shows.** If the verifier accepts the ZisK system of a valid program,
+/-- **What an accepted proof shows.** If the verifier holding the commitment of a valid program's
+ROM (`Program.romCommitment`) accepts the ZisK system,
 with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem
 instance, over a field with `M · 2³⁹ + 2⁴⁰ < p`, then the run of the program from `BOOT_ADDR`,
-with `c = 0` and an empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the
-way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
-public output is written, at some step before `n`. This holds however many segments the prover
-used. -/
+with `c = 0` and an empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the way
+writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every public
+output is written, at some step before `n`. This holds however many segments the prover used.
+
+The system is the same for every program (`ziskSystem_system`); the commitment, made once per
+program in preprocessing, is the program's. Both the program and the commitment are assumed to be correct.
+The verifier checks that the proof opens the commitment. -/
 theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p)  (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n ≤ MAX_STEPS,
       ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
       ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧

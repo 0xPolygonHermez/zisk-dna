@@ -41,15 +41,16 @@ def Requirements (channels : Channels F) (air : Air) (publics : ℕ → F) (inst
     Prop :=
   ∀ x ∈ air.interactions publics inst, x.Requirements (channels x.busId) publics
 
-/-- An AIR is sound with respect to `channels`, the rank `rank` and `Spec` when, on every instance
-whose constraints hold:
+/-- An AIR is sound with respect to `channels`, the rank `rank`, `Spec` and `commitment` when, on
+every instance whose constraints hold and whose cached columns open the commitment:
 
 * Each interaction meets its requirement once the instance's interactions of strictly lower rank
   get their guarantees.
 * The spec holds once all of the instance's guarantees do. -/
 def Soundness (channels : Channels F) (air : Air) (rank : Rank F)
-    (Spec : (ℕ → F) → Instance F → Prop) : Prop :=
+    (Spec : (ℕ → F) → Instance F → Prop) (commitment : Commitment := fun _ _ => 0) : Prop :=
   ∀ (publics : ℕ → F) (inst : Instance F), air.ConstraintsHold publics inst →
+    air.Opens commitment inst →
     (∀ x ∈ air.interactions publics inst,
       air.Guarantees channels publics inst (fun y => rank y.busId y.msg < rank x.busId x.msg) →
       x.Requirements (channels x.busId) publics) ∧
@@ -144,7 +145,7 @@ instance-scope terms, so this theorem splits the goal into three:
 Each of the three may use the constraints of the whole instance, and the guarantees it is given,
 not only those of its own row. -/
 theorem soundness_of_rows (channels : Channels F) (air : Air) (rank : Rank F)
-    (Spec : (ℕ → F) → Instance F → Prop)
+    (Spec : (ℕ → F) → Instance F → Prop) {commitment : Commitment}
     (rows : ∀ (publics : ℕ → F) (inst : Instance F), air.ConstraintsHold publics inst →
       ∀ i < air.N, ∀ x ∈ air.rowInteractions publics inst i,
         air.Guarantees channels publics inst (fun y => rank y.busId y.msg < rank x.busId x.msg) →
@@ -155,8 +156,8 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (rank : Rank F)
         x.Requirements (channels x.busId) publics)
     (spec : ∀ (publics : ℕ → F) (inst : Instance F), air.ConstraintsHold publics inst →
       air.Guarantees channels publics inst → Spec publics inst) :
-    air.Soundness channels rank Spec := by
-  intro publics inst h_constraints
+    air.Soundness channels rank Spec commitment := by
+  intro publics inst h_constraints _
   refine ⟨?_, spec publics inst h_constraints⟩
   -- each interaction comes from a row or from the once-per-instance terms
   intro x hx
@@ -166,6 +167,14 @@ theorem soundness_of_rows (channels : Channels F) (air : Air) (rank : Rank F)
   · exact inst_terms publics inst h_constraints x hx
 
 end Air
+
+/-- An AIR without cached columns sound for one commitment is sound for every commitment: its
+instances open them all. -/
+theorem Air.soundness_of_cached_nil {channels : Channels F} {air : Air} {rank : Rank F}
+    {Spec : (ℕ → F) → Instance F → Prop} {commitment commitment' : Commitment}
+    (h : air.cached = []) (hs : air.Soundness channels rank Spec commitment) :
+    air.Soundness channels rank Spec commitment' :=
+  fun publics inst hc _ => hs publics inst hc (Air.opens_of_nil h _ _)
 
 /-! ## Formal AIRs -/
 
@@ -193,7 +202,8 @@ structure Ledger (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F)
 The rank belongs to the system, which must order every message the same way for every AIR; an AIR
 only says what it needs of it (`ranks`): which messages must be below which, for the guarantees
 its pushes use. -/
-structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) where
+structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F)
+    (commitment : Commitment := fun _ _ => 0) where
   /-- The AIR being formalized. -/
   air : Air
   /-- What the AIR establishes about its instances beyond its bus requirements. -/
@@ -201,31 +211,31 @@ structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels
   /-- What the AIR needs of the system's rank. -/
   ranks : Rank F → Prop := fun _ => True
   /-- The soundness proof of the AIR for every appropriate rank. -/
-  soundness : ∀ rank, ranks rank → air.Soundness channels rank Spec
+  soundness : ∀ rank, ranks rank → air.Soundness channels rank Spec commitment
   /-- What it pushes and pulls on its counted buses. -/
   ledger : Ledger F channels air := {}
 
 namespace FormalAir
 
-variable [DecidableEq F] {channels : Channels F}
+variable [DecidableEq F] {channels : Channels F} {commitment : Commitment}
 
 /-- What an instance pushes on a bus, by the AIR's ledger. -/
-def ledgerPushes (a : FormalAir F channels) (bus : ℕ) (publics : ℕ → F) (inst : Instance F) :
+def ledgerPushes (a : FormalAir F channels commitment) (bus : ℕ) (publics : ℕ → F) (inst : Instance F) :
     List (Array F) :=
   if bus ∈ a.ledger.buses then a.ledger.pushes bus publics inst else []
 
 /-- What an instance pulls from a bus, by the AIR's ledger. -/
-def ledgerPulls (a : FormalAir F channels) (bus : ℕ) (publics : ℕ → F) (inst : Instance F) :
+def ledgerPulls (a : FormalAir F channels commitment) (bus : ℕ) (publics : ℕ → F) (inst : Instance F) :
     List (Array F) :=
   if bus ∈ a.ledger.buses then a.ledger.pulls bus publics inst else []
 
 /-- An AIR pushes nothing, by its ledger, on a bus it does not count. -/
-lemma ledgerPushes_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.ledger.buses)
+lemma ledgerPushes_of_not_mem (a : FormalAir F channels commitment) {bus : ℕ} (h : bus ∉ a.ledger.buses)
     (publics : ℕ → F) (inst : Instance F) : a.ledgerPushes bus publics inst = [] := by
   simp [ledgerPushes, h]
 
 /-- An AIR pulls nothing, by its ledger, from a bus it does not count. -/
-lemma ledgerPulls_of_not_mem (a : FormalAir F channels) {bus : ℕ} (h : bus ∉ a.ledger.buses)
+lemma ledgerPulls_of_not_mem (a : FormalAir F channels commitment) {bus : ℕ} (h : bus ∉ a.ledger.buses)
     (publics : ℕ → F) (inst : Instance F) : a.ledgerPulls bus publics inst = [] := by
   simp [ledgerPulls, h]
 

@@ -22,6 +22,8 @@ inductive Expr where
   | witness (col : ℕ) (offset : ℤ)
   /-- Fixed column `col`, read `offset` rows away from the current row -/
   | fixed (col : ℕ) (offset : ℤ)
+  /-- Cached column `col`, read `offset` rows away from the current row -/
+  | cached (col : ℕ) (offset : ℤ)
   /-- Air value `idx`: one value per instance, chosen by the prover -/
   | airval (idx : ℕ)
   /-- Public input `idx`: one value per proof, given to the verifier and
@@ -59,6 +61,7 @@ def degree : Expr → ℕ
   | const _ => 0
   | witness _ _ => 1
   | fixed _ _ => 1
+  | cached _ _ => 1
   | airval _ => 0
   | pub _ => 0
   | add a b => max a.degree b.degree
@@ -67,16 +70,20 @@ def degree : Expr → ℕ
   | neg a => a.degree
 
 /-- Every column and air value the expression reads is within the declared counts. -/
-def WellScoped (numWitness numFixed numAirvals : ℕ) : Expr → Prop
+def WellScoped (numWitness numFixed numCached numAirvals : ℕ) : Expr → Prop
   | const _ => True
   | pub _ => True
   | witness c _ => c < numWitness
   | fixed c _ => c < numFixed
+  | cached c _ => c < numCached
   | airval a => a < numAirvals
-  | add a b => a.WellScoped numWitness numFixed numAirvals ∧ b.WellScoped numWitness numFixed numAirvals
-  | sub a b => a.WellScoped numWitness numFixed numAirvals ∧ b.WellScoped numWitness numFixed numAirvals
-  | mul a b => a.WellScoped numWitness numFixed numAirvals ∧ b.WellScoped numWitness numFixed numAirvals
-  | neg a => a.WellScoped numWitness numFixed numAirvals
+  | add a b => a.WellScoped numWitness numFixed numCached numAirvals ∧
+      b.WellScoped numWitness numFixed numCached numAirvals
+  | sub a b => a.WellScoped numWitness numFixed numCached numAirvals ∧
+      b.WellScoped numWitness numFixed numCached numAirvals
+  | mul a b => a.WellScoped numWitness numFixed numCached numAirvals ∧
+      b.WellScoped numWitness numFixed numCached numAirvals
+  | neg a => a.WellScoped numWitness numFixed numCached numAirvals
 
 end Expr
 

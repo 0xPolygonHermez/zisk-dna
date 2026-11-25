@@ -39,7 +39,7 @@ proof's public inputs. -/
 lemma ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (mainIndex N M hM prog hprog)) :
     MainSpec N prog publics inst ∧ (mainAir N).ConstraintsHold publics inst :=
   ⟨ziskSystem_main_spec accepts inst hinst, accepts.1 _ inst hinst⟩
@@ -51,7 +51,8 @@ before ended; and only the last one, `n - 1`, is the last, and ends at `END_PC_A
 theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n, 0 < n ∧
       (∀ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val < n) ∧
       (∀ k < n, ∃ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val = k) ∧
@@ -204,7 +205,7 @@ def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) :
 it hands on, and its constraints; `ziskSystem_mem_bounds` also gives its region. -/
 lemma ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
     MemBounds M inst ∧ MemLastStep M inst ∧ (memAir M).ConstraintsHold publics inst :=
   ⟨(ziskSystem_mem_bounds accepts inst hinst).1, (ziskSystem_mem_bounds accepts inst hinst).2.2,
@@ -215,7 +216,8 @@ lemma ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Val
 starts where the one before ended. -/
 theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n, 0 < n ∧
       (∀ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val < n) ∧
       (∀ k < n, ∃ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val = k) ∧
@@ -353,7 +355,7 @@ most one access per address and step. -/
 lemma ziskSystem_memClock (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     (haddr : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       Mem.addrVal inst i < 2 ^ 32) :
     ((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.entries M)).Pairwise
@@ -448,7 +450,7 @@ at its address, or 0. -/
 theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hpM : M * 2 ^ 38 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     (haddr : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       Mem.addrVal inst i < 2 ^ 32)
     (hwrite : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →

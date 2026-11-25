@@ -135,11 +135,13 @@ abbrev isPrime : (ℕ → ZMod 5) → ZMod 5 → Prop := fun _ x => Nat.Prime x.
 def liarInst : Instance (ZMod 5) where
   witness c _ := if c = 0 then 4 else 2
   airval _ := 0
+  cached _ _ := 0
 
 /-- The Consumer's instance: `y = 4`. -/
 def consumerInst : Instance (ZMod 5) where
   witness _ _ := 4
   airval _ := 0
+  cached _ _ := 0
 
 /-- The witness: one instance of each AIR. -/
 def witness : liarSystem.Witness (ZMod 5) where
@@ -158,7 +160,7 @@ lemma witness_interactions :
 /-- The verifier accepts it: neither AIR has constraints, and on `[4]` the multiplicities add up
 to `-1 + 2 - 1 = 0`. -/
 theorem witness_accepts : liarSystem.Accepts (fun _ => 0) witness := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · -- neither AIR has constraints
     intro k inst _ c hc
     have hk := k.2
@@ -174,6 +176,12 @@ theorem witness_accepts : liarSystem.Accepts (fun _ => 0) witness := by
     · by_cases hb : LIAR_BUS_ID = bus <;> by_cases hm : #[(4 : ZMod 5)] = msg <;>
         simp [balanceOf, hb, hm]
       decide
+  · -- neither AIR has cached columns
+    intro k inst _
+    have hk := k.2
+    simp only [liarSystem, List.length_cons, List.length_nil] at hk
+    obtain ⟨k, _⟩ := k
+    interval_cases k <;> exact Air.opens_of_nil rfl _ _
 
 /-- In the accepted witness, the Consumer believes that 4 is prime. -/
 theorem consumer_believes_four_is_prime :
@@ -192,7 +200,9 @@ theorem liarAir_not_sound (rank : Rank (ZMod 5)) :
       liarAir.interactions (fun _ => 0) liarInst :=
     liarAir.mem_interactions_of_row liarInst (by decide)
       (List.mem_map.2 ⟨push, by simp [Air.rowTerms, liarAir, push], rfl⟩)
-  have req := (sound (fun _ => 0) liarInst (by simp [Air.ConstraintsHold, liarAir])).1 _ hx (by
+  have req := (sound (fun _ => 0) liarInst (by simp [Air.ConstraintsHold, liarAir])
+    (Air.opens_of_nil rfl _ _)).1 _
+      hx (by
     -- the only interactions are the pull and the push of `[4]`, of the same rank
     intro y hy hlt
     obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hy

@@ -1667,13 +1667,14 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     trivial
 
 /-- Arith: it needs `ArithRanks` of the rank. -/
-def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
+def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := arithAir
   ranks := ArithRanks
-  soundness rank h := arithAir_soundness channels rank h_op h_table h_range h
+  soundness rank h := Air.soundness_of_cached_nil rfl <|
+    arithAir_soundness channels rank h_op h_table h_range h
 
 end Zisk

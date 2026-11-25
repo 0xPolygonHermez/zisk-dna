@@ -223,6 +223,7 @@ def add32Formal (hp : 2 ^ 17 < p) (channels : Channels (ZMod p))
 def badInst : Instance (ZMod p) where
   witness col _ := if col = 4 then -2 ^ 16 else if col = 5 ∨ col = 6 ∨ col = 8 then 1 else 0
   airval _ := 0
+  cached _ _ := 0
 
 /-- Unchecked is sound for no rank, over any field with `p > 2¹⁷`. The bad row satisfies every
 constraint, and its push needs no guarantee, as it is the AIR's only interaction; but its `c[0]`
@@ -244,7 +245,7 @@ theorem uncheckedAir_not_sound (hp : 2 ^ 17 < p) (channels : Channels (ZMod p))
     uncheckedAir.mem_interactions_of_row badInst (by decide)
       (List.mem_map.2 ⟨Add32.proveAdd, by simp [Air.rowTerms, uncheckedAir, Add32.proveAdd], rfl⟩)
   -- every interaction is the push, with no guarantee
-  have req := (sound _ _ hc).1 _ hx fun y hy _ => by
+  have req := (sound _ _ hc (Air.opens_of_nil rfl _ _)).1 _ hx fun y hy _ => by
     obtain ⟨t, ht, ⟨-, i, _, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hy
     · simp only [uncheckedAir, List.mem_singleton] at ht
       subst ht

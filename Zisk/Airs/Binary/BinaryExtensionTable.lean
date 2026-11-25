@@ -290,10 +290,11 @@ theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p)) (rank :
 
 /-- The table as a formal AIR of any system that gives its bus the meaning
 `binaryExtensionTable`. -/
-def binaryExtensionTableFormal (channels : Channels (ZMod p))
+def binaryExtensionTableFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
-    (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels where
+    (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels commitment where
   air := binaryExtensionTableAir
-  soundness rank _ := binaryExtensionTableAir_soundness channels rank h_table hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    binaryExtensionTableAir_soundness channels rank h_table hp
 
 end Zisk

@@ -423,10 +423,11 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `binaryTable`. -/
-def binaryTableFormal (channels : Channels (ZMod p))
+def binaryTableFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 10 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := binaryTableAir
-  soundness rank _ := binaryTableAir_soundness channels rank h_table hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    binaryTableAir_soundness channels rank h_table hp
 
 end Zisk

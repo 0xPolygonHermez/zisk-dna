@@ -563,13 +563,14 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
     trivial
 
 /-- Binary Extension: it needs `BinaryExtensionRanks` of the rank. -/
-def binaryExtensionFormal [Fact p.Prime] (channels : Channels (ZMod p))
+def binaryExtensionFormal [Fact p.Prime] (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (h_range : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
-    (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels where
+    (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels commitment where
   air := binaryExtensionAir
   ranks := BinaryExtensionRanks
-  soundness rank h := binaryExtensionAir_soundness channels rank h_op h_table h_range hp h
+  soundness rank h := Air.soundness_of_cached_nil rfl <|
+    binaryExtensionAir_soundness channels rank h_op h_table h_range hp h
 
 end Zisk

@@ -225,10 +225,11 @@ theorem arithRangeTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `arithRange`. -/
-def arithRangeTableFormal (channels : Channels (ZMod p))
+def arithRangeTableFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := arithRangeTableAir
-  soundness rank _ := arithRangeTableAir_soundness channels rank h_range hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    arithRangeTableAir_soundness channels rank h_range hp
 
 end Zisk

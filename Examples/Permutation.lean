@@ -75,7 +75,7 @@ def column (inst : Instance F) : List (Array F) :=
 theorem sourceAir_soundness (channels : Channels F) (rank : Rank F)
     (h : channels PERM_BUS_ID = permChannel.toRaw) :
     sourceAir.Soundness channels rank fun _ _ => True := by
-  intro _ _ _
+  intro _ _ _ _
   refine ⟨fun x hx _ => ?_, fun _ => trivial⟩
   obtain ⟨t, ht, ⟨-, i, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
     simp only [sourceAir, List.mem_singleton] at ht <;> subst ht <;>
@@ -85,7 +85,7 @@ theorem sourceAir_soundness (channels : Channels F) (rank : Rank F)
 theorem sinkAir_soundness (channels : Channels F) (rank : Rank F)
     (h : channels PERM_BUS_ID = permChannel.toRaw) :
     sinkAir.Soundness channels rank fun _ _ => True := by
-  intro _ _ _
+  intro _ _ _ _
   refine ⟨fun x hx _ => ?_, fun _ => trivial⟩
   obtain ⟨t, ht, ⟨-, i, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
     simp only [sinkAir, List.mem_singleton] at ht <;> subst ht <;>

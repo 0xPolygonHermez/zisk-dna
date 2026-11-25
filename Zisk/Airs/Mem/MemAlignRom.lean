@@ -500,9 +500,10 @@ theorem memAlignRomAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
     trivial
 
 /-- The ROM as a formal AIR of any system that gives its bus the meaning `memAlignRom`. -/
-def memAlignRomFormal (channels : Channels (ZMod p))
-    (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) : FormalAir (ZMod p) channels where
+def memAlignRomFormal (channels : Channels (ZMod p)) {commitment : Commitment}
+    (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) : FormalAir (ZMod p) channels commitment where
   air := memAlignRomAir
-  soundness rank _ := memAlignRomAir_soundness channels rank h_rom
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    memAlignRomAir_soundness channels rank h_rom
 
 end Zisk

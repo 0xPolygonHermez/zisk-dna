@@ -109,7 +109,7 @@ end Witness
 /-! ## Formal Systems -/
 
 /-- What it means for a system to be sound, given what a proof claims about it: the meaning of
-each bus (`channels`), a spec for each AIR (`Spec`), and, on each counted bus (`counted`), what an
+each bus (`channels`), a spec for each AIR (`Spec`), and on each counted bus (`counted`) what an
 instance of each AIR pushes there (`pushes`) and pulls from it (`pulls`).
 
 The system is sound when, for any public inputs, every witness the verifier accepts has three
@@ -126,8 +126,9 @@ def Soundness (channels : Channels F) (sys : System)
     (pushes : Fin sys.airs.length → ℕ → (ℕ → F) → Instance F → List (Array F) :=
       fun _ _ _ _ => [])
     (pulls : Fin sys.airs.length → ℕ → (ℕ → F) → Instance F → List (Array F) :=
-      fun _ _ _ _ => []) : Prop :=
-  ∀ (publics : ℕ → F) (w : sys.Witness F), sys.Accepts publics w →
+      fun _ _ _ _ => [])
+    (commitment : Commitment := fun _ _ => 0) : Prop :=
+  ∀ (publics : ℕ → F) (w : sys.Witness F), sys.Accepts publics w commitment →
     (∀ x ∈ w.interactions publics, x.Guarantees (channels x.busId) publics) ∧
     (∀ k, ∀ inst ∈ w.instances k, Spec k publics inst) ∧
     ∀ bus ∈ counted,
@@ -145,8 +146,10 @@ structure FormalSystem (F : Type) [Field F] [DecidableEq F] where
   channels : Channels F
   /-- The rank of every message: a push is justified only by guarantees of lower rank. -/
   rank : Rank F
+  /-- The commitment to the cached columns, made once per program. -/
+  commitment : Commitment := fun _ _ => 0
   /-- The AIRs of the formal system. -/
-  airs : List (FormalAir F channels)
+  airs : List (FormalAir F channels commitment)
   /-- The rank meets what every AIR needs of it. -/
   ranked : ∀ a ∈ airs, a.ranks rank
   /-- Every message on a bus has its channel's arity. -/
@@ -186,7 +189,8 @@ def countedBuses (fs : FormalSystem F) : List ℕ :=
   fs.airs.flatMap (·.ledger.buses)
 
 /-- The formal AIR at position `k`. -/
-def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F fs.channels :=
+def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
+    FormalAir F fs.channels fs.commitment :=
   fs.airs[k.val]'(by simpa [system] using k.2)
 
 /-- The AIR of the formal AIR at position `k` is the AIR of the system at position `k`. -/
@@ -196,7 +200,7 @@ def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F f
 
 /-- The formal AIR at position `k` is sound for the system's rank. -/
 lemma formal_soundness (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
-    (fs.formal k).air.Soundness fs.channels fs.rank (fs.formal k).Spec :=
+    (fs.formal k).air.Soundness fs.channels fs.rank (fs.formal k).Spec fs.commitment :=
   (fs.formal k).soundness fs.rank (fs.ranked _ (List.getElem_mem _))
 
 /-- On every counted bus of a witness whose constraints hold, whose buses balance, and whose
@@ -275,8 +279,9 @@ or from an instance whose soundness gives it from guarantees of rank below `n`. 
 guarantee holds, so every spec does; on the counted buses, balance gives the rest (`matched`). -/
 theorem soundness (fs : FormalSystem F) :
     fs.system.Soundness fs.channels (fun k => (fs.formal k).Spec) fs.countedBuses
-      (fun k => (fs.formal k).ledgerPushes) (fun k => (fs.formal k).ledgerPulls) := by
-  intro publics w ⟨constraints, balanced⟩
+      (fun k => (fs.formal k).ledgerPushes) (fun k => (fs.formal k).ledgerPulls)
+      fs.commitment := by
+  intro publics w ⟨constraints, balanced, opens⟩
   -- the global terms meet their requirements
   have global : ∀ y ∈ fs.system.globalInteractions publics,
       y.Requirements (fs.channels y.busId) publics := by
@@ -314,7 +319,8 @@ theorem soundness (fs : FormalSystem F) :
       -- from its instance's soundness, with the guarantees of rank below `n`
       have sound := fs.formal_soundness k
       rw [formal_air] at sound
-      refine (sound publics inst (constraints k inst h_inst)).1 y hy' fun z hz hzr => ?_
+      refine (sound publics inst (constraints k inst h_inst) (opens k inst h_inst)).1 y hy'
+        fun z hz hzr => ?_
       rw [hy_bus, hy_msg, h] at hzr
       exact ih z (System.Witness.mem_interactions.2 (.inr ⟨k, inst, h_inst, hz⟩)) hzr
   -- so every interaction gets its guarantee
@@ -329,7 +335,8 @@ theorem soundness (fs : FormalSystem F) :
     fun bus h_bus => fs.matched publics w constraints balanced hguar h_bus⟩
   -- every spec, from all the guarantees of its instance
   exact (fs.formal_soundness k publics inst
-    (by rw [formal_air]; exact constraints k inst h_inst)).2 (hguar k inst h_inst)
+    (by rw [formal_air]; exact constraints k inst h_inst)
+    (by rw [formal_air]; exact opens k inst h_inst)).2 (hguar k inst h_inst)
 
 end FormalSystem
 

@@ -83,12 +83,15 @@ omit [Fact p.Prime] in
 lemma sumProg_valid : sumProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
+    (by decide)
 
 /-- Every accepted proof of `sumProg` has public output 0 equal to 5, and the others 0. -/
 theorem sumProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM sumProg sumProg_valid).system.Accepts publics w
+        sumProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 5 else 0 :=
   outputs_of_run sumProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
@@ -113,13 +116,16 @@ omit [Fact p.Prime] in
 lemma maxProg_valid : maxProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
+    (by decide)
 
 /-- Every accepted proof of `maxProg` has public output 0 equal to 7, and the others 0: the branch
 is taken. -/
 theorem maxProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM maxProg maxProg_valid).system.Accepts publics w
+        maxProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 7 else 0 :=
   outputs_of_run maxProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
@@ -144,13 +150,16 @@ omit [Fact p.Prime] in
 lemma jumpProg_valid : jumpProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
     (by decide)
+    (by decide)
 
 /-- Every accepted proof of `jumpProg` has public output 0 equal to `0x3010`, and the others 0:
 the jump lands where the program computed. -/
 theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM jumpProg jumpProg_valid).system.Accepts publics w
+        jumpProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 0x3010 else 0 :=
   outputs_of_run jumpProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
@@ -181,6 +190,7 @@ omit [Fact p.Prime] in
 /-- `loopProg` is a valid program Main can run. -/
 lemma loopProg_valid : loopProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
+    (by decide)
     (by decide)
 
 -- `loopProg_outputs`, that its public output 0 is `55`, is left out for now: checking its 65 steps

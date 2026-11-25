@@ -4,9 +4,10 @@ import PilLean.Semantics.Air
 # Systems of AIRs
 
 A system is a list of AIRs, each of which the prover may instantiate any number of times,
-together with global bus terms, which belong to the proof as a whole. The verifier accepts
-a witness when every instance satisfies its AIR's constraints and
-every bus balances, global terms included (`System.Accepts`).
+together with global bus terms, which belong to the proof as a whole. The verifier also holds a
+commitment to the cached columns, made once per program in a preprocessing step. Both are assumed
+correct. The verifier accepts a witness when every instance satisfies its AIR's constraints and
+opens the commitment, and every bus balances, global terms included (`System.Accepts`).
 
 Not modelled yet: airgroups, proof values and global constraints.
 -/
@@ -28,6 +29,7 @@ namespace System
 def globalEnv (publics : ℕ → F) : Env F where
   N := 1
   fixed _ _ := 0
+  cached _ _ := 0
   witness _ _ := 0
   airval _ := 0
   publics := publics
@@ -75,16 +77,21 @@ lemma countP_interactions (w : sys.Witness F) (publics : ℕ → F) (q : Interac
 def ConstraintsHold (w : sys.Witness F) (publics : ℕ → F) : Prop :=
   ∀ k, ∀ inst ∈ w.instances k, sys.airs[k].ConstraintsHold publics inst
 
+/-- Every instance's cached columns open the commitment. -/
+def Opens (w : sys.Witness F) (commitment : Commitment) : Prop :=
+  ∀ k, ∀ inst ∈ w.instances k, sys.airs[k].Opens commitment inst
+
 /-- Every bus balances: on each bus, every message has total multiplicity zero. -/
 def Balanced (w : sys.Witness F) (publics : ℕ → F) : Prop :=
   ∀ bus : ℕ, BalancedInteractions ((w.interactions publics).filter (·.busId = bus))
 
 end Witness
 
-/-- What the verifier checks: every instance satisfies its AIR's constraints and every bus balances.
--/
-def Accepts (publics : ℕ → F) (w : sys.Witness F) : Prop :=
-  w.ConstraintsHold publics ∧ w.Balanced publics
+/-- What the verifier checks: every instance satisfies its AIR's constraints, every bus balances and
+opens the commitment. -/
+def Accepts (publics : ℕ → F) (w : sys.Witness F) (commitment : Commitment := fun _ _ => 0) :
+    Prop :=
+  w.ConstraintsHold publics ∧ w.Balanced publics ∧ w.Opens commitment
 
 end System
 

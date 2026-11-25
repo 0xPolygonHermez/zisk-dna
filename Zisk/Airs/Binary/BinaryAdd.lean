@@ -198,12 +198,13 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod
 
 /-- BinaryAdd: it needs `BinaryAddRanks` of the rank. It never uses the guarantee of its padding
 term. -/
-def binaryAddFormal (channels : Channels (ZMod p))
+def binaryAddFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := binaryAddAir
   ranks := BinaryAddRanks
-  soundness rank h := binaryAddAir_soundness channels rank h_op h_range h
+  soundness rank h := Air.soundness_of_cached_nil rfl <|
+    binaryAddAir_soundness channels rank h_op h_range h
 
 end Zisk

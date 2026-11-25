@@ -182,7 +182,8 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
     (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = out i := by
   intro i hi
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
@@ -237,15 +238,17 @@ lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid :=
     · exact h
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- A program is valid if its addresses are distinct and below `p`, and its instructions are
-valid. -/
+/-- A program is valid if its addresses are distinct and below `p`, its instructions are valid,
+and it has one. -/
 lemma Program.valid_of_check {prog : Program} (hp : 2 ^ 32 < p)
     (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
     (hnodup : ((List.range prog.size).map prog.addr).Nodup)
-    (hins : ∀ r < prog.size, (prog.instr r).validB = true) : prog.Valid p where
+    (hins : ∀ r < prog.size, (prog.instr r).validB = true) (hsize : 0 < prog.size) :
+    prog.Valid p where
   addr r hr s hs h :=
     List.inj_on_of_nodup_map hnodup (List.mem_range.2 hr) (List.mem_range.2 hs)
       (natCast_inj (by have := haddr r hr; omega) (by have := haddr s hs; omega) h)
   instr r hr := Instr.valid_of_validB (hins r hr)
+  size := hsize
 
 end Zisk

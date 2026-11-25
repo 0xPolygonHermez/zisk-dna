@@ -21,17 +21,20 @@ Everything builds up to one theorem, in [`Zisk/Correct.lean`](Zisk/Correct.lean)
 theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n ≤ MAX_STEPS,
       ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
       ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput (p := p) prog k i (publicOutput publics i)
 ```
 
-If the verifier accepts the ZisK system of a valid program, with Main instances of `N` rows and
-Mem instances of `M` rows, then the program, run from its boot address with an empty memory, stops
-at `END_PC_ADDR` within `MAX_STEPS` steps, and the public outputs are exactly what it writes on the
-way. That holds however many segments the prover splits the run into. The field only needs room
+If the verifier holding the commitment of a valid program accepts the ZisK system, with Main
+instances of `N` rows and Mem instances of `M` rows, then the program, run from its boot address
+with an empty memory, stops at `END_PC_ADDR` within `MAX_STEPS` steps, and the public outputs are
+exactly what it writes on the way. That holds however many segments the prover splits the run
+into. The system is the same for every program (`ziskSystem_system`): the program reaches the
+verifier only through the commitment of its ROM, made once per program in preprocessing. The field only needs room
 for the row counts: Goldilocks meets `M · 2³⁹ + 2⁴⁰ < p` for `M ≤ 2²⁴`.
 
 ## The Framework
@@ -40,9 +43,9 @@ The verifier of a proof system only checks polynomial identities and bus balance
 what an AIR is *meant* to establish, and proves that every witness the verifier accepts
 establishes it.
 
-1. **An AIR is data** (`IR/`): witness and fixed columns, air values, polynomial constraints with
-   row offsets, and bus terms (`proves` / `assumes`, once per row or once per instance). The IR
-   does not depend on a field.
+1. **An AIR is data** (`IR/`): witness, fixed and cached columns, air values, polynomial
+   constraints with row offsets, and bus terms (`proves` / `assumes`, once per row or once per
+   instance). The IR does not depend on a field.
 2. **Semantics** (`Semantics/`): an instance is a trace plus air values. Evaluated on a row, a bus
    term becomes an *interaction* `(bus, multiplicity, message)`. The verifier accepts a witness
    when every instance satisfies its constraints and every bus balances: every message has total
@@ -148,8 +151,8 @@ rest are ZisK.
   field, and a column is read at a row offset: `witness c 1` is column `c` on the next row.
 - `BusTerm` is the content of an interaction: a bus, a multiplicity and a message,
   added on every row or once per instance.
-- `Air` is a table: its witness and fixed columns, its air values, its constraints and its bus
-  terms.
+- `Air` is a table: its witness, fixed and cached columns, its air values, its constraints and its
+  bus terms. A cached column is filled in by the prover but committed apart, once per program; the verifier holds the commitment, and every instance must open it.
 
 To see how a PIL `airtemplate` becomes an AIR, read [`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean).
 
@@ -207,7 +210,7 @@ by range-checking 16-bit limbs, and shows the false push an unchecked result all
 `assumes` with selector `-1` is a push that nothing justifies.
 
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
-ZisK's ISA specification. Compare it with ZisK's emulator.
+ZisK's ISA specification.
 
 - In [`Zisk/Airs/Rom.lean`](Zisk/Airs/Rom.lean), up to the AIR: an instruction (`Instr`), when it
   is valid (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an
@@ -327,8 +330,8 @@ is where an audit should spend its time.
 In order of importance. [Reading the Code](#reading-the-code) goes through the same definitions,
 and the website's *The Statement, Unfolded* lists them clause by clause.
 
-1. **The statement.** Read `ziskSystem_run` and ask whether its hypotheses are reasonable (a valid
-   program, a large enough field, row counts) and its conclusion is what we want (the run ends at
+1. **The statement.** Read `ziskSystem_run` and ask whether its hypotheses are reasonable (the
+   commitment of a valid program, a large enough field, row counts) and its conclusion is what we want (the run ends at
    `END_PC_ADDR`, and the public outputs are the ones it writes). Look out for vacuity:
    completeness is not proved, so nothing here shows that the system accepts an honest witness. If
    it accepted none, the theorem would hold and say nothing.

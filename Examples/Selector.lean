@@ -142,6 +142,7 @@ def brokenSystem : System where
 def brokenInst : Instance (ZMod 5) where
   witness c r := if c = 0 then 4 else if r = 0 then -1 else 1
   airval _ := 0
+  cached _ _ := 0
 
 /-- The witness: that one instance. -/
 def witness : brokenSystem.Witness (ZMod 5) where
@@ -159,7 +160,7 @@ lemma witness_interactions :
 /-- The verifier accepts it: `Broken` has no constraints, and on `[4]` the multiplicities add up
 to `1 - 1 = 0`. -/
 theorem witness_accepts : brokenSystem.Accepts (fun _ => 0) witness := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · -- `Broken` has no constraints
     rintro ⟨_ | k, hk⟩ _ _ c hc
     · simp [brokenSystem, brokenAir] at hc
@@ -171,6 +172,10 @@ theorem witness_accepts : brokenSystem.Accepts (fun _ => 0) witness := by
       exact lt_of_le_of_lt (List.length_filter_le _ _) (by simp)
     · by_cases hb : FACT_BUS_ID = bus <;> by_cases hm : #[(4 : ZMod 5)] = msg <;>
         simp [balanceOf, hb, hm]
+  · -- `Broken` has no cached columns
+    rintro ⟨_ | k, hk⟩ _ _
+    · exact Air.opens_of_nil rfl _ _
+    · simp [brokenSystem] at hk
 
 /-- In the accepted witness, row 1 believes that 4 is prime. -/
 theorem believes_four_is_prime : ¬ SelectorSpec isPrime (fun _ => 0) brokenInst := by
@@ -188,7 +193,9 @@ theorem brokenAir_not_sound (rank : Rank (ZMod 5)) :
       brokenAir.interactions (fun _ => 0) brokenInst :=
     brokenAir.mem_interactions_of_row brokenInst (by decide)
       (List.mem_map.2 ⟨assume, by simp [Air.rowTerms, brokenAir, assume], rfl⟩)
-  have req := (sound (fun _ => 0) brokenInst (by simp [Air.ConstraintsHold, brokenAir])).1 _ hx
+  have req := (sound (fun _ => 0) brokenInst (by simp [Air.ConstraintsHold, brokenAir])
+    (Air.opens_of_nil rfl _ _)).1
+      _ hx
     (by
       -- the only interactions are the push and the pull of `[4]`, of the same rank
       intro y hy hlt

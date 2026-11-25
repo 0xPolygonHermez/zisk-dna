@@ -3,9 +3,9 @@ import PilLean.IR.Expr
 /-!
 # AIRs
 
-An AIR describes a table of `N` rows. Its columns are either witness columns, filled in by
-the prover, or fixed columns, known in advance; air values are single values the prover
-chooses once per instance. A valid instance makes every polynomial constraint vanish on every
+An AIR describes a table of `N` rows. Its columns are witness columns, filled in by the prover,
+fixed columns, known in advance, or cached columns, filled in by the prover and committed apart;
+air values are single values the prover chooses once per instance. A valid instance makes every polynomial constraint vanish on every
 row, and its bus terms add messages to buses shared with other AIRs.
 
 Expressions refer to columns and air values by index; names are kept only for reading and
@@ -20,6 +20,15 @@ structure FixedColumn where
   name : String
   /-- The value of the column at each row. -/
   value : ℕ → ℤ
+
+/-- A cached column. The prover fills it in, like a witness column, but
+commits it apart: once per program, in a preprocessing step that hands the commitment to the
+verifier. Every proof about the program then opens that same commitment (`Air.Opens`). -/
+structure CachedColumn where
+  /-- The name of the column. -/
+  name : String
+  /-- Which column of the commitment it opens. -/
+  id : ℕ
 
 /-- Whether a bus term is added once per row or once per AIR instance. -/
 inductive BusScope where
@@ -61,6 +70,8 @@ structure Air where
   witness : List String
   /-- The list of fixed columns. -/
   fixed : List FixedColumn := []
+  /-- The list of cached columns. -/
+  cached : List CachedColumn := []
   /-- The list of air value names. -/
   airvals : List String := []
   /-- The list of constraints in the AIR. -/
@@ -88,7 +99,7 @@ def assumedBuses (air : Air) : List ℕ :=
 
 /-- Every column and air value the expression `e` reads exists in the AIR. -/
 def ExprWellScoped (air : Air) (e : Expr) : Prop :=
-  e.WellScoped air.witness.length air.fixed.length air.airvals.length
+  e.WellScoped air.witness.length air.fixed.length air.cached.length air.airvals.length
 
 /-- Structural conditions: a positive row count, references in range, and once-per-instance
 terms that read no column. -/

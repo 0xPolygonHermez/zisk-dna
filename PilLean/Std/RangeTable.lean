@@ -126,10 +126,11 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the range's meaning. -/
-def rangeTableFormal (min max N : ℕ) (channels : Channels (ZMod p))
+def rangeTableFormal (min max N : ℕ) (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
-    (h_le : min ≤ max) (hp : max < p) : FormalAir (ZMod p) channels where
+    (h_le : min ≤ max) (hp : max < p) : FormalAir (ZMod p) channels commitment where
   air := rangeTableAir min max N
-  soundness rank _ := rangeTableAir_soundness min max N channels rank h_channel h_le hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    rangeTableAir_soundness min max N channels rank h_channel h_le hp
 
 end PilLean.Std

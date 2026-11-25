@@ -108,7 +108,7 @@ def startTerm : BusTerm := { kind := .proves, busId := CONT_BUS_ID, msg := [0, 0
 theorem segmentAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h : channels CONT_BUS_ID = contChannel.toRaw) :
     segmentAir.Soundness channels rank fun _ _ => True := by
-  intro _ _ _
+  intro _ _ _ _
   refine ⟨fun x hx _ => ?_, fun _ => trivial⟩
   obtain ⟨t, ht, ⟨-, i, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
     simp only [segmentAir, List.mem_cons, List.not_mem_nil, or_false] at ht <;>

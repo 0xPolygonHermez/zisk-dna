@@ -1642,17 +1642,18 @@ open Main in
 /-- Main needs nothing of the rank: its only pushes are on its counted buses, which carry no
 predicate, and its other terms are pulls. Its spec uses the guarantees of the range, operation and
 ROM buses, and its ledger, of the continuation and memory buses, those of the ROM. -/
-def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
+def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MAIN_CONTINUATION_BUS_ID = mainContinuation.toRaw)
-    (hprog : prog.Valid p) : FormalAir (ZMod p) channels where
+    (hprog : prog.Valid p) : FormalAir (ZMod p) channels commitment where
   air := mainAir N
   Spec := MainSpec N prog
-  soundness rank _ := mainAir_soundness N prog channels rank h_op h_seg h_rom h_mem h_cont hprog
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    mainAir_soundness N prog channels rank h_op h_seg h_rom h_mem h_cont hprog
   ledger := {
     buses := [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID]
     pushes := Main.pushes N

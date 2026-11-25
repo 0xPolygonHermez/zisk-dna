@@ -622,7 +622,7 @@ theorem memAlignByteAir_soundness (channels : Channels (ZMod p)) (rank : Rank (Z
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
     memAlignByteAir.Soundness channels rank fun _ => MemAlignByteSpec := by
-  intro publics inst hc
+  intro publics inst hc _
   -- its requirements need no guarantee; its spec uses them all
   refine ⟨fun x hx _ => memAlignByteAir_requirements channels h_byte h8 h16 h_mem
     publics inst hc x hx,
@@ -638,15 +638,16 @@ theorem memAlignByteAir_soundness (channels : Channels (ZMod p)) (rank : Rank (Z
 
 /-- MemAlignByte as a formal AIR: it needs nothing of the rank, as its pushes are on the memory
 bus, a counted bus, and its other terms are pulls. It counts the memory bus. -/
-def memAlignByteFormal (channels : Channels (ZMod p))
+def memAlignByteFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := memAlignByteAir
   Spec _ := MemAlignByteSpec
-  soundness rank _ := memAlignByteAir_soundness channels rank h_byte h8 h16 h_mem hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    memAlignByteAir_soundness channels rank h_byte h8 h16 h_mem hp
   ledger := {
     buses := [MEMORY_BUS_ID]
     pushes bus _ := MemAlignByte.pushes bus

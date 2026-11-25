@@ -705,12 +705,13 @@ theorem binaryAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p)
 
 
 /-- Binary: it needs `BinaryRanks` of the rank. -/
-def binaryFormal (channels : Channels (ZMod p))
+def binaryFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := binaryAir
   ranks := BinaryRanks
-  soundness rank h := binaryAir_soundness channels rank h_op h_table hp h
+  soundness rank h := Air.soundness_of_cached_nil rfl <|
+    binaryAir_soundness channels rank h_op h_table hp h
 
 end Zisk

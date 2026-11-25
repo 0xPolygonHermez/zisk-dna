@@ -26,6 +26,24 @@ structure Instance (F : Type) where
   witness : ℕ → ℕ → F
   /-- The AIR values of the instance, indexed by their identifier. -/
   airval : ℕ → F
+  /-- The values of the cached columns of the instance, indexed by column and row. -/
+  cached : ℕ → ℕ → F
+
+/-- What a commitment to cached columns binds: the values of each committed column, by its `id`
+and row. -/
+abbrev Commitment := ℕ → ℕ → ℤ
+
+/-- The cached columns of an instance open the commitment: each is the committed column of its
+`id`, row by row. -/
+def Air.Opens (air : Air) (commitment : Commitment) (inst : Instance F) : Prop :=
+  ∀ (c : ℕ) (hc : c < air.cached.length), ∀ r < air.N,
+    inst.cached c r = (commitment air.cached[c].id r : F)
+
+/-- An AIR without cached columns opens every commitment. -/
+lemma Air.opens_of_nil {air : Air} (h : air.cached = []) (commitment : Commitment)
+    (inst : Instance F) : air.Opens commitment inst := by
+  intro c hc
+  simp [h] at hc
 
 /-- Row `i + offset`, wrapping around a trace of `N` rows. -/
 def rowAt (N i : ℕ) (offset : ℤ) : ℕ :=
@@ -66,6 +84,8 @@ structure Env (F : Type) where
   publics : ℕ → F
   /-- The values of the fixed columns, indexed by column and row. -/
   fixed : ℕ → ℕ → F
+  /-- The values of the cached columns, indexed by column and row. -/
+  cached : ℕ → ℕ → F
   /-- The values of the witness columns, indexed by column and row. -/
   witness : ℕ → ℕ → F
   /-- The air values, indexed by their identifier. -/
@@ -76,6 +96,7 @@ def Air.env (air : Air) (publics : ℕ → F) (inst : Instance F) : Env F where
   N := air.N
   publics := publics
   fixed c i := ((air.fixed[c]?.map (·.value i)).getD 0 : ℤ)
+  cached := inst.cached
   witness := inst.witness
   airval := inst.airval
 
@@ -87,6 +108,7 @@ def eval (env : Env F) (i : ℕ) : Expr → F
   | pub k => env.publics k
   | witness c off => env.witness c (rowAt env.N i off)
   | fixed c off => env.fixed c (rowAt env.N i off)
+  | cached c off => env.cached c (rowAt env.N i off)
   | airval a => env.airval a
   | add a b => a.eval env i + b.eval env i
   | sub a b => a.eval env i - b.eval env i
@@ -101,6 +123,9 @@ def eval (env : Env F) (i : ℕ) : Expr → F
 /-- Evaluating a fixed column reads it `off` rows away from row `i`, wrapping around. -/
 @[simp] lemma eval_fixed (env : Env F) (i c : ℕ) (off : ℤ) :
     (fixed c off).eval env i = env.fixed c (rowAt env.N i off) := rfl
+/-- Evaluating a cached column reads it `off` rows away from row `i`, wrapping around. -/
+@[simp] lemma eval_cached (env : Env F) (i c : ℕ) (off : ℤ) :
+    (cached c off).eval env i = env.cached c (rowAt env.N i off) := rfl
 /-- Evaluating an air value reads it, whatever the row. -/
 @[simp] lemma eval_airval (env : Env F) (i a : ℕ) : (airval a).eval env i = env.airval a := rfl
 /-- Evaluating a public input reads it, whatever the row. -/

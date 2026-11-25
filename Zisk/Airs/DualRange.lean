@@ -134,11 +134,11 @@ theorem dualRangeAir_soundness (busId min1 max1 min2 max2 : ℕ) (channels : Cha
 
 /-- The table of a dual range as a formal AIR of any system that gives its bus the dual range's
 meaning. -/
-def dualRangeFormal (busId min1 max1 min2 max2 : ℕ) (channels : Channels (ZMod p))
+def dualRangeFormal (busId min1 max1 min2 max2 : ℕ) (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_table : channels busId = (dualRange min1 max1 min2 max2).toRaw) (h1 : min1 ≤ max1)
-    (h2 : min2 ≤ max2) (hp1 : max1 < p) (hp2 : max2 < p) : FormalAir (ZMod p) channels where
+    (h2 : min2 ≤ max2) (hp1 : max1 < p) (hp2 : max2 < p) : FormalAir (ZMod p) channels commitment where
   air := dualRangeAir busId min1 max1 min2 max2
-  soundness rank _ :=
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
     dualRangeAir_soundness busId min1 max1 min2 max2 channels rank h_table h1 h2 hp1 hp2
 
 end Zisk
