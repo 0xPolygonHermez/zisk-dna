@@ -306,11 +306,9 @@ lemma memAlignByteAir_row {channels : Channels (ZMod p)}
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) (hp : 2 ^ 32 < p)
-    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {buses : List ℕ}
+    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
     (hc : memAlignByteAir.ConstraintsHold publics inst)
-    (hg : memAlignByteAir.Guarantees channels buses publics inst)
-    (hbd : DUAL_RANGE_BYTE_BUS_ID ∈ buses) (hb8 : rangeBusId 0 (2 ^ 8 - 1) ∈ buses)
-    (hb16 : rangeBusId 0 (2 ^ 16 - 1) ∈ buses) {i : ℕ} (hi : i < memAlignByteAir.N) :
+    (hg : memAlignByteAir.Guarantees channels publics inst) {i : ℕ} (hi : i < memAlignByteAir.N) :
     (rowOp inst i).Valid := by
   have hi' : i < memAlignByteAir.N := hi
   have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignByteAir.env publics inst) i =
@@ -332,14 +330,15 @@ lemma memAlignByteAir_row {channels : Channels (ZMod p)}
   obtain ⟨v2, e2⟩ := bit_val (bool 2 (by simp [memAlignByteAir, selHighB])) hp1
   have bW := bool 12 (by simp [memAlignByteAir, isWrite])
   -- the ranges
-  have range (t : BusTerm) (ht : t ∈ memAlignByteAir.rowTerms) := Air.guarantees_of_rowTerm hg ht
+  have range (t : BusTerm) (ht : t ∈ memAlignByteAir.rowTerms) {j : ℕ}
+    (hj : j < memAlignByteAir.N) :=
+    Air.guarantees_of_rowTerm hg ht hj trivial
   have g6 := rangeCheck_guarantees h8 (range (rangeCheck writtenByte 0 (2 ^ 8 - 1))
-    (by simp [Air.rowTerms, memAlignByteAir]) (by simpa using hb8) hi')
+    (by simp [Air.rowTerms, memAlignByteAir]) hi')
   have g7 := rangeCheck_guarantees h16 (range (rangeCheck value16 0 (2 ^ 16 - 1))
-    (by simp [Air.rowTerms, memAlignByteAir]) (by simpa using hb16) hi')
+    (by simp [Air.rowTerms, memAlignByteAir]) hi')
   have g98 := rangeDualByte_guarantees h_byte (by simp)
-    (range (rangeDualByte byteValue value8) (by simp [Air.rowTerms, memAlignByteAir])
-      (by simpa using hbd) hi')
+    (range (rangeDualByte byteValue value8) (by simp [Air.rowTerms, memAlignByteAir]) hi')
   simp only [writtenByte, value16, byteValue, value8, ev] at g6 g7 g98
   -- the limbs that hold the byte, before and after
   set h2 := (inst.witness 1 i).val
@@ -619,27 +618,28 @@ lemma memAlignByteAir_requirements (channels : Channels (ZMod p))
     | exact BusTerm.counted_requirements h_mem
 
 /-- **MemAlignByte is sound**: it meets its requirements, and proves its byte ops. -/
-theorem memAlignByteAir_soundness (channels : Channels (ZMod p))
+theorem memAlignByteAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
-    memAlignByteAir.Soundness channels
-      [DUAL_RANGE_BYTE_BUS_ID, rangeBusId 0 (2 ^ 8 - 1), rangeBusId 0 (2 ^ 16 - 1)] fun _ =>
-          MemAlignByteSpec := by
-  intro publics inst hc hg
-  refine ⟨memAlignByteAir_requirements channels h_byte h8 h16 h_mem publics inst hc,
-    MemAlignByte.ops inst, ?_, by simp [MemAlignByte.pushes], by simp [MemAlignByte.pulls]⟩
+    memAlignByteAir.Soundness channels rank fun _ => MemAlignByteSpec := by
+  intro publics inst hc
+  -- its requirements need no guarantee; its spec uses them all
+  refine ⟨fun x hx _ => memAlignByteAir_requirements channels h_byte h8 h16 h_mem
+    publics inst hc x hx,
+    fun hg => ⟨MemAlignByte.ops inst, ?_, by simp [MemAlignByte.pushes],
+      by simp [MemAlignByte.pulls]⟩⟩
   intro op hop
   simp only [MemAlignByte.ops, List.mem_flatMap, List.mem_range] at hop
   obtain ⟨i, hi, hop⟩ := hop
   split_ifs at hop
   · rw [List.mem_singleton.1 hop]
-    exact memAlignByteAir_row h_byte h8 h16 hp hc hg (by simp) (by simp) (by simp) hi
+    exact memAlignByteAir_row h_byte h8 h16 hp hc hg hi
   · simp at hop
 
-/-- MemAlignByte as a formal AIR: it relies on the byte table and two range tables, adds no
-requirement that needs a guarantee, and counts the memory bus. -/
+/-- MemAlignByte as a formal AIR: it needs nothing of the rank, as its pushes are on the memory
+bus, a counted bus, and its other terms are pulls. It counts the memory bus. -/
 def memAlignByteFormal (channels : Channels (ZMod p))
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h8 : channels (rangeBusId 0 (2 ^ 8 - 1)) = (rangeChannel 0 (2 ^ 8 - 1)).toRaw)
@@ -648,15 +648,12 @@ def memAlignByteFormal (channels : Channels (ZMod p))
     FormalAir (ZMod p) channels where
   air := memAlignByteAir
   Spec _ := MemAlignByteSpec
-  guaranteeBuses := [DUAL_RANGE_BYTE_BUS_ID, rangeBusId 0 (2 ^ 8 - 1), rangeBusId 0 (2 ^ 16 - 1)]
-  soundness := memAlignByteAir_soundness channels h_byte h8 h16 h_mem hp
-  requirementBuses := []
-  requirementBuses_complete publics inst hc x hx _ :=
-    memAlignByteAir_requirements channels h_byte h8 h16 h_mem publics inst hc x hx
-  countedBuses := [MEMORY_BUS_ID]
-  pushes bus _ := MemAlignByte.pushes bus
-  pulls bus _ := MemAlignByte.pulls bus
-  ledger _ hbus _ _ hc _ := memAlignByteAir_ledger (by omega) hbus hc
+  soundness rank _ := memAlignByteAir_soundness channels rank h_byte h8 h16 h_mem hp
+  ledger := {
+    buses := [MEMORY_BUS_ID]
+    pushes bus _ := MemAlignByte.pushes bus
+    pulls bus _ := MemAlignByte.pulls bus
+    holds _ hbus _ _ hc _ := memAlignByteAir_ledger (by omega) hbus hc }
 
 end
 

@@ -203,7 +203,7 @@ def FibonacciSquareRanks (rank : Rank (ZMod p)) : Prop :=
 open FibonacciSquare in
 /-- FibonacciSquare is sound in every system that gives the module bus and the input/output bus
 their meanings. -/
-theorem fibonacciSquareAir_soundness (channels : Channels (ZMod p))
+theorem fibonacciSquareAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h_io : channels IO_BUS_ID = ioChannel.toRaw) (h_rank : FibonacciSquareRanks rank) :
     fibonacciSquareAir.Soundness channels rank fun _ _ => True := by

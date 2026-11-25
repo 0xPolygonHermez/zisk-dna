@@ -177,8 +177,7 @@ theorem ziskSystem_ops
     (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
     ∃ O : List (MemOp p), (∀ o ∈ O, o.Valid) ∧ (relayPushes w publics).Perm (O.map MemOp.push) ∧
       (relayPulls w publics).Perm (O.flatMap MemOp.pulls) := by
-  have sound := (ziskSystem (p := p) N M hM prog hprog).soundness
-    (ziskSystem_ordered N M hM prog hprog) publics w accepts
+  have sound := (ziskSystem (p := p) N M hM prog hprog).soundness publics w accepts
   -- MemAlignByte's byte ops, instance by instance
   obtain ⟨Ob, hOb, hb1, hb2⟩ : ∃ O : List (ByteOp p), (∀ op ∈ O, op.Valid) ∧
       (w.instances (memAlignByteIndex N M hM prog hprog)).flatMap

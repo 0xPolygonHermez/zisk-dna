@@ -100,11 +100,12 @@ def dualRangeAir (busId min1 max1 min2 max2 : ℕ) : Air where
 /-- The table is sound in every system that gives its bus the dual range's meaning, if the ranges
 are below `p`: row `i` pushes a pair in the ranges, whatever its multiplicity. -/
 theorem dualRangeAir_soundness (busId min1 max1 min2 max2 : ℕ) (channels : Channels (ZMod p))
+    (rank : Rank (ZMod p))
     (h_table : channels busId = (dualRange min1 max1 min2 max2).toRaw) (h1 : min1 ≤ max1)
     (h2 : min2 ≤ max2) (hp1 : max1 < p) (hp2 : max2 < p) :
-    (dualRangeAir busId min1 max1 min2 max2).Soundness channels [] fun _ _ => True := by
+    (dualRangeAir busId min1 max1 min2 max2).Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, dualRangeAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -126,7 +127,7 @@ theorem dualRangeAir_soundness (busId min1 max1 min2 max2 : ℕ) (channels : Cha
     generalize i / countB min2 max2 = q at *
     generalize i % countB min2 max2 = q' at *
     omega
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, dualRangeAir] at hx
   · intros
     trivial
@@ -137,7 +138,7 @@ def dualRangeFormal (busId min1 max1 min2 max2 : ℕ) (channels : Channels (ZMod
     (h_table : channels busId = (dualRange min1 max1 min2 max2).toRaw) (h1 : min1 ≤ max1)
     (h2 : min2 ≤ max2) (hp1 : max1 < p) (hp2 : max2 < p) : FormalAir (ZMod p) channels where
   air := dualRangeAir busId min1 max1 min2 max2
-  guaranteeBuses := []
-  soundness := dualRangeAir_soundness busId min1 max1 min2 max2 channels h_table h1 h2 hp1 hp2
+  soundness rank _ :=
+    dualRangeAir_soundness busId min1 max1 min2 max2 channels rank h_table h1 h2 hp1 hp2
 
 end Zisk
