@@ -6,7 +6,7 @@ import PilLean.Security.Air
 Pure constraints, with no bus: a column `z` that is 1 where `x` is 0 and 0 elsewhere, with the
 help of a witness `inv`.
 
-```
+```pil
 airtemplate IsZero(const int N = 2**4) {
     col witness x, inv, z;
     z === 1 - x * inv;

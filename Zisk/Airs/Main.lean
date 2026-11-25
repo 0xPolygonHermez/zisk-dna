@@ -21,7 +21,7 @@ result may be stored to memory, as a word at an address of the instruction, or i
 low `ind_width` bytes from `a + offset`. Its operation is either external, proved on the operation
 bus, or one Main runs itself.
 
-```
+```pil
 airtemplate Main(const int N) {
     col fixed SEGMENT_STEP = [0..(N-1)];
     const expr SEGMENT_L1 = get_L1();

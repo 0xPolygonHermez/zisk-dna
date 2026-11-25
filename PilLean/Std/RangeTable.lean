@@ -8,7 +8,7 @@ import PilLean.Std.RangeCheck
 
 What a range bus means, and the generic table AIR that proves any range.
 
-```
+```pil
 airtemplate RangeTable(const int N, const int min, const int max) {
     col fixed RANGE = [min..max-1, max...];
     col witness mul;

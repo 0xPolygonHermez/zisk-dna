@@ -7,22 +7,23 @@ import PilLean.Utils.ZMod
 /-!
 # The ROM
 
-A reduced ZisK ROM: the program, as a table of instructions at their addresses, which Main looks
+The ZisK ROM: the program, as a table of instructions at their addresses, which Main looks
 up by program counter.
 
-```
+```pil
 airtemplate Rom(const int N) {
-    col fixed PC; // the address of the instruction
+    col fixed PC;                    // the address of the instruction
     col fixed A_OFFSET_IMM0, A_IMM1; // the immediate `a`, in two 32-bit limbs; the low one is also
                                      // byte address `a` is read from
     col fixed B_OFFSET_IMM0, B_IMM1; // the same for `b`; on an indirect load of `b`, its signed
                                      // offset from `a`
-    col fixed IND_WIDTH; // the bytes of an indirect load or store: 1, 2, 4 or 8
-    col fixed OP; // the operation of the instruction
-    col fixed STORE_OFFSET; // the byte address the result is stored to, or, on an indirect store,
-                            // its signed offset from `a`
-    col fixed JMP_OFFSET1, JMP_OFFSET2; // the jump offsets of the instruction
-    col fixed FLAGS; // the packed flags of the instruction
+    col fixed IND_WIDTH;             // the bytes of an indirect load or store: 1, 2, 4 or 8
+    col fixed OP;                    // the operation of the instruction
+    col fixed STORE_OFFSET;          // the byte address the result is stored to, or, on an indirect store,
+                                     // its signed offset from `a`
+    col fixed JMP_OFFSET1;           // the first jump offset of the instruction
+    col fixed JMP_OFFSET2;           // the second jump offset of the instruction
+    col fixed FLAGS;                 // the packed flags of the instruction
 
     col witness multiplicity;
     lookup_proves(ROM_BUS_ID, [PC, A_OFFSET_IMM0, A_IMM1, B_OFFSET_IMM0, B_IMM1, IND_WIDTH, OP,

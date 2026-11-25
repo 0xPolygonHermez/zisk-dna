@@ -6,7 +6,7 @@ import PilLean.Std.Fixed
 
 Constraints across rows: a column that starts at 0 and counts up by one on every row.
 
-```
+```pil
 airtemplate Counter(const int N = 2**4) {
     col fixed L1 = [1, 0...];
     col witness x;

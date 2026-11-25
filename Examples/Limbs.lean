@@ -9,7 +9,7 @@ import PilLean.Utils.ZMod
 
 From equations in the field to equations on numbers: a 32-bit addition in two 16-bit limbs.
 
-```
+```pil
 airtemplate Add32(const int N = 2**4) {
     col witness a[2], b[2], c[2], carry[2], mul;     // limbs: x = x[0] + 2**16 * x[1]
 

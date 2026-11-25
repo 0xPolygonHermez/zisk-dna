@@ -10,7 +10,7 @@ import PilLean.Std.Lookup
 
 A pull is decided by the value of its multiplicity.
 
-```
+```pil
 airtemplate Broken(const int N = 2) {
     col witness x, sel;
     lookup_assumes(FACT_ID, [x], sel);

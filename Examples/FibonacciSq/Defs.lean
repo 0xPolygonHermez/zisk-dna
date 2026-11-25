@@ -8,7 +8,7 @@ in declaration order. The public inputs belong to the proof as a whole: every in
 sees the same ones, and the AIRs read them in their constraints, so they are defined here, below the
 AIRs.
 
-```
+```pil
 public in1;
 public in2;
 public out;

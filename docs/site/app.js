@@ -171,6 +171,26 @@ function highlight(code, ctx) {
   return out;
 }
 
+// PIL, as the docstrings quote it, colored as the pil2 VS Code extension colors it: keywords,
+// declarations of columns and values, identifiers, numbers and comments.
+const PIL_KEYWORDS = new Set(['airtemplate', 'airgroup', 'air', 'const', 'expr', 'int', 'fe',
+  'string', 'for', 'in', 'if', 'else', 'while', 'switch', 'case', 'default', 'break', 'continue',
+  'return', 'function', 'use', 'include', 'require', 'container', 'alias', 'private', 'on', 'final']);
+const PIL_DECLS = new Set(['col', 'witness', 'fixed', 'public', 'proofval', 'airval', 'challenge',
+  'stage']);
+const PIL_RE = /(\/\*[\s\S]*?\*\/)|(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|(\b0x[0-9a-fA-F_]+\b|\b\d[\d_]*\b)|([A-Za-z_]\w*)|([\s\S])/g;
+
+function highlightPil(code) {
+  let out = '';
+  for (const m of code.matchAll(PIL_RE)) {
+    const [tok, bc, lc, str, num, id] = m;
+    const cls = bc || lc ? 'pil-cm' : str ? 'tk-str' : num ? 'pil-num' : !id ? null :
+      PIL_KEYWORDS.has(tok) ? 'tk-kw' : PIL_DECLS.has(tok) ? 'pil-decl' : 'pil-id';
+    out += cls ? `<span class="${cls}">${esc(tok)}</span>` : esc(tok);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Markdown
 
@@ -202,11 +222,21 @@ function docTarget(text, namespaces, self) {
   return null;
 }
 
-// A docstring as HTML, its code spans linked to what they name. Code blocks are left alone.
+// A code block of a docstring: a block tagged `pil` is highlighted, any other is left as it is.
+function docBlock(html) {
+  const unesc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  return html.replace(/^<pre><code(?: class="language-(\w+)")?>([\s\S]*?)<\/code><\/pre>$/, (whole, lang, body) => {
+    const code = unesc(body);
+    return lang === 'pil' ? `<pre class="pil"><code>${highlightPil(code)}</code></pre>` : whole;
+  });
+}
+
+// A docstring as HTML, its code spans linked to what they name, and its PIL highlighted.
 function docMd(text, module, name) {
   const namespaces = docNamespaces(module, name);
   const unesc = (s) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-  return md(text).split(/(<pre[\s\S]*?<\/pre>)/).map((part) => part.startsWith('<pre') ? part :
+  return md(text).split(/(<pre[\s\S]*?<\/pre>)/).map((part) => part.startsWith('<pre') ? docBlock(part) :
     part.replace(/<code>([^<]+)<\/code>/g, (whole, code) => {
       const t = docTarget(unesc(code), namespaces, name);
       if (!t) return whole;
@@ -482,7 +512,7 @@ function renderStats(el) {
     <div class="stat"><b>${thms.length}</b><span>theorems</span></div>
     <div class="stat"><b>${lemmas.length}</b><span>lemmas</span></div>
     <div class="stat"><b>${defs.length}</b><span>definitions</span></div>
-    <div class="stat"><b>${DB.modules.length}</b><span>modules</span></div>
+    <div class="stat"><b>${DB.modules.filter(hasDecls).length}</b><span>modules</span></div>
     <div class="stat"><b>${linesOf(DB.decls).toLocaleString('en')}</b><span>lines of declarations</span></div>
   </div>`;
 }
@@ -617,12 +647,18 @@ function visibleDecl(d) {
   return explorer.kinds.has(category(d));
 }
 
+// A module with declarations. The others only import the rest (`PilLean.lean`, `Zisk.lean`) or
+// check axioms (`Axioms.lean`), which the explorer cannot show.
+function hasDecls(m) {
+  return (DB.byModule.get(m.name) || []).length > 0;
+}
+
 function showExplorer() {
   const main = $('#main');
   const wrap = document.createElement('div');
   wrap.className = 'prose wide';
   const dirs = new Map();
-  for (const m of DB.modules) {
+  for (const m of DB.modules.filter(hasDecls)) {
     const dir = m.name.includes('.') ? m.name.split('.').slice(0, -1).join('/') : m.name;
     if (!dirs.has(dir)) dirs.set(dir, []);
     dirs.get(dir).push(m);

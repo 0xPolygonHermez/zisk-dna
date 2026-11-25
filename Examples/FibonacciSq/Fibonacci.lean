@@ -7,7 +7,7 @@ import PilLean.Security.BusTerm
 /-!
 # FibonacciSquare
 
-```
+```pil
 airtemplate FibonacciSquare(const int N = 2**8) {
     col fixed L1 = [1,0...];
     col witness a,b;

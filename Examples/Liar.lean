@@ -10,7 +10,7 @@ import PilLean.Std.Lookup
 
 Why facts must be proved from smaller facts: local soundness and balance alone prove nothing.
 
-```
+```pil
 airtemplate Liar(const int N = 1) {
     col witness x, mul;
     lookup_assumes(LIAR_ID, [x]);

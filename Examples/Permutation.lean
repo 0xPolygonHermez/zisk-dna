@@ -7,7 +7,7 @@ import PilLean.Std.Permutation
 
 A bus whose meaning comes from counting: one AIR's column is a permutation of another's.
 
-```
+```pil
 airtemplate Source(const int N = 4) {
     col witness x;
     permutation_proves(PERM_ID, [x]);

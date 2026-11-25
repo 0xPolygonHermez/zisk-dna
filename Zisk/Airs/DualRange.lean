@@ -14,7 +14,7 @@ Row `i` holds `A = min1 + i / COUNT_B` and `B = min2 + i mod COUNT_B`, with
 `COUNT_B = max2 - min2 + 1`: every `A` repeated for every `B`. ZisK's
 `precompiles/dma/pil/dual_range.pil`:
 
-```
+```pil
 airtemplate DualRange(int N = 0, const int id, const int min1, const int max1, const int min2, const int max2 ) {
     // Number of elements in B
     const int COUNT_B = (max2 - min2 + 1);

@@ -7,7 +7,7 @@ import PilLean.Std.Lookup
 
 The smallest system: one AIR proves facts on a bus, another assumes them.
 
-```
+```pil
 airtemplate Doubler(const int N = 4) {
     col witness x, y, mul;
     y === 2 * x;

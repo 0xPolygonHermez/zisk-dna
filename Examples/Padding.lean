@@ -7,7 +7,7 @@ import PilLean.Std.Direct
 
 A provider whose unused rows are padding, and the once-per-instance term that cancels them.
 
-```
+```pil
 airtemplate Square(const int N = 2**4) {
     col witness x, y;
     y === x * x;

@@ -11,7 +11,7 @@ import Examples.FibonacciSq.Defs
 The AIR that proves remainders: every row proves `[x, r]`, where `r` is the remainder of `x`
 modulo the public `module`.
 
-```
+```pil
 airtemplate Module(const int N = 2**8) {
     col fixed LN = [0...,1];
     col witness x;

@@ -7,7 +7,7 @@ import PilLean.Std.Lookup
 
 One AIR that relies on some messages of a bus and proves others.
 
-```
+```pil
 airtemplate TagTable(const int N = 1) {
     col witness mul;
     lookup_proves(TAG_ID, [ADD2], mul);

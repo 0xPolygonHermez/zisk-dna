@@ -9,7 +9,7 @@ import PilLean.Utils.ZMod
 
 A run split into segments, chained by counting.
 
-```
+```pil
 airtemplate Segment(const int N = 1) {
     airval segment, is_last, start, end;
 
