@@ -62,7 +62,7 @@ A proof in Lean removes the need to trust the proof, but not the statement. You 
 
 [The Statement, Unfolded](#statement) walks through each group and lists the exact definitions involved.
 
-## How the Proof is Put Together
+## How the Proof Is Put Together
 
 The proof follows the order in which the facts become available.
 

@@ -1,7 +1,7 @@
 import Zisk.Programs.Run
 
 /-!
-# Example programs
+# Example Programs
 
 What ZisK proves about some example programs.
 
@@ -65,7 +65,7 @@ def epilogue : List (ℕ × Instr) := zeroOutputs 0x2004 ++ [jumpToEnd (0x2004 +
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-! ## An addition -/
+/-! ## An Addition -/
 
 /-- `c = 2 + 3`, written to output 0.
 
@@ -93,7 +93,7 @@ theorem sumProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
   outputs_of_run sumProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
-/-! ## A branch -/
+/-! ## A Branch -/
 
 /-- The larger of 3 and 7, by a branch on their comparison, written to output 0.
 
@@ -124,7 +124,7 @@ theorem maxProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
   outputs_of_run maxProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
-/-! ## A computed jump -/
+/-! ## A Computed Jump -/
 
 /-- A jump to an address the program computes, `0x3000 + 0x10`, which it writes to output 0.
 
@@ -155,7 +155,7 @@ theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
   outputs_of_run jumpProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
-/-! ## A loop -/
+/-! ## A Loop -/
 
 /-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`, at the
 byte addresses 0 and 8, written to output 0.

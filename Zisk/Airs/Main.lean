@@ -163,7 +163,7 @@ open PilLean.Utils
 
 open PilLean.Std
 
-/-! ## The machine
+/-! ## The Machine
 
 What Main runs: a state is the program counter, the result `c` of the last instruction, and the
 memory, byte by byte. A step runs the instruction at `pc`, on operands that are its immediates,
@@ -694,7 +694,7 @@ def mainAir (N : ℕ) : Air where
   busTerms := [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom, loadA N, loadB N,
     storeC N, pullStart, pushEnd]
 
-/-! ## Reading a row -/
+/-! ## Reading a Row -/
 
 namespace Main
 
@@ -771,7 +771,7 @@ lemma assumeOp_sel (hc : (mainAir N).ConstraintsHold publics inst) (hi : i < N) 
 
 end Main
 
-/-! ## One row is one step -/
+/-! ## One Row Is One Step -/
 
 omit [Fact (2 ^ 36 < p)] in
 /-- An operand is read from where the instruction says: its 64-bit immediate, a word of memory, or
@@ -1107,7 +1107,7 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   rw [RowReads, hat]
   exact ⟨hprog.instr r hr, dE, hop, dAM, dBM, dSM, ha0, hb0, hst, dBI, dSI, hw, hind⟩
 
-/-! ## What an instance establishes -/
+/-! ## What an Instance Establishes -/
 
 open Main in
 /-- What an instance of Main establishes about its rows when the ROM bus means the ROM of `prog`. -/
@@ -1355,7 +1355,7 @@ theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod 
       fun h => by simp [h] at hscope
   · exact fun inst hc hg => mainSpec_of N prog channels h_op h_seg h_rom hprog inst hc hg
 
-/-! ## What Main counts
+/-! ## What Main Counts
 
 Main's continuation bus and the memory bus carry no predicate: the system counts their messages
 (`FormalSystem.matched`). On its continuation bus, a Main instance pulls where its segment starts

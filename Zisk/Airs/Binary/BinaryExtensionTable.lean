@@ -5,7 +5,7 @@ import PilLean.Utils.ZMod
 import Zisk.OperationChannel
 
 /-!
-# The binary extension table
+# The Binary Extension Table
 
 The table of byte operations that Binary Extension looks up, with rows
 `[OP, OFFSET_AND_FLAGS, A, B, C0, C1]`: on the byte `A` at position `offset` of its operand and the
@@ -166,7 +166,7 @@ def binaryExtensionTable : Channel (ZMod p) where
   arity := 6
   Predicate _ v := ExtRow v[0].val v[1].val v[2].val v[3].val v[4].val v[5].val
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `lookup_assumes(BINARY_EXTENSION_TABLE_ID, [op, offset_and_flags, a, b, c0, c1])` -/
 @[simp] def extLookup (op oaf a b c0 c1 : Expr) : BusTerm :=
@@ -191,7 +191,7 @@ lemma extLookup_requirements {channels : Channels (ZMod p)}
       (channels BINARY_EXTENSION_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := extLookup ..) h_table rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- Column `OP` on row `i`: one block of `2¹⁷` rows per operation. -/
 def extTableOp (i : ℕ) : ℕ := extOps.getD (i / 2 ^ 17) OP_SLL

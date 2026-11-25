@@ -19,7 +19,7 @@ The multiplications `MULU`, `MULUH`, `MULSUH`, `MUL`, `MULH` and `MUL_W`, and th
 numbers, is in `ArithMul.lean` for multiplications and `ArithDiv.lean` for divisions; this file
 reads a row's columns and its buses into them.
 
-## Why it is sound
+## Why It Is Sound
 
 Each row proves `op(a, b) = c` on the operation bus. Read as integers, the eight chunk equations,
 weighted by `2¹⁶ᵏ` and summed, cancel the carries (`arith_identity`). Each equation holds on the
@@ -47,7 +47,7 @@ the division of the magnitudes, signed as a truncated division is (`div_result64
 `div_result32`). A division by zero, and the overflow `-2⁶³ / -1`, have flags of their own, which
 force the operands and the result.
 
-## An example: `MULH(-2, 3)`
+## An Example: `MULH(-2, 3)`
 
 The high 64 bits of the signed product `-2 · 3 = -6` are all ones: `-1`. The row holds, in chunks
 written high to low,
@@ -99,7 +99,7 @@ variable {p : ℕ}
 
 namespace Arith
 
-/-! ## The equations on integers -/
+/-! ## The Equations on Integers -/
 
 /-- `fab`: `1` if `a` and `b` have the same sign, `-1` otherwise. -/
 def fabZ (na nb : ℤ) : ℤ := (1 - 2 * na) * (1 - 2 * nb)
@@ -291,7 +291,7 @@ lemma div32_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (ha2 : a 2 = 0) (ha
   linear_combination h
 
 
-/-! ## What the table says -/
+/-! ## What the Table Says -/
 
 
 /-- Bit `k` of the packed flags: `m32` (0), `div` (1), `na` (2), `nb` (3), `np` (4), `nr` (5),
@@ -627,7 +627,7 @@ lemma ltMsgs_disjoint {msg : Array (ZMod p)} :
 
 variable [Fact p.Prime]
 
-/-! ### Reading a row -/
+/-! ### Reading a Row -/
 
 /-- A field element is the image of its value. -/
 lemma eq_val (x : ZMod p) : x = (x.val : ZMod p) := (ZMod.natCast_zmod_val x).symm

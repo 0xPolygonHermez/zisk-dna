@@ -86,7 +86,7 @@ PilLean/         the framework
   Arguments/     Chain, Memory, Clock, Relay: proof arguments on lists
   Std/           the PIL std library: lookups, permutations, direct updates, range checks,
                  range tables
-  Utils/         arithmetic in ZMod p and on bytes
+  Utils/         arithmetic in ZMod p and on bytes, flat maps of lists
   Axioms.lean    the trust base of the framework's theorems, checked at build time
 Examples/        small examples of the framework, one feature each
 docs/
@@ -123,8 +123,7 @@ python3 docs/site/serve.py     # then open http://localhost:8000
 
 ## Reading the Code
 
-This is a route through the code for anyone who wants to understand all of it: what every
-definition says, and then why every theorem holds. It has two passes. The first reads only the
+This is a route through the code for anyone who wants to understand all of it. It has two passes. The first reads only the
 *spec*: every definition, and the statement of every theorem, with no proofs. That is enough to
 know what is claimed, and what each part of the proof contributes. The second pass reads the
 proofs, from the framework's, which are short and general, to ZisK's.
@@ -132,8 +131,9 @@ proofs, from the framework's, which are short and general, to ZisK's.
 > [!TIP]
 > For the first pass, the [website](#the-website)'s Explorer shows any module with its proofs
 > hidden: the module's own explanation, then each declaration with its docstring and its code,
-> each theorem stopping at its statement. Click a name to see its proof and what it uses. For the
-> second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
+> each theorem stopping at its statement. Click a name to see its proof and what it uses.
+>
+> For the second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
 > the infoview shows the goal and the hypotheses at that point, which the text leaves out.
 
 ### Pass 1: The Spec
@@ -151,9 +151,7 @@ rest are ZisK.
 - `Air` is a table: its witness and fixed columns, its air values, its constraints and its bus
   terms.
 
-To see how a PIL `airtemplate` becomes an AIR, read
-[`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean):
-each quotes its PIL in its docstring.
+To see how a PIL `airtemplate` becomes an AIR, read [`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean).
 
 **2. What the verifier checks.** Read [`PilLean/Semantics/Air.lean`](PilLean/Semantics/Air.lean),
 [`PilLean/Semantics/Interaction.lean`](PilLean/Semantics/Interaction.lean) and
@@ -182,10 +180,10 @@ proving things about it.
 - `Rank` and `Air.Soundness`: soundness of one AIR for a rank on messages. On any instance whose
   constraints hold, each push meets its requirement from the guarantees of lower rank, and all the
   guarantees give its spec.
-- `FormalAir` is an AIR with its spec, its soundness proof for every rank that meets what it needs
-  (`ranks`), and the ledger of each counted bus it uses.
+- `FormalAir` is an AIR with its spec, its soundness proof for every rank that meets what it needs,
+  and the ledger of each counted bus it uses.
 - `FormalSystem`: AIRs on one channel assignment and one rank, with the proof that the rank meets
-  what every AIR needs (`ranked`). The order of the AIRs does not matter.
+  what every AIR needs. The order of the AIRs does not matter.
 - `System.Soundness`, and the two theorems that conclude it: `FormalSystem.soundness` and
   `FormalSystem.matched`.
 

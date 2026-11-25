@@ -97,7 +97,7 @@ lemma xor_255 {b : ℕ} (hb : b < 2 ^ 8) : b ^^^ 255 = 255 - b := by
   have h : ∀ x : Fin 256, x.val ^^^ 255 = 255 - x.val := by decide +kernel
   exact h ⟨b, hb⟩
 
-/-! ## Comparing an absolute value: `|a| < b` for a negative `a`
+/-! ## Comparing an Absolute Value: `|a| < b` for a Negative `a`
 
 The table compares `-a`, the two's complement of `a`, with `b`, byte by byte. The negation
 `(~a) + 1` carries from the low byte up just as the comparison does, so both carries travel
@@ -171,7 +171,7 @@ lemma npStep_lex {M a b x y : ℕ} (ha : a < 2 ^ 8) (hb : b < 2 ^ 8) (hx : x < M
     rw [e4, e5, ltStep_lex (a := 255 - a) (b := b) (show M - x < M by omega) hy, e7, Nat.mul_zero,
       Nat.add_zero]
 
-/-! ## Signed comparison -/
+/-! ## Signed Comparison -/
 
 /-- A 64-bit number as a signed integer, in two's complement. -/
 def toSigned64 (n : ℕ) : ℤ := if n < 2 ^ 63 then n else n - 2 ^ 64

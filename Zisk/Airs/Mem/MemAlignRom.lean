@@ -41,7 +41,7 @@ open PilLean.Utils
 
 open PilLean.Std
 
-/-! ## The columns `OFFSET` and `WIDTH` -/
+/-! ## The Columns `OFFSET` and `WIDTH` -/
 
 /-- `[l]:n`: the list `l`, `n` times. -/
 def rep (l : List ℕ) (n : ℕ) : List ℕ := (List.replicate n l).flatten
@@ -96,7 +96,7 @@ def OFFSET (i : ℕ) : ℕ := offsetCol.getD i 0
 /-- `WIDTH[i]`, 0 past the programs. -/
 def WIDTH (i : ℕ) : ℕ := widthCol.getD i 0
 
-/-! ## The lines -/
+/-! ## The Lines -/
 
 /-- The selectors of a line, before they are packed into `FLAGS`. -/
 structure MemAlignLine where
@@ -200,7 +200,7 @@ lemma memAlignLine_bits : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).wr �
     (memAlignLine ℓ).nonAligned ≤ 1 := by
   decide +kernel
 
-/-! ## What the lines say -/
+/-! ## What the Lines Say -/
 
 /-- The programs take 188 lines, after the padding line 0. -/
 lemma psize_eq : psize = 188 := rfl
@@ -225,7 +225,7 @@ lemma memAlignLine_nonAligned : ∀ i < MEM_ALIGN_ROM_SIZE, (memAlignLine i).non
     (WIDTH i < 8 ∨ OFFSET i ≠ 0) ∧ 0 < WIDTH i ∧ OFFSET i + WIDTH i ≤ 16 := by
   decide +kernel
 
-/-! ## How the lines chain
+/-! ## How the Lines Chain
 
 A program's first line has `PC = 0` and jumps by `DELTA_PC` to its own number; every other line has
 the number of the line before it as `PC`. So the line after line `ℓ`, whose `PC` is
@@ -266,7 +266,7 @@ lemma line_none : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).nonAligned = 
     PC ℓ = 0 ∧ (PC ℓ : ℤ) + DELTA_PC ℓ = 0 := by
   decide +kernel
 
-/-! ## The programs, around their value line
+/-! ## The Programs, around Their Value Line
 
 The kind of a program shows on its value line `v`: whether it writes, and whether it ends there (one
 word) or goes on (two words). Each lemma gives the lines around `v`, for the access of width
@@ -379,7 +379,7 @@ lemma line_owner_unique : ∀ v < MEM_ALIGN_ROM_SIZE, ∀ d ∈ [1, 2, 3, 4],
     ∀ δ ∈ progOffs v, ∀ δ' ∈ progOffs (v + d), (v : ℤ) + δ ≠ ((v + d : ℕ) : ℤ) + δ' := by
   decide +kernel
 
-/-! ## The layout, as ZisK's witness computes it
+/-! ## The Layout, as ZisK's Witness Computes It
 
 ZisK's witness generator (`mem_align_rom_sm.rs`) finds the first line of the program for an access
 by counting the lines before it: `memAlignFirstLine` transcribes it. The ROM agrees: that line
@@ -421,7 +421,7 @@ lemma memAlignLine_layout : ∀ k < 4, ∀ off < 8, ∀ w ∈ possibleWidths (de
         if k = 1 ∨ k = 3 then 1 else 0 := by
   decide +kernel
 
-/-! ## The channel -/
+/-! ## The Channel -/
 
 variable {p : ℕ}
 
@@ -434,7 +434,7 @@ def memAlignRom : Channel (ZMod p) where
     v[1] = (DELTA_PC i : ZMod p) ∧ v[2] = (DELTA_ADDR i : ZMod p) ∧ v[3] = (OFFSET i : ZMod p) ∧
     v[4] = (WIDTH i : ZMod p) ∧ v[5] = (FLAGS i : ZMod p)
 
-/-! ## Looking up the ROM -/
+/-! ## Looking Up the ROM -/
 
 /-- `lookup_assumes(MEMORY_ALIGN_ROM_ID, [pc, delta_pc, delta_addr, offset, width, flags])` -/
 @[simp] def memAlignRomLookup (pc deltaPc deltaAddr offset width flags : Expr) : BusTerm :=
@@ -463,7 +463,7 @@ lemma memAlignRomLookup_requirements {channels : Channels (ZMod p)}
       (channels MEMORY_ALIGN_ROM_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := memAlignRomLookup ..) h_rom rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- The ROM: line `i` on row `i`, each pushed with the multiplicity the prover chooses. -/
 def memAlignRomAir : Air where

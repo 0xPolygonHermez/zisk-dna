@@ -5,7 +5,7 @@ import PilLean.Utils.ZMod
 import PilLean.Utils.Bytes
 
 /-!
-# The meaning of the operation bus
+# The Meaning of the Operation Bus
 
 What a message on `OPERATION_BUS_ID` means. Every ZisK AIR that proves or assumes operations
 (Main, Binary, BinaryAdd, Arith, …) is checked against this one channel.
@@ -24,7 +24,7 @@ open PilLean.Utils
 
 variable {p : ℕ}
 
-/-! ## Values on the bus
+/-! ## Values on the Bus
 
 Operands and results travel as two 32-bit limbs. A 32-bit result is sign-extended to 64 bits, by
 every AIR that returns one. -/
@@ -35,7 +35,7 @@ def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 /-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
 def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
 
-/-! ## Public outputs
+/-! ## Public Outputs
 
 `PUBOUT` is the only operation that says something about the public outputs: Main runs it, and the
 system's global terms prove it. -/
@@ -273,7 +273,7 @@ def divFlag (op b : ℕ) : ℕ :=
   if op = OP_DIVU ∨ op = OP_REMU ∨ op = OP_DIV ∨ op = OP_REM then (if b = 0 then 1 else 0)
   else if b % 2 ^ 32 = 0 then 1 else 0
 
-/-! ## Every modelled operation
+/-! ## Every Modelled Operation
 
 What an operation computes and the flag it returns, dispatched on its op code to the AIR that proves
 it. The lemmas `opResult_of_…` pick out each AIR's part. -/
@@ -396,7 +396,7 @@ lemma opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
   by_cases hc : op ∈ cmpOps <;>
     simp only [opFlag, h4, hd, hc, false_or, wBase_add, e, h3, true_and, ite_true, ite_false]
 
-/-! ## The channel -/
+/-! ## The Channel -/
 
 /-- What the operation computes, the flag it returns, and what it says about the public outputs. -/
 def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=

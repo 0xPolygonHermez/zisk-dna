@@ -4,7 +4,7 @@ import Mathlib.Data.Nat.Find
 import Mathlib.Algebra.Group.Basic
 
 /-!
-# Chains of segments
+# Chains of Segments
 
 A computation run in segments, as continuations do: each segment is numbered, starts from some
 data, and ends with some data. It pulls "segment `k` starts with `b`", and pushes either "segment
@@ -101,7 +101,7 @@ lemma count_flatMap_ite [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
 
 variable [DecidableEq M] [DecidableEq β]
 
-/-! ## The chain -/
+/-! ## The Chain -/
 
 /-- The core of `chain_of_counts`: segments that pull their start, where every start is pushed by
 the global term (segment 0 with `b0`) and the segments before that are not the last, as many times

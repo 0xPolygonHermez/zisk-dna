@@ -4,7 +4,7 @@ import Mathlib.Data.List.Pairwise
 import Mathlib.Tactic.Ring
 
 /-!
-# A clock that does not repeat
+# A Clock That Does Not Repeat
 
 A memory log is sorted by address, then by step; it checks only differences. Each access is at a
 higher address than the one before it, or at the same address and a step at most `2³⁸` later, in a

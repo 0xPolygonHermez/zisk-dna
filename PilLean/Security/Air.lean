@@ -2,11 +2,11 @@ import PilLean.Semantics.Air
 import PilLean.Security.Channel
 
 /-!
-# Soundness of one AIR
+# Soundness of One AIR
 
 What it means for one AIR to be secure on its own.
 
-The buses carry the meaning: a proof assigns a channel to every opid (`Channels`), and every
+The buses carry the meaning: a proof assigns a channel to every fact (`Channels`), and every
 AIR of a system is checked against the same assignment. Facts on the buses are proved from
 smaller facts: the system ranks every message (`Rank`), and an AIR is *sound* when, on every
 instance whose constraints hold, each of its pushes meets its requirement as soon as the AIR's
@@ -55,7 +55,7 @@ def Soundness (channels : Channels F) (air : Air) (rank : Rank F)
       x.Requirements (channels x.busId) publics) ∧
     (air.Guarantees channels publics inst → Spec publics inst)
 
-/-! ## Proving soundness row by row -/
+/-! ## Proving Soundness Row by Row -/
 
 /-- Fewer guarantees: those of the interactions a narrower selector selects. -/
 lemma Guarantees.mono {channels : Channels F} {air : Air} {publics : ℕ → F} {inst : Instance F}
@@ -115,21 +115,20 @@ lemma mem_interactions_terms {air : Air} {publics : ℕ → F} {inst : Instance 
   · exact ⟨t, ht, .inl ⟨hs, r, hr, rfl⟩⟩
   · exact ⟨t, ht, .inr ⟨hs, rfl⟩⟩
 
-/-- The requirements of an AIR's interactions on the buses outside `Q`, term by term: it is
-enough that each bus term outside `Q` meets its requirement, by the constraints alone, on every
-row of the trace (a row-scope term) or once (an instance-scope term, on row 0). -/
-lemma requirements_of_terms {channels : Channels F} {air : Air} {Q : List ℕ}
-    (h : ∀ t ∈ air.busTerms, t.busId ∉ Q → ∀ (publics : ℕ → F) (inst : Instance F),
+/-- The requirements of an AIR's interactions, term by term: it is enough that each bus term
+meets its requirement, by the constraints alone, on every row of the trace (a row-scope term) or
+once (an instance-scope term, on row 0). -/
+lemma requirements_of_terms {channels : Channels F} {air : Air}
+    (h : ∀ t ∈ air.busTerms, ∀ (publics : ℕ → F) (inst : Instance F),
       air.ConstraintsHold publics inst →
       ∀ r, (t.scope = .row → r < air.N) →
         (t.eval (air.env publics inst) r).Requirements (channels t.busId) publics) :
     ∀ (publics : ℕ → F) (inst : Instance F), air.ConstraintsHold publics inst →
-      ∀ x ∈ air.interactions publics inst, x.busId ∉ Q →
-        x.Requirements (channels x.busId) publics := by
-  intro publics inst hc x hx hQ
+      air.Requirements channels publics inst := by
+  intro publics inst hc x hx
   obtain ⟨t, ht, ⟨-, r, hr, rfl⟩ | ⟨hs, rfl⟩⟩ := mem_interactions_terms hx
-  · exact h t ht hQ publics inst hc r fun _ => hr
-  · exact h t ht hQ publics inst hc 0 fun h' => absurd (h'.symm.trans hs) (by decide)
+  · exact h t ht publics inst hc r fun _ => hr
+  · exact h t ht publics inst hc 0 fun h' => absurd (h'.symm.trans hs) (by decide)
 
 /-- Soundness from a proof for each row and one for the once-per-instance terms.
 
@@ -189,11 +188,11 @@ structure Ledger (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F)
       (pullsOn bus (air.interactions publics inst)).Perm (pulls bus publics inst) := by
     intros; simp_all
 
-/-- An AIR with its soundness proof, and what it counts.
+/-- An AIR with its soundness proof.
 
 The rank belongs to the system, which must order every message the same way for every AIR; an AIR
 only says what it needs of it (`ranks`): which messages must be below which, for the guarantees
-its pushes use. Most AIRs need nothing, as their pushes follow from their constraints. -/
+its pushes use. -/
 structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) where
   /-- The AIR being formalized. -/
   air : Air
@@ -203,21 +202,19 @@ structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels
   ranks : Rank F → Prop := fun _ => True
   /-- The soundness proof of the AIR for every appropriate rank. -/
   soundness : ∀ rank, ranks rank → air.Soundness channels rank Spec
-  /-- What it pushes and pulls on its counted buses: by default, it counts none. -/
+  /-- What it pushes and pulls on its counted buses. -/
   ledger : Ledger F channels air := {}
 
 namespace FormalAir
 
 variable [DecidableEq F] {channels : Channels F}
 
-/-- What an instance pushes on a bus, by the AIR's ledger: what the AIR declares there if the bus
-is one of its counted buses, and nothing otherwise. -/
+/-- What an instance pushes on a bus, by the AIR's ledger. -/
 def ledgerPushes (a : FormalAir F channels) (bus : ℕ) (publics : ℕ → F) (inst : Instance F) :
     List (Array F) :=
   if bus ∈ a.ledger.buses then a.ledger.pushes bus publics inst else []
 
-/-- What an instance pulls from a bus, by the AIR's ledger: what the AIR declares there if the
-bus is one of its counted buses, and nothing otherwise. -/
+/-- What an instance pulls from a bus, by the AIR's ledger. -/
 def ledgerPulls (a : FormalAir F channels) (bus : ℕ) (publics : ℕ → F) (inst : Instance F) :
     List (Array F) :=
   if bus ∈ a.ledger.buses then a.ledger.pulls bus publics inst else []

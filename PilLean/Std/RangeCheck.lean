@@ -2,7 +2,7 @@ import Mathlib.Data.Nat.Pairing
 import PilLean.Std.Lookup
 
 /-!
-# Range checks
+# Range Checks
 
 The table that proves a range is `PilLean.Std.rangeTableAir`.
 -/

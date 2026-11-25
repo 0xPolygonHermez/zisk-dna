@@ -187,7 +187,7 @@ def memAlignAir : Air where
       wlt8 * value 1, wlt4 * vbyte 3, wlt4 * vbyte 2, wlt2 * vbyte 1]
   busTerms := [rangeRegs 0, rangeRegs 2, rangeRegs 4, rangeRegs 6, readRom, access]
 
-/-! ## What MemAlign proves
+/-! ## What MemAlign Proves
 
 An *align op* is one access MemAlign proves: a read or a write of `width` bytes at byte `offset` of
 the word at address `addr`, at `step`, with the `value` it pushes. It reads `before`, the 16 bytes
@@ -348,7 +348,7 @@ end AlignOp
 
 end
 
-/-! ## Reading a row -/
+/-! ## Reading a Row -/
 
 section
 variable {p : ℕ} [Fact p.Prime]
@@ -506,7 +506,7 @@ lemma memAlignAir_rowLine {channels : Channels (ZMod p)}
     · have := (regs k (by omega)).2
       rwa [show 12 + j = 12 + (2 * k + 1) by omega]
 
-/-! ## How the rows chain -/
+/-! ## How the Rows Chain -/
 
 omit [Fact p.Prime] in
 /-- MemAlign has rows. -/
@@ -593,7 +593,7 @@ lemma Lines.prev (hL : Lines publics inst L) (hp : 2 ^ 16 < p) {i : ℕ} (hi : i
   · omega
   · rcases hpc with ⟨h0', -⟩ | ⟨h3, -⟩ <;> omega
 
-/-! ## What a row says, on numbers -/
+/-! ## What a Row Says, on Numbers -/
 
 /-- Byte `j` of the registers of row `i`. -/
 def rb (inst : Instance (ZMod p)) (i j : ℕ) : ℕ := (inst.witness (12 + j) i).val
@@ -869,7 +869,7 @@ lemma Lines.access (hL : Lines publics inst L) {i : ℕ} (hi : i < memAlignAir.N
   rcases (show (memAlignLine (L i)).wr = 0 ∨ (memAlignLine (L i)).wr = 1 by omega) with h | h <;>
     simp [h, AlignOp.opCode, Expr.eval_intCast]
 
-/-! ## The programs, on rows -/
+/-! ## The Programs, on Rows -/
 
 /-- A row whose line does not end its program is not the last row, and the next row is the next
 line. -/
@@ -1015,7 +1015,7 @@ lemma Lines.owner_unique (hL : Lines publics inst L) (hp : 2 ^ 16 < p) {v v' : �
   · exact heq
   · exact (hL.owner_unique_of_lt hp hv' hv hna' hna hgt hδ' hδ h.symm).elim
 
-/-! ## The access of a program -/
+/-! ## The Access of a Program -/
 
 /-- The message row `i` sends on the memory bus. -/
 def rowMsg (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) (i : ℕ) : Array (ZMod p) :=
@@ -1504,7 +1504,7 @@ end MemAlign
 
 end
 
-/-! ## What an instance proves -/
+/-! ## What an Instance Proves -/
 
 section
 variable {p : ℕ} [Fact p.Prime] {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {L : ℕ → ℕ}
@@ -1717,9 +1717,7 @@ lemma memAlignAir_requirements (channels : Channels (ZMod p))
     (inst : Instance (ZMod p))
     (hc : memAlignAir.ConstraintsHold publics inst) : memAlignAir.Requirements channels
     publics inst := by
-  intro x hx
-  refine Air.requirements_of_terms (Q := []) (fun t ht _ _ inst _ i _ => ?_) publics inst hc
-    x hx (by simp)
+  refine Air.requirements_of_terms (fun t ht _ inst _ i _ => ?_) publics inst hc
   simp only [memAlignAir, List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first

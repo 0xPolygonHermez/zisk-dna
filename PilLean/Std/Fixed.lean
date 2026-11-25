@@ -1,7 +1,7 @@
 import PilLean.Semantics.Air
 
 /-!
-# Fixed columns
+# Fixed Columns
 
 Fixed columns that AIRs share, with what they read on each row. So far:
 

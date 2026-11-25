@@ -3,7 +3,7 @@ import PilLean.Security.System
 import PilLean.Std.Lookup
 
 /-!
-# A bus shared by several operations
+# A Bus Shared by Several Operations
 
 One AIR that relies on some messages of a bus and proves others.
 
@@ -98,7 +98,7 @@ def channels : Channels F := fun bus =>
 @[simp] lemma channels_tag : channels (F := F) TAG_BUS_ID = tagChannel.toRaw := by
   simp [channels, OP_BUS_ID, TAG_BUS_ID]
 
-/-! ## The tag table -/
+/-! ## The Tag Table -/
 
 /-- `lookup_proves(TAG_ID, [ADD2], mul)` -/
 def tagPush : BusTerm := lookupProves TAG_BUS_ID [2] (.witness 0 0)
@@ -247,7 +247,7 @@ def add2Formal : FormalAir F channels where
   ranks := Add2Ranks
   soundness := add2Air_soundness
 
-/-! ## The system -/
+/-! ## The System -/
 
 /-- The pull of `[ADD2, in, out]`, from the public inputs. -/
 def check : BusTerm :=

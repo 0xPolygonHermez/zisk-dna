@@ -32,7 +32,7 @@ def OP_FLAG : ℕ := 0
 /-- The operation ID for the copy-b operation. -/
 def OP_COPYB : ℕ := 1
 
-/-! ## Binary, 64-bit operations -/
+/-! ## Binary, 64-Bit Operations -/
 
 /-- The operation ID for the unsigned minimum. -/
 def OP_MINU : ℕ := 0x02
@@ -79,7 +79,7 @@ def OP_OR : ℕ := 0x0f
 /-- The operation ID for bitwise xor. -/
 def OP_XOR : ℕ := 0x10
 
-/-! ## Binary, 32-bit operations
+/-! ## Binary, 32-Bit Operations
 
 Their op code is that of the 64-bit operation plus `0x10`. `GT_W` is internal, like `GT`. -/
 
@@ -211,7 +211,7 @@ def OP_BSET : ℕ := 0x42
 /-- The operation ID for shift left logical of the low 32 bits of `a`, zero-extended. -/
 def OP_SLL_U_W : ℕ := 0x43
 
-/-! ## Absolute value comparisons
+/-! ## Absolute Value Comparisons
 
 Assumed by Arith on divisions and proven by Binary. They are not ZisK op codes, but they live in
 the Binary space. -/
@@ -224,7 +224,7 @@ def OP_LT_ABS_NP : ℕ := 0x50
 Arith on divisions. -/
 def OP_LT_ABS_PN : ℕ := 0x51
 
-/-! ## Binary, bit manipulation and shift-and-add
+/-! ## Binary, Bit Manipulation and Shift-and-Add
 
 Zbb/Zbkb bitwise operations and Zba shift-and-add (`c = b + (a << shift)`), proven by Binary. -/
 
@@ -256,7 +256,7 @@ A ZisK-only predicate, proven by Binary: `c = flag = 1` iff `a` or `b` is not a 
 /-- The operation ID for "`a` or `b` is not a multiple of 8". -/
 def OP_UNAL8 : ℕ := 0x5a
 
-/-! ## Public outputs -/
+/-! ## Public Outputs -/
 
 /-- The operation ID for writing a public output. -/
 def OP_PUBOUT : ℕ := 0xa0
@@ -318,7 +318,7 @@ attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_REV8 OP_PACK OP_PACK_H OP_PACK_W OP_ROL OP_ROL_W OP_ROR OP_ROR_W OP_CLZ OP_CLZ_W OP_CTZ
   OP_CTZ_W OP_CPOP OP_CPOP_W OP_ORC_B OP_BCLR OP_BEXT OP_BINV OP_BSET OP_SLL_U_W
 
-/-! ## On the operation bus -/
+/-! ## On the Operation Bus -/
 
 /-- `[op, ...a, ...b, ...c, flag]`: with two-limb operands, 8 fields. -/
 @[simp] def operationMsg (op : Expr) (a b c : List Expr) (flag : Expr) : List Expr :=

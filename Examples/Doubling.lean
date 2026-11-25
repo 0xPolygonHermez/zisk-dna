@@ -3,7 +3,7 @@ import PilLean.Security.System
 import PilLean.Std.Lookup
 
 /-!
-# Two AIRs on one bus
+# Two AIRs on One Bus
 
 The smallest system: one AIR proves facts on a bus, another assumes them.
 
@@ -142,7 +142,7 @@ theorem userAir_soundness (channels : Channels F) (rank : Rank F)
         trivial)
     simpa [doubleChannel, pull, a, b, Air.eval_witness_cur _ _ hr] using g
 
-/-! ## The system -/
+/-! ## The System -/
 
 variable [DecidableEq F]
 

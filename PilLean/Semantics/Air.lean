@@ -176,7 +176,7 @@ expressions. -/
 
 namespace Air
 
-/-! ## Reading an instance -/
+/-! ## Reading an Instance -/
 
 variable {publics : ℕ → F}
 
@@ -209,7 +209,7 @@ lemma eval_witness_prev (air : Air) (inst : Instance F) {c r : ℕ} (hr : r + 1 
   show inst.witness c (rowAt air.N (r + 1) (-1)) = _
   rw [rowAt_prev hr]
 
-/-! ## Constraints and interactions -/
+/-! ## Constraints and Interactions -/
 
 /-- What it means for the constraints of an AIR to hold on an instance. -/
 def ConstraintsHold (air : Air) (publics : ℕ → F) (inst : Instance F) : Prop :=

@@ -6,7 +6,7 @@ import PilLean.Security.System
 import PilLean.Std.Lookup
 
 /-!
-# A selector that is not boolean
+# A Selector That Is Not Boolean
 
 A pull is decided by the value of its multiplicity.
 
@@ -91,7 +91,7 @@ meaning. -/
 def SelectorSpec (P : (ℕ → F) → F → Prop) (publics : ℕ → F) (inst : Instance F) : Prop :=
   ∀ r < 2, inst.witness 1 r = 1 → P publics (inst.witness 0 r)
 
-/-! ## The fix -/
+/-! ## The Fix -/
 
 /-- `Fixed` is sound whatever the bus means, for any rank: its selector is `0` or `1`, so each row
 adds nothing or a pull, and the guarantee of a pull is its spec. -/
@@ -127,7 +127,7 @@ theorem fixedAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels
         trivial)
     simpa [factChannel, assume, x, Air.env, fixedAir, e] using g
 
-/-! ## The bug -/
+/-! ## The Bug -/
 
 instance : Fact (Nat.Prime 5) := ⟨Nat.prime_five⟩
 

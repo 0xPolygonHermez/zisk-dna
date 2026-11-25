@@ -439,7 +439,7 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
 section
 variable [Fact p.Prime]
 
-/-! ## A segment of the log
+/-! ## A Segment of the Log
 
 What one Mem instance establishes about the log, given where it stands when the segment starts: its
 selected rows follow on from there (`memAir_segment`), and it passes on where the log stands after
@@ -883,7 +883,7 @@ theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
   · omega
   · omega
 
-/-! ## The clock of the log
+/-! ## The Clock of the Log
 
 Every access of the log, kept or not, by address and step: each may follow the one before it
 (`PilLean.StepFollows`), within a segment and across segments, and each segment ends at a step
@@ -1211,7 +1211,7 @@ end Mem
 end
 
 
-/-! ## What Mem counts
+/-! ## What Mem Counts
 
 The memory bus and Mem's continuation bus carry no predicate: the system counts their messages
 (`FormalSystem.matched`). On the memory bus, a Mem instance pushes its accesses, one per selected

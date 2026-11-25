@@ -6,7 +6,7 @@ import PilLean.Arguments.Relay
 import PilLean.Std.RangeTable
 
 /-!
-# The trust base
+# The Trust Base
 
 The framework's main theorems depend only on Lean's standard axioms. Each check below fails the
 build if a theorem starts to depend on anything else: a `sorry` shows up as `sorryAx`, and a new

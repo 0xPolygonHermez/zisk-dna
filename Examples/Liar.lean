@@ -124,7 +124,7 @@ theorem consumerAir_soundness (P : (ℕ → F) → F → Prop) (channels : Chann
 def liarSystem : System where
   airs := [liarAir, consumerAir]
 
-/-! ## A false fact the verifier accepts -/
+/-! ## A False Fact the Verifier Accepts -/
 
 instance : Fact (Nat.Prime 5) := ⟨Nat.prime_five⟩
 

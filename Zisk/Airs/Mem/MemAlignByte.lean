@@ -155,7 +155,7 @@ def memAlignByteAir : Air where
   busTerms := [rangeCheck writtenByte 0 (2 ^ 8 - 1), loadWord, storeWord, proveByte,
     rangeCheck value16 0 (2 ^ 16 - 1), rangeDualByte byteValue value8]
 
-/-! ## What MemAlignByte proves
+/-! ## What MemAlignByte Proves
 
 A *byte op* is one access MemAlignByte proves: a read or a write of the byte at `offset` of the word
 at address `addr`, at `step`. It reads the word `before`, in two limbs; a write leaves `after`
@@ -232,7 +232,7 @@ end ByteOp
 
 end
 
-/-! ## The limb that holds the byte -/
+/-! ## The Limb That Holds the Byte -/
 
 namespace MemAlignByte
 
@@ -271,7 +271,7 @@ lemma factors_cast {p : ℕ} {h2 hb : ℕ} (h2' : h2 ≤ 1) (hb' : hb ≤ 1) :
 
 end MemAlignByte
 
-/-! ## A row is a byte op -/
+/-! ## A Row Is a Byte Op -/
 
 section
 variable {p : ℕ} [Fact p.Prime]
@@ -451,7 +451,7 @@ lemma memAlignByteAir_row_msgs (hp : 2 < p) {publics : ℕ → ZMod p} {inst : I
 
 end
 
-/-! ## What an instance proves -/
+/-! ## What an Instance Proves -/
 
 section
 variable {p : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
@@ -606,9 +606,7 @@ lemma memAlignByteAir_requirements (channels : Channels (ZMod p))
     (inst : Instance (ZMod p))
     (hc : memAlignByteAir.ConstraintsHold publics inst) :
     memAlignByteAir.Requirements channels publics inst := by
-  intro x hx
-  refine Air.requirements_of_terms (Q := []) (fun t ht _ _ inst _ i _ => ?_) publics inst hc
-    x hx (by simp)
+  refine Air.requirements_of_terms (fun t ht _ inst _ i _ => ?_) publics inst hc
   simp only [memAlignByteAir, List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first

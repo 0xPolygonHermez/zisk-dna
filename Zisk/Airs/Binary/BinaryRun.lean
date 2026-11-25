@@ -4,7 +4,7 @@ import Zisk.OperationChannel
 import Zisk.Airs.Binary.BinaryTable
 
 /-!
-# What Binary's bytes compute
+# What Binary's Bytes Compute
 
 Binary checks an operation byte by byte against the binary table, from the low byte up, each byte
 passing its carry to the next. Here is what such a run computes, on any number of bytes `m + 1`:
@@ -148,7 +148,7 @@ lemma run_cmp {op m : ℕ} (hop : op = OP_LTU ∨ op = OP_LT ∨ op = OP_GT ∨ 
     simp only [aluResult, opcodes, bytesN, Nat.reduceEqDiff, ite_true, ite_false]
     rfl
 
-/-! ## Comparisons of absolute values -/
+/-! ## Comparisons of Absolute Values -/
 
 /-- The bytes `255 - b` and `b` add up to all ones. -/
 lemma bytesN_compl {b : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, b k < 256) →
@@ -234,7 +234,7 @@ lemma run_pn {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
   congr 1
   exact propext (by omega)
 
-/-! ## Additions and subtractions -/
+/-! ## Additions and Subtractions -/
 
 /-- `ADD` (`s = 0`) and `SHsADD`: the chain of `(a << s) + b` over the lower bytes, and the highest
 byte, which drops the carry. On `ADD`, the last `c_is_signed` is the sign of the result. -/
@@ -298,7 +298,7 @@ lemma run_sub {m : ℕ} {a b c carry cs : ℕ → ℕ} {r : ℕ}
   have hbl := bytesN_lt (x := b) (n := m + 1) fun k hk => (h k (by omega)).2.1
   refine ⟨e, sub_top hcin hlow hcl ham hbm hbl ec, by rw [ecs, ec]⟩
 
-/-! ## Bytewise operations -/
+/-! ## Bytewise Operations -/
 
 /-- The same bytes stand for the same number. -/
 lemma bytesN_congr {x y : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k = y k) → bytesN x n = bytesN y n
@@ -375,7 +375,7 @@ lemma run_bit {op m : ℕ} (hop : op = OP_AND ∨ op = OP_OR ∨ op = OP_XOR ∨
     exact Finset.sum_congr rfl fun k hk => by
       rw [bytesN_digit (fun j hj => hb j hj) k (Finset.mem_range.1 hk)]
 
-/-! ## Minimums and maximums -/
+/-! ## Minimums and Maximums -/
 
 /-- Picking by a comparison's bit is picking by the comparison. -/
 lemma ite_one_eq {p : Prop} [Decidable p] {x y : ℕ} :
@@ -505,7 +505,7 @@ lemma run_unal {m : ℕ} (hm : 1 ≤ m) {a b c carry cs : ℕ → ℕ} {r : ℕ}
   simp only [aluResult, opcodes, Nat.reduceEqDiff, ite_false, ite_true, hor]
   split_ifs <;> rfl
 
-/-! ## Every binary operation -/
+/-! ## Every Binary Operation -/
 
 /-- What a run of `op` on bytes `0..m` computes: the result bytes plus the last carry are
 `aluResult`, the last carry is the flag, and on an operation with a 32-bit variant, the last

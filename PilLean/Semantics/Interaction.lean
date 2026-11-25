@@ -5,7 +5,7 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# Interactions and bus balance
+# Interactions and Bus Balance
 
 An interaction is one contribution to a bus. The verifier checks
 that every bus _balances_: treating the interactions of one bus as a multiset, every message has
@@ -26,7 +26,7 @@ structure Interaction (F : Type) where
   /-- The message carried by the interaction. -/
   msg : Array F
 
-/-! ## Pushes and pulls on a bus -/
+/-! ## Pushes and Pulls on a Bus -/
 
 section
 variable [Ring F] [DecidableEq F]

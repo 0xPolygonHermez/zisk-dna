@@ -5,7 +5,7 @@ import Examples.FibonacciSq.Module
 import Examples.FibonacciSq.Fibonacci
 
 /-!
-# The FibonacciSq system
+# The FibonacciSq System
 
 Over `ZMod p` for a prime `p > 2⁶⁴ - 2³²`, such as Goldilocks, the system is
 
@@ -61,13 +61,13 @@ def channels : Channels (ZMod p) :=
   simp [channels, channel, withRanges_of_lt _ (show IO_BUS_ID < RANGE_BUS_ID_BASE by decide),
     show IO_BUS_ID ≠ MODULE_BUS_ID by decide]
 
-/-! ## The global term -/
+/-! ## The Global Term -/
 
 /-- The pull of the inputs and the output, `[in1, in2, out]`, from the public inputs. -/
 def ioCheck : BusTerm :=
   { kind := .assumes, busId := IO_BUS_ID, msg := [.pub IN1, .pub IN2, .pub OUT] }
 
-/-! ## The system -/
+/-! ## The System -/
 
 variable [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)]
 
@@ -130,7 +130,7 @@ def fibonacciSqSystem : FormalSystem (ZMod p) where
     subst ht
     exact BusTerm.assumes_requirements channels_io rfl (by simp [ioCheck])
 
-/-! ## The statement about public inputs -/
+/-! ## The Statement about Public Inputs -/
 
 /-- The system proves what the sequence computes: if the verifier accepts, then `out` is `b` after
 `255` steps of `(a, b) ↦ (b, (a² + b²) mod module)` from `(in1, in2)`, the squares taken in the

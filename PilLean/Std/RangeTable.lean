@@ -4,7 +4,7 @@ import PilLean.Security.BusTerm
 import PilLean.Std.RangeCheck
 
 /-!
-# Range tables
+# Range Tables
 
 What a range bus means, and the generic table AIR that proves any range.
 

@@ -1,16 +1,16 @@
 import PilLean.Security.Air
 
 /-!
-# Bus terms on a channel
+# Bus Terms on a Channel
 
 What a bus term gives and asks for, on a bus whose channel is given by a predicate
 (`Channel.toRaw`), on one row:
 
-* a pull with selector 0 or 1 adds no requirement (`BusTerm.assumes_requirements`);
-* a pull with selector 1 is guaranteed the predicate on its message (`BusTerm.assumes_guarantees`);
-* a push meets its requirement if the predicate holds where its multiplicity is not 0
-  (`BusTerm.proves_requirements`);
-* on a channel that only counts, nothing is required (`BusTerm.counted_requirements`).
+* A pull with selector 0 or 1 adds no requirement (`BusTerm.assumes_requirements`).
+* A pull with selector 1 is guaranteed the predicate on its message (`BusTerm.assumes_guarantees`).
+* A push meets its requirement if the predicate holds where its multiplicity is not 0
+  (`BusTerm.proves_requirements`).
+* On a channel that only counts, nothing is required (`BusTerm.counted_requirements`).
 -/
 
 namespace PilLean

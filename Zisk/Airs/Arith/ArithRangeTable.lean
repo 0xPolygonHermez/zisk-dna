@@ -6,7 +6,7 @@ import PilLean.Utils.ZMod
 import Zisk.Operations
 
 /-!
-# The arithmetic range table
+# The Arithmetic Range Table
 
 The ranges Arith checks its chunks and carries against.
 
@@ -65,7 +65,7 @@ def arithRange : Channel (ZMod p) where
     (v[0].val = ARITH_RANGE_CARRY ∧
       ∃ c : ℤ, -(MAX_CARRY : ℤ) ≤ c ∧ c ≤ MAX_CARRY ∧ v[1] = (c : ZMod p))
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `arith_range_table_assumes(range_type, value)` -/
 @[simp] def arithRangeCheck (rangeType value : Expr) : BusTerm :=
@@ -112,7 +112,7 @@ lemma carry_of_check {rid v : ZMod p} (hp : 2 ^ 7 < p) (hrid : rid = (ARITH_RANG
   · simp [ARITH_RANGE_CARRY] at h
   · exact h
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- The slots whose range is `FULL`, in the order of the table. -/
 def fullSlots : List ℕ := [1, 3, 4, 5, 6, 8, 10, 11, 12, 14, 16, 18]

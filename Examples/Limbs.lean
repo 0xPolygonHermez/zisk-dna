@@ -118,7 +118,7 @@ def uncheckedAir : Air where
   constraints := constraints
   busTerms := [proveAdd]
 
-/-! ## From the field to numbers -/
+/-! ## From the Field to Numbers -/
 
 /-- **The arithmetic of one row.** If the limb equations hold in the field, every limb is below
 `2¹⁶` and the carries are boolean, then `c = (a + b) mod 2³²`, on numbers. -/
@@ -217,7 +217,7 @@ def add32Formal (hp : 2 ^ 17 < p) (channels : Channels (ZMod p))
   ranks := Add32Ranks
   soundness rank h := add32Air_soundness hp channels rank h_add h_range h
 
-/-! ## Without the range checks -/
+/-! ## Without the Range Checks -/
 
 /-- The bad row, on every row: `a = b = 0`, `carry = [1, 0]`, `c = [-2¹⁶, 1]`, `mul = 1`. -/
 def badInst : Instance (ZMod p) where

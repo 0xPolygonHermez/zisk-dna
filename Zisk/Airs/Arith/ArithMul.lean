@@ -4,7 +4,7 @@ import Mathlib.Tactic.Ring
 import Zisk.OperationChannel
 
 /-!
-# Multiplication, on numbers
+# Multiplication, on Numbers
 
 What a multiplication row of Arith computes, on numbers. A row holds the operands `a` and `b` and
 the 128-bit product `c + 2⁶⁴ d` as 64-bit values, with the signs `na`, `nb` and `np`. Its chunk

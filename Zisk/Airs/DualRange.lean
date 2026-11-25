@@ -5,7 +5,7 @@ import PilLean.Utils.ZMod
 import Zisk.Buses
 
 /-!
-# Dual ranges
+# Dual Ranges
 
 A table of pairs `(a, b)` with `a` in `[min1, max1]` and `b` in `[min2, max2]`: one lookup checks two
 small ranges at once.
@@ -50,7 +50,7 @@ def dualRange (min1 max1 min2 max2 : ℕ) : Channel (ZMod p) where
 max1: P2_8 - 1, min2: 0, max2: P2_8 - 1)`. -/
 abbrev dualByte : Channel (ZMod p) := dualRange 0 (2 ^ 8 - 1) 0 (2 ^ 8 - 1)
 
-/-! ## Looking up a pair of bytes -/
+/-! ## Looking Up a Pair of Bytes -/
 
 /-- `range_dual_byte(byte_a, byte_b, sel)`: `lookup_assumes(DUAL_RANGE_BYTE_ID, [byte_a, byte_b],
 sel)`. -/
@@ -77,7 +77,7 @@ lemma rangeDualByte_requirements {channels : Channels (ZMod p)}
     ((rangeDualByte a b sel).eval env i).Requirements (channels DUAL_RANGE_BYTE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := rangeDualByte a b sel) h_table rfl (by simpa using hsel)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- `COUNT_B = max2 - min2 + 1`: the values of `B`. -/
 def countB (min2 max2 : ℕ) : ℕ := max2 - min2 + 1

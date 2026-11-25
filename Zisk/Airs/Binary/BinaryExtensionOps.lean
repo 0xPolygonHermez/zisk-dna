@@ -3,7 +3,7 @@ import PilLean.Utils.Windows
 import Zisk.Airs.Binary.BinaryExtensionTable
 
 /-!
-# Binary Extension, on numbers
+# Binary Extension, on Numbers
 
 What a row of Binary Extension computes, on numbers. A row looks up each byte `a j` of its operand
 at its offset `j`, and the table gives the byte's part of the result, `extOut op j (a j) b acc`,
@@ -37,7 +37,7 @@ open PilLean.Utils
 
 open Finset
 
-/-! ## From the table's bitwise operations to arithmetic -/
+/-! ## From the Table's Bitwise Operations to Arithmetic -/
 
 /-- `b & LS_6_BITS`, the low 6 bits. -/
 lemma and_ls6 (b : ℕ) : b &&& LS_6_BITS = b % 64 := Nat.and_two_pow_sub_one_eq_mod b 6
@@ -72,7 +72,7 @@ lemma sextOut32_eq {o : ℕ} (ho : o < 2 ^ 32) : sextOut32 o = sextW o := by
 /-- `sext32` is `sextW`. -/
 lemma sext32_eq_sextW (x : ℕ) : sext32 x = sextW x := rfl
 
-/-! ## A lane -/
+/-! ## A Lane -/
 
 /-- What a row needs of the parts `outs j` of its eight bytes: the sums of their low and high
 halves are below `2³²`, and together make `r`. -/
@@ -163,7 +163,7 @@ lemma bytesN_sign4 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : 2 ^ 31 ≤ by
 lemma bytesN_lt64 {a : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) : bytesN a 8 < 2 ^ 64 :=
   lt_of_lt_of_le (bytesN_lt ha) (by norm_num)
 
-/-! ## The shifts left -/
+/-! ## The Shifts Left -/
 
 /-- A byte at offset `j`, shifted left by `s`, lies in the window `[8j + s, 8j + s + 8)` of its
 low `c` bits, clamped to `c`. -/
@@ -216,7 +216,7 @@ lemma lane_sll_uw {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : 
   · simp [h, show ¬ 4 ≤ j by omega]
   · simp [h, show 4 ≤ j by omega]
 
-/-! ## The shifts right -/
+/-! ## The Shifts Right -/
 
 /-- A byte at offset `j`, shifted right by `s`, lies in the window `[8j - s, 8j + 8 - s)`. -/
 lemma window_shr {a j s : ℕ} (ha : a < 256) :
@@ -325,7 +325,7 @@ lemma lane_sra {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) (hs : s <
   · rw [ite_eq_left (hs8.2 h)]; simp [Finset.sum_range_succ, h]
   · rw [ite_eq_right (mt hs8.1 h)]; simp [Finset.sum_range_succ, h]
 
-/-! ## The 32-bit shifts -/
+/-! ## The 32-Bit Shifts -/
 
 /-- **`SLL_W`.** The parts of a 32-bit shift left by `s < 64` make the low 32 bits shifted by
 `s mod 32`, sign-extended. -/
@@ -463,7 +463,7 @@ lemma lane_sra_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     · rw [ite_eq_right (mt hs4.1 h)]; simp [h]
   rwa [hsum] at this
 
-/-! ## The sign extensions -/
+/-! ## The Sign Extensions -/
 
 /-- Setting bits `k` to 63 of a value below `2^k`, with a mask `M` of those bits, adds them. -/
 lemma or_fill {q k M : ℕ} (hk : k ≤ 64) (hq : q < 2 ^ k) (hM : M = 2 ^ 64 - 2 ^ k) :
@@ -634,7 +634,7 @@ lemma lane_sext_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
     exact sum_congr rfl fun j _ => by rw [pow_mul]; rfl
   rwa [hsum, ← sextBits32_eq] at this
 
-/-! ## Whole bytes -/
+/-! ## Whole Bytes -/
 
 /-- A lane whose parts are bytes `d j` at byte `j`: the result is their number. -/
 lemma laneOk_bytes {outs d : ℕ → ℕ} (hd : ∀ j < 8, d j < 256)
@@ -693,7 +693,7 @@ lemma lane_orc_b {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
   rw [Nat.mod_eq_of_lt this]
   by_cases h : a j = 0 <;> simp [h]
 
-/-! ## Population counts -/
+/-! ## Population Counts -/
 
 /-- A population count over `n + m` bits: the low `n`, then the next `m`. -/
 lemma popCount_add (n m x : ℕ) : popCount (n + m) x = popCount n x + popCount m (x / 2 ^ n) := by
@@ -774,7 +774,7 @@ lemma lane_cpop_w {a : ℕ → ℕ} {s : ℕ} (ha : ∀ j < 8, a j < 256) :
   exact laneOk_small fun j hj => by
     rw [e j hj]; have := hle (a j); split_ifs <;> omega
 
-/-! ## Single bits -/
+/-! ## Single Bits -/
 
 /-- Flipping the low bit: `y ^^^ 1` is `y` with its low bit `y % 2` swapped. -/
 lemma xor_one_eq (y : ℕ) : y ^^^ 1 = 2 * (y / 2) + (1 - y % 2) := by
@@ -1458,7 +1458,7 @@ lemma bytesN4_low {a : ℕ → ℕ} (ha : ∀ j < 4, a j < 256) :
   simp only [bytesN]
   omega
 
-/-! ## Zero counts -/
+/-! ## Zero Counts -/
 
 /-- `takeWhile` reads its predicate on the list only. -/
 lemma takeWhile_congr' {α : Type} {p q : α → Bool} :
@@ -1684,7 +1684,7 @@ lemma chain_clz_w {a c0 c1 : ℕ → ℕ} (ha : ∀ j < 8, a j < 256) (h7 : c1 7
   rw [this]
   exact leadingZeros_congr fun i hi => by rw [Nat.testBit_mod_two_pow]; simp [hi]
 
-/-! ## Every modelled operation -/
+/-! ## Every Modelled Operation -/
 
 /-- The operations whose result is the sum of their parts: all but the zero counts. -/
 def laneOps : List ℕ :=

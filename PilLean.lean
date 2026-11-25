@@ -30,11 +30,12 @@ import PilLean.Std.RangeCheck
 import PilLean.Std.RangeTable
 import PilLean.Std.Fixed
 
--- Utils: arithmetic in `ZMod p` and on bytes
+-- Utils: arithmetic in `ZMod p` and on bytes, and flat maps of lists
 import PilLean.Utils.ZMod
 import PilLean.Utils.Bytes
 import PilLean.Utils.ByteRuns
 import PilLean.Utils.Windows
+import PilLean.Utils.List
 
 -- The trust base: the framework's theorems depend only on Lean's standard axioms
 import PilLean.Axioms

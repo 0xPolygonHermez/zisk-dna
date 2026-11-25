@@ -6,7 +6,7 @@ import Mathlib.Tactic.Linarith
 import Zisk.OperationChannel
 
 /-!
-# Division, on magnitudes
+# Division, on Magnitudes
 
 What a division row of Arith computes, on numbers. A row holds the quotient `a`, the divisor `b`,
 the dividend `c` and the remainder `d` as `w`-bit values, each with a sign flag. Read as magnitudes
@@ -169,7 +169,7 @@ lemma mag_identity32 {A B C D na nb np nr : ℕ} (hA : A < 2 ^ 32) (hB : B < 2 ^
       (push_cast at h ⊢; linarith)
   exact_mod_cast e
 
-/-! ## The remainder check -/
+/-! ## The Remainder Check -/
 
 /-- The comparison that checks `|d| < |b|`, by the signs of the remainder and the divisor:
 `LTU` for both non-negative, `LT_ABS_NP` and `LT_ABS_PN` for one negative, `GT` for both. -/
@@ -204,7 +204,7 @@ lemma lt_mag32 {D B nr nb : ℕ} (hD : D < 2 ^ 32) (hB : B < 2 ^ 32) (hnr : nr �
     simp [cmpOp, aluResult, opcodes, toSignedW] at h ⊢ <;> (try split_ifs at h) <;>
     omega
 
-/-! ## What a division row computes -/
+/-! ## What a Division Row Computes -/
 
 /-- The magnitudes of a 64-bit division: `|a|` and `|d|` are the quotient and the remainder of
 `|c|` by `|b|`, from the chunk equations and the remainder check. -/

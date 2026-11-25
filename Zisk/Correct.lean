@@ -1,7 +1,7 @@
 import Zisk.MemoryBus
 
 /-!
-# What an accepted proof shows
+# What an Accepted Proof Shows
 
 Putting it together. The Main segments of an accepted proof, in order, are the rows of the run:
 row `t` is row `t % N` of segment `t / N` (`Rows`). Each access of a row is resolved by a tree of
@@ -26,7 +26,7 @@ open Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-! ## Words and limbs -/
+/-! ## Words and Limbs -/
 
 /-- A word as its two 32-bit limbs in the field. -/
 def split (v : ℕ) : ZMod p × ZMod p := (((v % 2 ^ 32 : ℕ) : ZMod p), ((v / 2 ^ 32 : ℕ) : ZMod p))
@@ -56,7 +56,7 @@ lemma split_vals {W : ℕ} (hW : W < 2 ^ 64) :
   have hp := (Fact.out : 2 ^ 36 < p)
   exact ⟨val_natCast_of_lt (by omega), val_natCast_of_lt (by omega)⟩
 
-/-! ## Rows of the run -/
+/-! ## Rows of the Run -/
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The row after `t`: the next row of the same segment, or the first of the next. -/
@@ -348,7 +348,7 @@ lemma rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : t 
     · rw [hprev 0 (by norm_num), hprev 1 (by norm_num)]
     · rw [← e]; exact hmem'
 
-/-! ## The memory of a row, through its trees -/
+/-! ## The Memory of a Row, through Its Trees -/
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The fields of a word access of Mem, at its byte address. -/
@@ -1094,7 +1094,7 @@ theorem mainMsgs_nodup (hp40 : 2 ^ 40 < p) {N m : ℕ} (hT : m * N ≤ MAX_STEPS
 end
 
 
-/-! ## What an accepted proof shows -/
+/-! ## What an Accepted Proof Shows -/
 
 /-- **What an accepted proof shows.** If the verifier accepts the ZisK system of a valid program,
 with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem

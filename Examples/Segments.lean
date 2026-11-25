@@ -102,7 +102,7 @@ def segmentAir : Air where
 /-- `direct_global_update_proves(CONT_ID, [0, 0])`: segment 0 starts at 0. -/
 def startTerm : BusTerm := { kind := .proves, busId := CONT_BUS_ID, msg := [0, 0] }
 
-/-! ## The segment, sound and counted -/
+/-! ## The Segment, Sound and Counted -/
 
 /-- Segment is sound for any rank: its only bus is counted, and asks nothing of a push. -/
 theorem segmentAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
@@ -155,7 +155,7 @@ lemma segmentAir_ledger (hp : 2 < p) (publics : ℕ → ZMod p) (inst : Instance
   rcases (segmentAir_constraints hc).1 with hl | hl <;>
     simp [UnitMultsOn, pushesOn, pullsOn, pushes, pulls, hl, h1, h1.symm, h0]
 
-/-! ## The system -/
+/-! ## The System -/
 
 /-- The channels: every bus is the continuation bus. -/
 abbrev channels : Channels (ZMod p) := fun _ => contChannel.toRaw
@@ -211,7 +211,7 @@ def segmentsSystem (hp : 2 < p) : FormalSystem (ZMod p) where
     subst hx
     simp
 
-/-! ## The run -/
+/-! ## The Run -/
 
 /-- In every accepted witness, the segments form one chain from 0: there are `n > 0` of them,
 and the run ends at `total = 4n`. -/

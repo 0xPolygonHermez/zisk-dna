@@ -3,7 +3,7 @@ import Zisk.Segments
 import Zisk.MemoryRelays
 
 /-!
-# The memory bus
+# The Memory Bus
 
 Main assumes its loads and stores on the memory bus; Mem proves its log there; MemAlignByte and
 MemAlign relay: each of their ops proves one access and assumes the words it reads and writes. The
@@ -40,7 +40,7 @@ lemma msgAccess_accessMsg {x : MemAccess (ZMod p × ZMod p)} (ha : x.addr < p) (
   obtain ⟨wr, a, s, v0, v1⟩ := x
   cases wr <;> simp_all [msgAccess, accessMsg, Nat.mod_eq_of_lt]
 
-/-! ## The whole system -/
+/-! ## The Whole System -/
 
 section
 variable {N M : ℕ} {hM : 0 < M} {prog : Program} {hprog : prog.Valid p} {publics : ℕ → ZMod p}

@@ -182,7 +182,7 @@ def romChannel (prog : Program) : Channel (ZMod p) where
     v[8] = ((prog.instr r).jmp1 : ZMod p) ∧ v[9] = ((prog.instr r).jmp2 : ZMod p) ∧
     v[10] = ((prog.instr r).flags : ZMod p)
 
-/-! ## Reading an instruction -/
+/-! ## Reading an Instruction -/
 
 /-- A 64-bit immediate, split in two 32-bit limbs, is what they stand for. -/
 lemma limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
@@ -247,7 +247,7 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
   · rw [← ZMod.natCast_zmod_val x8, show x8.val = ins.storeInd.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x9, show x9.val = ins.bSrcInd.toNat by omega]
 
-/-! ## Looking up the ROM -/
+/-! ## Looking Up the ROM -/
 
 /-- `lookup_assumes(ROM_BUS_ID, [pc, a_offset_imm0, a_imm1, b_offset_imm0, b_imm1, ind_width, op,
 store_offset, jmp_offset1, jmp_offset2, rom_flags])` -/
@@ -284,7 +284,7 @@ lemma romLookup_requirements {prog : Program} {channels : Channels (ZMod p)}
       (channels ROM_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := romLookup ..) h_rom rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- The ROM of `prog`: one row per instruction. -/
 def romAir (prog : Program) : Air where

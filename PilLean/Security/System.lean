@@ -1,79 +1,30 @@
 import PilLean.Semantics.System
 import PilLean.Security.Air
+import PilLean.Utils.List
 
 /-!
-# Soundness of a system of AIRs
+# Soundness of a System of AIRs
 
-A system is *sound* when every witness the verifier accepts (`System.Accepts`) meets every
-channel guarantee and every AIR's spec: whatever an AIR assumed from a bus is true. On its counted
-buses, which carry no predicate, it pushes the messages it pulls, up to order: what the AIRs declare
-there is consistent across the whole witness.
+The verifier checks only that every instance satisfies its constraints and that every bus
+balances (`System.Accepts`). Soundness says what that buys, measured against what a proof claims:
+a meaning for each bus (`Channels`), a spec for each AIR, and, on the counted buses, what each AIR
+pushes and pulls there. A system is *sound* (`System.Soundness`) when, for any public inputs,
+every witness the verifier accepts has these three properties:
+
+* Every interaction gets its guarantee: whatever an AIR pulled from a bus has the bus's meaning.
+* Every instance of every AIR meets its AIR's spec.
+* On every counted bus, the messages pushed are the messages pulled, up to order, as the AIRs
+  declare them.
+
+A `FormalSystem` packs AIRs that are each proved sound on their own with a rank that meets what
+each of them needs. `FormalSystem.soundness` proves that every formal system is sound.
 -/
 
 namespace PilLean
 
+open PilLean.Utils
+
 variable {F : Type} [Field F] [DecidableEq F]
-
-/-- Joining one list per index, all empty but the one at `k`, gives that one. -/
-lemma flatMap_finRange_of_eq_nil {α : Type} {n : ℕ} (f : Fin n → List α) (k : Fin n)
-    (h : ∀ j, j ≠ k → f j = []) : (List.finRange n).flatMap f = f k := by
-  obtain ⟨s, t, hst⟩ := List.mem_iff_append.1 (List.mem_finRange k)
-  have nd := List.nodup_finRange n
-  rw [hst] at nd ⊢
-  rw [List.perm_middle.nodup_iff, List.nodup_cons] at nd
-  have hne : ∀ j ∈ s ++ t, f j = [] := fun j hj => h j fun e => nd.1 (e ▸ hj)
-  rw [List.flatMap_append, List.flatMap_cons,
-    List.flatMap_eq_nil_iff.2 fun j hj => hne j (List.mem_append_left _ hj),
-    List.flatMap_eq_nil_iff.2 fun j hj => hne j (List.mem_append_right _ hj)]
-  simp
-
-/-- A flat map of two lists at each place is, up to order, the two flat maps. -/
-lemma flatMap_append_perm {α β : Type} (l : List β) (g h : β → List α) :
-    (l.flatMap fun j => g j ++ h j).Perm (l.flatMap g ++ l.flatMap h) := by
-  induction l with
-  | nil => simp
-  | cons a l ih =>
-    simp only [List.flatMap_cons, List.append_assoc]
-    refine List.Perm.append_left (g a) ?_
-    refine (List.Perm.append_left (h a) ih).trans ?_
-    rw [← List.append_assoc, ← List.append_assoc]
-    exact List.Perm.append_right _ List.perm_append_comm
-
-/-- A flat map that is empty but at two places is, up to order, those two lists. -/
-lemma flatMap_finRange_perm_pair {α : Type} {n : ℕ} (f : Fin n → List α) {k k' : Fin n}
-    (hkk : k ≠ k') (h : ∀ j, j ≠ k → j ≠ k' → f j = []) :
-    ((List.finRange n).flatMap f).Perm (f k ++ f k') := by
-  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
-      (if j = k' then [] else f j) ++ (if j = k' then f k' else []) := by
-    congr 1; funext j; split_ifs with hj <;> simp [hj]
-  rw [e]
-  refine (flatMap_append_perm _ _ _).trans ?_
-  rw [flatMap_finRange_of_eq_nil _ k fun j hj => by
-      split_ifs with hj'
-      · rfl
-      · exact h j hj hj',
-    flatMap_finRange_of_eq_nil _ k' fun j hj => by simp [hj]]
-  simp [hkk]
-
-/-- A flat map that is empty but at three places is, up to order, those three lists. -/
-lemma flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α) {k k' k'' : Fin n}
-    (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k' ≠ k'')
-    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → f j = []) :
-    ((List.finRange n).flatMap f).Perm (f k ++ (f k' ++ f k'')) := by
-  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
-      (if j = k'' then [] else f j) ++ (if j = k'' then f k'' else []) := by
-    congr 1; funext j; split_ifs with hj <;> simp [hj]
-  rw [e]
-  refine (flatMap_append_perm _ _ _).trans ?_
-  rw [flatMap_finRange_of_eq_nil (fun j => if j = k'' then f k'' else []) k'' fun j hj => by
-    simp [hj]]
-  have hp := flatMap_finRange_perm_pair (fun j => if j = k'' then [] else f j) h1
-    fun j hj hj' => by
-      split_ifs with hj''
-      · rfl
-      · exact h j hj hj' hj''
-  simp only [h2, h3, ite_false] at hp
-  simpa [List.append_assoc] using hp.append_right (f k'')
 
 namespace System
 
@@ -155,12 +106,20 @@ lemma pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
 
 end Witness
 
-/-! ## Soundness of a system -/
+/-! ## Formal Systems -/
 
-/-- A system is sound with respect to `channels`, a spec for each of its AIRs and, on its counted
-buses `counted`, what an instance of each AIR pushes and pulls there, when every accepted witness
-meets the guarantees of all its interactions and the spec of every instance, and on every counted
-bus pushes the messages it pulls, up to order, fewer than the characteristic. -/
+/-- What it means for a system to be sound, given what a proof claims about it: the meaning of
+each bus (`channels`), a spec for each AIR (`Spec`), and, on each counted bus (`counted`), what an
+instance of each AIR pushes there (`pushes`) and pulls from it (`pulls`).
+
+The system is sound when, for any public inputs, every witness the verifier accepts has three
+properties:
+
+1. **Guarantees.** Every interaction gets its guarantee: whatever an AIR pulls from a bus has the
+   bus's meaning.
+2. **Specs.** Every instance of every AIR meets its AIR's spec.
+3. **Counted buses.** On every counted bus, the messages the witness pushes are the messages it
+   pulls, up to order, as `pushes` and `pulls` give them, together with the global terms. -/
 def Soundness (channels : Channels F) (sys : System)
     (Spec : Fin sys.airs.length → (ℕ → F) → Instance F → Prop)
     (counted : List ℕ := [])
@@ -177,8 +136,6 @@ def Soundness (channels : Channels F) (sys : System)
       ((w.pulled publics bus fun k => pulls k bus publics).length < ringChar F ∨ ringChar F = 0)
 
 end System
-
-/-! ## Formal systems -/
 
 /-- A system whose AIRs are each proved sound against one channel assignment, and a rank on
 messages that meets what every AIR needs of it. Every formal system is sound
@@ -219,8 +176,7 @@ structure FormalSystem (F : Type) [Field F] [DecidableEq F] where
 
 namespace FormalSystem
 
-/-- The system the verifier sees: the AIRs of the formal system and its global terms, without the
-proofs. -/
+/-- The system the verifier sees. -/
 def system (fs : FormalSystem F) : System where
   airs := fs.airs.map (·.air)
   globalTerms := fs.globalTerms
@@ -242,8 +198,6 @@ def formal (fs : FormalSystem F) (k : Fin fs.system.airs.length) : FormalAir F f
 lemma formal_soundness (fs : FormalSystem F) (k : Fin fs.system.airs.length) :
     (fs.formal k).air.Soundness fs.channels fs.rank (fs.formal k).Spec :=
   (fs.formal k).soundness fs.rank (fs.ranked _ (List.getElem_mem _))
-
-/-! ## Formal systems are sound -/
 
 /-- On every counted bus of a witness whose constraints hold, whose buses balance, and whose
 instances get their guarantees, the messages pushed are the messages pulled, up to order, as the

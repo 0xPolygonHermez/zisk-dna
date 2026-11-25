@@ -17,7 +17,7 @@ import Zisk.Airs.Mem.MemAlignByte
 import Zisk.Airs.Mem.MemAlign
 
 /-!
-# The ZisK system
+# The ZisK System
 
 Where the pieces are assembled: the channel assignment, the rank, the AIRs, the global terms,
 and the soundness of the whole system. Each AIR lives in its own file under `Airs/` and is
@@ -256,7 +256,7 @@ lemma eq_rangeBusId_false {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (a b : �
     (busId = rangeBusId a b) = False :=
   eq_false fun e => rangeBusId_ne_of_lt h a b e.symm
 
-/-! ## The global terms -/
+/-! ## The Global Terms -/
 
 /-- `direct_global_update_proves(OPERATION_BUS_ID, [OP_PUBOUT, i, 0, ...output_i, ...output_i])`:
 public output `i`, as the operation a `PUBOUT` to index `i` assumes, with flag 0. -/
@@ -265,7 +265,7 @@ def publicOutputTerm (i : ℕ) : BusTerm :=
     msg := [.const OP_PUBOUT, .const i, .const 0, .pub (2 * i), .pub (2 * i + 1), .pub (2 * i),
       .pub (2 * i + 1), .const 0] }
 
-/-! ## The rank
+/-! ## The Rank
 
 The system ranks every message: the tables, the ROMs and the ranges at 0; the operations at 1,
 proved by Binary, BinaryAdd and Binary Extension from their tables and ranges; and the
@@ -311,7 +311,7 @@ lemma arithRanks_ziskRank : ArithRanks (ziskRank (p := p)) := by
     Arith.ltMsgs_disjoint ⟨fun _ => ⟨x, hx, hxv⟩, ⟨x, hx, h⟩⟩
   simp [ziskRank, hx, hy, hx', hyv]
 
-/-! ## The system -/
+/-! ## The System -/
 
 /-- The tables and the ROM, the AIRs that prove operations, Mem with `M > 0` rows per instance,
 Main with `N`, and MemAlignByte, MemAlign's ROM and MemAlign. The ROM
@@ -610,7 +610,7 @@ lemma ziskSystem_ledger_eq_nil (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   exact ⟨FormalAir.ledgerPushes_of_not_mem _ h publics inst,
     FormalAir.ledgerPulls_of_not_mem _ h publics inst⟩
 
-/-! ## Every public output is pulled -/
+/-! ## Every Public Output Is Pulled -/
 
 /-- Two public-output messages are the same only for the same index. -/
 lemma publicOutputTerm_msg_inj (publics : ℕ → ZMod p) {i j : ℕ} (hi : i < NUM_PUBLIC_OUTPUTS)

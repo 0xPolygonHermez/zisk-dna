@@ -2,7 +2,7 @@ import Mathlib.Data.List.Perm.Basic
 import Mathlib.Data.List.Pairwise
 
 /-!
-# Offline memory checking
+# Offline Memory Checking
 
 The offline memory check, on its own. A machine makes reads and writes; a memory AIR holds them
 as a log sorted by address, then by step, and checks each read against the access just before it
@@ -25,7 +25,7 @@ put in its memory (`loads_of_log`).
 
 namespace PilLean
 
-/-! ## Accesses and logs -/
+/-! ## Accesses and Logs -/
 
 /-- A memory access: a write, or a read, of `value` at `addr`, at time `step`. -/
 structure MemAccess (V : Type) where
@@ -121,7 +121,7 @@ lemma LogFrom.next {v0 : V} {x : Option (MemAccess V)} {l : List (MemAccess V)}
       | cons z l => exact h.2.1
     | succ i => exact ih h.2 i (by simpa using hi)
 
-/-! ## What a read returns -/
+/-! ## What a Read Returns -/
 
 /-- In a sorted log, an access before another sits at a lower position. -/
 lemma index_lt_of_before {R : List (MemAccess V)} (hsorted : R.Pairwise MemAccess.Before)
@@ -269,7 +269,7 @@ theorem reads_lastWrite (v0 : V) {A R : List (MemAccess V)} (hperm : A.Perm R)
       omega
   · exact .inr ⟨hv, fun z hz _ hza => hfirst z hz hza⟩
 
-/-! ## Row by row -/
+/-! ## Row by Row -/
 
 /-- **What a machine reads.** A machine runs `T` rows; row `t` makes the accesses `acc t`, at steps
 in `[B·t + c, B·t + B + c)`, its reads before its writes, and `A` holds the accesses of all rows. Its

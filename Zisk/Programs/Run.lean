@@ -4,7 +4,7 @@ import Mathlib.Logic.Function.Iterate
 import Zisk.Correct
 
 /-!
-# Running a program
+# Running a Program
 
 Tools to prove what a concrete program outputs. The machine's program counter is a field element,
 so its run does not compute for a generic `p`. Over the naturals it does: `stepNat` is the same
@@ -55,7 +55,7 @@ lemma Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr 
   rw [h]
   rfl
 
-/-! ## The run over the naturals -/
+/-! ## The Run over the Naturals -/
 
 /-- A state of the machine over the naturals: the program counter, the last result, and the
 memory, as the values written to it at their byte addresses, with their widths, latest first. -/
@@ -160,7 +160,7 @@ lemma run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog
     apply Function.iterate_fixed
     rw [step_toState (fun r hr => by have := haddr r hr; omega) (by omega) hnext, hfix]
 
-/-! ## What a program outputs -/
+/-! ## What a Program Outputs -/
 
 /-- The step from `s` writes `out i` to every index `i` it writes: if it runs a `PUBOUT`, its
 value is `out` of its index. -/
@@ -198,7 +198,7 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
     (show ((stepNat prog)^[min k n] boot).pc < p by omega)] at he hop hA hB
   rw [← hB, hm he hop, hA]
 
-/-! ## Checking a program -/
+/-! ## Checking a Program -/
 
 /-- Whether an instruction is valid, as a boolean. -/
 def Instr.validB (ins : Instr) : Bool :=

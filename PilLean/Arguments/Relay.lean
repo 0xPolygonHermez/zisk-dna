@@ -4,7 +4,7 @@ import Mathlib.Data.Finset.Card
 import Mathlib.Data.List.Count
 
 /-!
-# Relays on a counted bus
+# Relays on a Counted Bus
 
 Some AIRs on a counted bus *relay*: each of their ops pushes one message and pulls others, the
 messages it is made of. MemAlign is one: it pushes an access and pulls the words it reads and

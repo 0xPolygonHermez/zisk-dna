@@ -4,7 +4,7 @@ import PilLean.Arguments.Memory
 import Zisk.System
 
 /-!
-# The segments form chains
+# The Segments Form Chains
 
 What the continuation buses carry no predicate for, counting proves. The Main instances of an
 accepted proof are its segments `0, …, n - 1`, one each, each starting where the one before ended,
@@ -25,7 +25,7 @@ open Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-! ## Main's segments -/
+/-! ## Main's Segments -/
 
 /-- `[k, 0, pc, c0, c1]`: segment `k` starts at `pc`, with result `(c0, c1)`. -/
 def segStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
@@ -193,7 +193,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
   · have := hfin inst hinst (by simpa using hl)
     simpa [Prod.ext_iff] using this
 
-/-! ## Mem's segments -/
+/-! ## Mem's Segments -/
 
 /-- `[k, is_first, addr, step, value]`: Mem segment `k` starts with `b`, whether it is the first
 and where the log stands. -/

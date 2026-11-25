@@ -11,7 +11,7 @@ import Mathlib.Tactic.ClearExcept
 import PilLean.Utils.ZMod
 
 /-!
-# The binary table
+# The Binary Table
 
 The table of byte operations that the Binary AIR looks up, with rows `[POS_IND, OP, A, B, CIN, C, FLAGS]`.
 
@@ -297,7 +297,7 @@ def binaryTable : Channel (ZMod p) where
   arity := 7
   Predicate _ v := TableRow v[0].val v[1].val v[2].val v[3].val v[4].val v[5].val v[6].val
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `lookup_assumes(BINARY_TABLE_ID, [pos_ind, op, a, b, cin, c, flags])` -/
 @[simp] def binaryLookup (pos op a b cin c flags : Expr) : BusTerm :=
@@ -322,7 +322,7 @@ lemma binaryLookup_requirements {channels : Channels (ZMod p)}
       (channels BINARY_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := binaryLookup ..) h_table rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- Column `OP` on row `i`: one block of `2²³` rows per operation. -/
 def tableOp (i : ℕ) : ℕ := tableOps.getD (i / 2 ^ 23) OP_MINU

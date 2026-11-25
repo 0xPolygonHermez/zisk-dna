@@ -5,7 +5,7 @@ import PilLean.Utils.ZMod
 import Zisk.Operations
 
 /-!
-# The arithmetic table
+# The Arithmetic Table
 
 The combinations of flags Arith may use for each operation, and the slots of the ranges of its
 chunks (`Zisk.ArithRangeTable`).
@@ -71,7 +71,7 @@ def arithTable : Channel (ZMod p) where
   arity := 4
   Predicate _ v := (v[0].val, v[1].val, v[2].val, v[3].val) ∈ arithTableRows
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `arith_table_assumes(op, m32, div, na, nb, np, nr, sext, div_by_zero, div_overflow, main_mul,
 main_div, signed, result_is_zero, remainder_is_zero, range_ab, range_cd)`, with the flags packed. -/
@@ -97,7 +97,7 @@ lemma arithTableLookup_requirements {channels : Channels (ZMod p)}
       (channels ARITH_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := arithTableLookup ..) h_table rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- Row `i` of the table: the `i`-th combination, or the first on a padding row. -/
 def arithTableRow (i : ℕ) : ℕ × ℕ × ℕ × ℕ := arithTableRows.getD i (0xb0, 512, 3, 3)

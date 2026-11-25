@@ -3,7 +3,7 @@ import PilLean.Security.System
 import PilLean.Std.Permutation
 
 /-!
-# A permutation
+# A Permutation
 
 A bus whose meaning comes from counting: one AIR's column is a permutation of another's.
 
@@ -91,7 +91,7 @@ theorem sinkAir_soundness (channels : Channels F) (rank : Rank F)
     simp only [sinkAir, List.mem_singleton] at ht <;> subst ht <;>
     exact BusTerm.counted_requirements h
 
-/-! ## The ledgers -/
+/-! ## The Ledgers -/
 
 variable [DecidableEq F]
 
@@ -133,7 +133,7 @@ lemma sinkAir_ledger (h2 : (1 : F) ≠ -1) (publics : ℕ → F) (inst : Instanc
       Air.rowTerms, Air.instanceTerms, sinkAir, pull, BusTerm.eval, BusKind.sign, column,
       Air.env, List.range_succ, rowAt]
 
-/-! ## The system -/
+/-! ## The System -/
 
 /-- The channels: every bus is the permutation bus. -/
 abbrev channels : Channels F := fun _ => permChannel.toRaw

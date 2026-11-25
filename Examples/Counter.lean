@@ -2,7 +2,7 @@ import PilLean.Security.Air
 import PilLean.Std.Fixed
 
 /-!
-# A counter
+# A Counter
 
 Constraints across rows: a column that starts at 0 and counts up by one on every row.
 

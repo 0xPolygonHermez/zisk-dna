@@ -3,7 +3,7 @@ import Zisk.Airs.Mem.MemAlign
 import Zisk.Airs.Mem.MemAlignByte
 
 /-!
-# MemAlign and MemAlignByte as relays
+# MemAlign and MemAlignByte as Relays
 
 On the memory bus, MemAlign and MemAlignByte relay: each op pushes one access and pulls the words
 it reads and writes. Their word addresses are not range-checked, so the word an op pulls need not
@@ -30,7 +30,7 @@ open PilLean
 
 open PilLean.Utils
 
-/-! ## Bytes of numbers -/
+/-! ## Bytes of Numbers -/
 
 /-- Byte `i` of `V`, for `i` below `n`, is byte `i` of `V` modulo `256ⁿ`. -/
 lemma byte_mod {V n i : ℕ} (hi : i < n) : V % 256 ^ n / 256 ^ i % 256 = V / 256 ^ i % 256 := by
@@ -96,7 +96,7 @@ lemma byte_replace {A B x o w i : ℕ}
     · simp [h2, show o ≤ i ∧ i < o + w by omega, byte_mod h2]
     · simp [h2, show ¬ (o ≤ i ∧ i < o + w) by omega]
 
-/-! ## Messages and ops -/
+/-! ## Messages and Ops -/
 
 variable {p : ℕ}
 
@@ -182,7 +182,7 @@ lemma children_four {C : List (Array (ZMod p) × List (Array (ZMod p)))}
   | [(a', La), (b', Lb), (c', Lc), (d', Ld)], h =>
     simp at h; obtain ⟨rfl, rfl, rfl, rfl⟩ := h; exact ⟨La, Lb, Lc, Ld, rfl⟩
 
-/-! ## The fields of the messages of ops -/
+/-! ## The Fields of the Messages of Ops -/
 
 /-- The fields of the message of a MemAlign op: its op code, its byte address `addr * 8 + offset`,
 its step, its width and its value, which is canonical exactly when both limbs are below `2³²`. -/
@@ -216,7 +216,7 @@ its width 8 and its value, which is canonical exactly when both limbs are below 
       (Canon (ByteOp.wordMsg w a s v) ↔ v.1.val < 2 ^ 32 ∧ v.2.val < 2 ^ 32) := by
   simp [ByteOp.wordMsg, msgNum, Canon]
 
-/-! ## Facts in the field -/
+/-! ## Facts in the Field -/
 
 section
 variable [Fact p.Prime]
@@ -538,7 +538,7 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
       simp only [leafKey, AlignOp.wordMsg_get, hs, Prod.mk.injEq, and_true]
       rw [h83]; ring
 
-/-! ## Where the bytes of a write come from -/
+/-! ## Where the Bytes of a Write Come From -/
 
 /-- The byte `b` at address `a` is a byte of a read among `S`, at that address. -/
 def Sourced (S : List (Array (ZMod p))) (a : ZMod p) (b : ℕ) : Prop :=
@@ -991,7 +991,7 @@ theorem store_tree (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
         (fun ℓ hℓ => hleaf ℓ (List.mem_append_right _ hℓ))
         (hnd.sublist (List.Sublist.map _ (List.sublist_append_right _ _)))
 
-/-! ## Where the leaves are, before their values -/
+/-! ## Where the Leaves Are, before Their Values -/
 
 /-- **The leaves of a load are reads at its step**, whatever their values. -/
 theorem load_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}

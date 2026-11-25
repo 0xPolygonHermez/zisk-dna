@@ -6,7 +6,7 @@ import Mathlib.Tactic.Positivity.Basic
 import Mathlib.Tactic.Ring
 
 /-!
-# Bit windows
+# Bit Windows
 
 A value lies in the window `[lo, hi)` when it is a multiple of `2^lo` below `2^hi`: its bits are
 among bits `lo` to `hi - 1`. Values in consecutive windows add without carries, so their sum stays
@@ -211,7 +211,7 @@ lemma sext_sum_of_windows {n : ℕ} {t o : ℕ → ℕ} (hmono : ∀ j < n, t j 
   · rw [sum_congr rfl fun j hj => hhi j (mem_range.1 hj)]
     rw [hind]; split_ifs <;> omega
 
-/-! ## From bitwise operations to arithmetic -/
+/-! ## From Bitwise Operations to Arithmetic -/
 
 /-- Setting bits above a value is adding them. -/
 lemma or_eq_add_of_lt {i a b : ℕ} (hb : b < 2 ^ i) : 2 ^ i * a ||| b = 2 ^ i * a + b :=

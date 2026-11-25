@@ -6,7 +6,7 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import PilLean.Utils.Bytes
 
 /-!
-# Runs of bytes
+# Runs of Bytes
 
 An operation checked byte by byte, from the low byte up, each byte passing a carry to the next:
 what the run computes on the numbers the bytes stand for, whatever their number. Each lemma is an
@@ -90,7 +90,7 @@ lemma np_run {a b carry : ℕ → ℕ} : ∀ {n : ℕ},
     simp only [bytesN, pow_succ]
     congr 1 <;> ring
 
-/-! ## Additions and subtractions -/
+/-! ## Additions and Subtractions -/
 
 /-- The byte of `a << s` that stays in place, plus `256` times the bits that go up to the next
 byte, is `a << s`. -/
@@ -207,7 +207,7 @@ lemma sub_top {a b c : ℕ → ℕ} {m cin : ℕ} (hcin : cin ≤ 1)
         push_cast [this]; exact e)
   rw [e', Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hlt]
 
-/-! ## Bytewise operations -/
+/-! ## Bytewise Operations -/
 
 /-- An operation that splits at every byte, when the low parts are below `256ⁿ`, acts byte by
 byte. -/
@@ -294,7 +294,7 @@ lemma bytesN_digit {x : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k < 256) →
     · rw [bytesN, Nat.add_mul_div_left _ _ (by positivity), Nat.div_eq_of_lt hlow, zero_add,
         Nat.mod_eq_of_lt (h k (by omega))]
 
-/-! ## The highest byte -/
+/-! ## The Highest Byte -/
 
 /-- The highest less-than step compares the numbers, on lower parts below `256ᵐ`. -/
 lemma lt_top {a b x y m : ℕ} (hx : x < 256 ^ m) (hy : y < 256 ^ m) :
@@ -389,7 +389,7 @@ lemma bytesN_bytes (x : ℕ) : ∀ n : ℕ, bytesN (fun k => x / 256 ^ k % 256) 
   | n + 1 => by
     rw [bytesN, bytesN_bytes x n, pow_succ, Nat.mod_mul, mul_comm (256 ^ n)]
 
-/-! ## Windows of bytes -/
+/-! ## Windows of Bytes -/
 
 /-- A number of bytes reads its bytes only. -/
 lemma bytesN_congr {x y : ℕ → ℕ} : ∀ {n : ℕ}, (∀ k < n, x k = y k) → bytesN x n = bytesN y n
