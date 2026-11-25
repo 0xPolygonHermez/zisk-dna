@@ -25,24 +25,6 @@ open Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-- How many times `m` is among the images of `l`: how many of its elements `f` maps to `m`. -/
-lemma count_map_eq_countP {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
-    (f : α → β) (m : β) : (l.map f).count m = l.countP fun a => f a = m := by
-  rw [List.count_eq_countP, List.countP_map]
-  apply List.countP_congr
-  intro x _
-  simp
-
-/-- How many times `m` is among the images of the elements of `l` that `c` does not drop. -/
-lemma count_flatMap_ite {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
-    (c : α → Prop) [DecidablePred c] (f : α → β) (m : β) :
-    (l.flatMap fun a => if c a then [] else [f a]).count m =
-      l.countP fun a => decide (c a) = false ∧ f a = m := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    by_cases h : c a <;> simp [h, ih, List.count_cons, List.countP_cons]
-
 /-! ## Main's segments -/
 
 /-- `[k, 0, pc, c0, c1]`: segment `k` starts at `pc`, with result `(c0, c1)`. -/

@@ -20,7 +20,7 @@ An instance of an AIR is a trace of `N` rows plus its air values and the public 
 
 A system accepts a witness, for given public inputs, when every instance satisfies its constraints and every bus balances, including the global terms ([[PilLean.System.Accepts]]).
 
-In this vocabulary, a *pull* is an interaction with multiplicity `-1` and a *push* is any other non-zero multiplicity. What counts is the multiplicity's value.
+In this vocabulary, a *pull* is an interaction with multiplicity `-1` and a *push* is any other non-zero multiplicity. What counts is the multiplicity's value: an `assumes` whose selector is `-1` is a push, and an AIR that forgets to make its selector boolean is unsound ([[Examples.Selector.brokenAir_not_sound]]).
 
 ## Giving Buses a Meaning: Channels
 
@@ -35,7 +35,7 @@ A channel turns into two obligations ([[PilLean.Channel.toRaw]]):
 
 Balance connects the two. Every pulled message is also pushed somewhere, so if every push meets its requirement, every pull's guarantee holds ([[PilLean.RawChannel.guarantees_of_pushes]]).
 
-Some buses carry no predicate, and their meaning comes from counting instead. Memory and continuations are like this: “Mem holds this access” is not a property of the message alone. These are *counted* buses ([[PilLean.Channel.counted]]), with multiplicities `0`, `1` and `-1` only. On them, balance says the messages pushed are the messages pulled, up to order ([[PilLean.pushesOn_perm_pullsOn]]).
+Some buses carry no predicate, and their meaning comes from counting instead. Memory and continuations are like this: “Mem holds this access” is not a property of the message alone. These are *counted* buses ([[PilLean.Channel.counted]]), with multiplicities `0`, `1` and `-1` only. On them, balance says the messages pushed are the messages pulled, up to order ([[PilLean.pushesOn_perm_pullsOn]]). The Permutation example is the smallest case: one AIR's column is, up to order, another's ([[Examples.Permutation.permutation_correct]]).
 
 ## AIR Soundness
 
@@ -48,7 +48,7 @@ An AIR is sound for a rank when, on every instance that satisfies its constraint
 
 {{decl PilLean.Air.Soundness}}
 
-Every AIR of ZisK has such a theorem, proved for any assignment of channels that gives its buses their meaning, for instance [[Zisk.binaryAddAir_soundness]]. Most AIRs argue row by row, and [[PilLean.Air.soundness_of_rows]] reduces the statement to a single row.
+Every AIR of ZisK has such a theorem, proved for any assignment of channels that gives its buses their meaning, for instance [[Zisk.binaryAddAir_soundness]]. Most AIRs argue row by row, and [[PilLean.Air.soundness_of_rows]] reduces the statement to a single row. Most also share one argument: the verifier's equations hold in the field, and range checks on the limbs keep both sides below `p`, so they hold on numbers too. The Limbs example shows it on a 32-bit addition ([[Examples.Limbs.add32Air_soundness]]), and what goes wrong without the checks ([[Examples.Limbs.uncheckedAir_not_sound]]).
 
 A [[PilLean.FormalAir]] packs an AIR with its spec, its soundness proof, and what it needs to compose:
 

@@ -195,8 +195,18 @@ one AIR proves facts on a bus, another assumes them, and the system puts the two
 shows why ranks are needed: without them, local soundness and balance prove nothing.
 [`Examples/SharedBus.lean`](Examples/SharedBus.lean) relies on some messages of a bus and proves
 others, ranked apart.
+[`Examples/Permutation.lean`](Examples/Permutation.lean) is a counted bus: its meaning comes from
+counting, and the ledgers give that one column is a permutation of another.
+[`Examples/Segments.lean`](Examples/Segments.lean) chains the segments of a run by counting on a
+continuation bus, as ZisK's Main and Mem do.
 [`Examples/FibonacciSq/`](Examples/FibonacciSq) is a complete small system, from its AIRs to what
 an accepted proof shows.
+
+Two more examples isolate what most ZisK AIRs rely on.
+[`Examples/Limbs.lean`](Examples/Limbs.lean) turns equations in the field into equations on numbers,
+by range-checking 16-bit limbs, and shows the false push an unchecked result allows.
+[`Examples/Selector.lean`](Examples/Selector.lean) shows why every selector must be boolean: an
+`assumes` with selector `-1` is a push that nothing justifies.
 
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
 ZisK's ISA specification. Compare it with ZisK's emulator.

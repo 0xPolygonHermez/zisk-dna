@@ -40,7 +40,7 @@ A predicate cannot say that segments form one chain: two segments could pull the
 
 {{decl PilLean.chain_of_counts}}
 
-Segment numbers need no range check for this. In a field of `p` elements they could only wrap around with `p` segments, and a balanced bus has fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]).
+Segment numbers need no range check for this. In a field of `p` elements they could only wrap around with `p` segments, and a balanced bus has fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]). The Segments example shows the whole argument on a small run, from the AIR and its ledger to the conclusion that the run ends at four steps per segment ([[Examples.Segments.segments_correct]]).
 
 In ZisK, both Main and Mem run in segments. On Main's continuation bus, the instances are segments `0, …, n - 1`, one each. Segment 0 starts at `BOOT_ADDR` with `c = 0`, each segment starts where the one before ended, and only the last ends, at `END_PC_ADDR` with `c = 0` ([[Zisk.ziskSystem_segments]]). Main range-checks its segment number anyway, to bound the run by `MAX_STEPS`.
 
