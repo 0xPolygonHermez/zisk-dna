@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Downloads the Mathlib cache, then runs `lake build --wfail`: any warning fails the build,
-      # including `declaration uses sorry`. `PilLean/Axioms.lean` also fails it if a main theorem
-      # depends on anything beyond Lean's standard axioms.
+      # including `declaration uses sorry`. `PilLean/Axioms.lean` and `Zisk/Axioms.lean` also fail
+      # it if a main theorem depends on anything beyond Lean's standard axioms.
       - uses: leanprover/lean-action@v1
         with:
           build-args: "--wfail"

@@ -576,7 +576,7 @@ async function showPage(id) {
 // ---------------------------------------------------------------------------------------------
 // Explorer
 
-const explorer = { module: 'Zisk.Correct', query: '', kinds: new Set(['theorem', 'lemma', 'def']), spec: false };
+const explorer = { module: 'Zisk.Correct', query: '', kinds: new Set(['theorem', 'lemma', 'def']), spec: true };
 
 // What the Explorer's filter calls a declaration: a theorem, a lemma or a definition.
 function category(d) {
@@ -639,7 +639,7 @@ function showExplorer() {
           <input type="search" id="ex-q" placeholder="Filter by name or docstring, across all modules" value="${esc(explorer.query)}" aria-label="Filter declarations">
           <div class="kind-filter" role="group" aria-label="Show">${[['theorem', 'Theorems'], ['lemma', 'Lemmas'], ['def', 'Definitions']].map(([k, l]) =>
             `<button type="button" class="chip ${k}" data-kind="${k}" aria-pressed="${explorer.kinds.has(k)}">${l}</button>`).join('')}</div>
-          <label title="Show every definition in full and every theorem's statement, without its proof"><input type="checkbox" id="ex-spec" ${explorer.spec ? 'checked' : ''}> Code, proofs hidden</label>
+          <label title="Show each declaration in one line, the start of its docstring, instead of its code"><input type="checkbox" id="ex-spec" ${explorer.spec ? '' : 'checked'}> Hide code</label>
         </div>
         <div id="ex-body"></div>
       </div>
@@ -656,7 +656,7 @@ function showExplorer() {
       renderExplorerBody();
     });
   }
-  $('#ex-spec').addEventListener('change', (e) => { explorer.spec = e.target.checked; renderExplorerBody(); });
+  $('#ex-spec').addEventListener('change', (e) => { explorer.spec = !e.target.checked; renderExplorerBody(); });
 }
 
 function renderExplorerBody() {
@@ -674,13 +674,9 @@ function renderExplorerBody() {
   const decls = (DB.byModule.get(m.name) || []).filter(visibleDecl);
   for (const d of decls) items.push({ line: d.line, html: explorer.spec ? specDecl(d) : rowDecl(d) });
   items.sort((a, b) => a.line - b.line);
-  // what the spec view leaves out
-  const hidden = decls.filter((d) => d.kind === 'theorem')
-    .reduce((n, d) => n + d.source.split('\n').length - d.header.split('\n').length, 0);
-  const note = explorer.spec && hidden ? `<p class="muted">${hidden} lines of proof hidden.</p>` : '';
   const href = SOURCE_URL ? `<a href="${esc(`${SOURCE_URL}/${moduleFile(m.name)}`)}" target="_blank" rel="noopener">Source ↗</a>` : '';
   const imports = m.imports.length ? `<p class="muted">Imports ${m.imports.map((i) => `<a data-module="${esc(i)}">${esc(i)}</a>`).join(', ')}.</p>` : '';
-  body.innerHTML = `<h2 style="margin-top:0"><span class="mono" style="font-size:0.8em">${esc(moduleFile(m.name))}</span></h2>${imports}${note}${href}${items.map((i) => i.html).join('')}`;
+  body.innerHTML = `<h2 style="margin-top:0"><span class="mono" style="font-size:0.8em">${esc(moduleFile(m.name))}</span></h2>${imports}${href}${items.map((i) => i.html).join('')}`;
   renderModuleToc(body);
 }
 

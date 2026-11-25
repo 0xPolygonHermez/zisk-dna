@@ -140,8 +140,9 @@ lemma pullRem_guarantees {channels : Channels (ZMod p)}
 `(a_first, b_first)`. -/
 lemma fib_rows {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
-    (hc : fibonacciSquareAir.ConstraintsHold publics inst)
-    (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] publics inst) :
+    (hc : fibonacciSquareAir.ConstraintsHold publics inst) {sel : Interaction (ZMod p) → Prop}
+    (hg : fibonacciSquareAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = MODULE_BUS_ID → sel y) :
     ∀ i < 256, (inst.witness 0 i, inst.witness 1 i) =
       (fibStep (publics MODULE))^[i] (inst.airval 0, inst.airval 1) := by
   intro i
@@ -164,7 +165,7 @@ lemma fib_rows {channels : Channels (ZMod p)}
       rowAt_one hi', sub_eq_zero] at e4
     -- `b` on the next row is the remainder, by the guarantee of the pull
     have hb := pullRem_guarantees h_mod hi' (Air.guarantees_of_rowTerm hg (t := pullRem)
-      (by simp [Air.rowTerms, fibonacciSquareAir, pullRem]) (by simp [pullRem]) (by omega))
+      (by simp [Air.rowTerms, fibonacciSquareAir, pullRem]) (by omega) (hsel _ rfl))
     rw [Function.iterate_succ_apply', ← ih (by omega), e4, hb]
     rfl
 
@@ -173,8 +174,9 @@ establish that `b_last` is `b` after `255` steps from `(a_first, b_first)`. -/
 lemma pushIO_requirements {channels : Channels (ZMod p)}
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h_io : channels IO_BUS_ID = ioChannel.toRaw)
-    (hc : fibonacciSquareAir.ConstraintsHold publics inst)
-    (hg : fibonacciSquareAir.Guarantees channels [ MODULE_BUS_ID] publics inst) :
+    (hc : fibonacciSquareAir.ConstraintsHold publics inst) {sel : Interaction (ZMod p) → Prop}
+    (hg : fibonacciSquareAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = MODULE_BUS_ID → sel y) :
     (pushIO.eval (fibonacciSquareAir.env publics inst) 0).Requirements (channels IO_BUS_ID)
       publics := by
   -- `b_last` is `b` on the last row, which is the last step
@@ -182,7 +184,7 @@ lemma pushIO_requirements {channels : Channels (ZMod p)}
   have e3 := hc (.sub (.mul L1' (.sub b bLast)) (.const 0)) (by simp [fibonacciSquareAir]) _ hlast
   rw [Expr.eval_sub', Expr.eval_mul', L1', eval_firstRow_next hL1 hlast] at e3
   simp [hN, b, bLast, sub_eq_zero] at e3
-  have hrow := fib_rows h_mod hc hg 255 (by omega)
+  have hrow := fib_rows h_mod hc hg hsel 255 (by omega)
   -- the push has multiplicity 1, and its message is `[a_first, b_first, b_last]`
   apply BusTerm.proves_requirements h_io rfl rfl
   intro _
@@ -193,42 +195,38 @@ end FibonacciSquare
 
 variable [Fact p.Prime]
 
+omit [Fact p.Prime] in
+/-- What FibonacciSquare needs of the rank: the remainders below the inputs and outputs. -/
+def FibonacciSquareRanks (rank : Rank (ZMod p)) : Prop :=
+  ∀ m m', rank MODULE_BUS_ID m < rank IO_BUS_ID m'
+
 open FibonacciSquare in
 /-- FibonacciSquare is sound in every system that gives the module bus and the input/output bus
 their meanings. -/
 theorem fibonacciSquareAir_soundness (channels : Channels (ZMod p))
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
-    (h_io : channels IO_BUS_ID = ioChannel.toRaw) :
-    fibonacciSquareAir.Soundness channels [ MODULE_BUS_ID] fun _ _ => True := by
+    (h_io : channels IO_BUS_ID = ioChannel.toRaw) (h_rank : FibonacciSquareRanks rank) :
+    fibonacciSquareAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
   · -- the only interaction of a row is its pull, with no requirement
-    intro _ inst _ _ i hi y hy
+    intro _ inst _ i hi y hy _
     simp [Air.rowInteractions, Air.rowTerms, fibonacciSquareAir, pullRem, pushIO] at hy
     subst hy
     exact pullRem_requirements h_mod hi
-  · -- the push of the inputs and the output
-    intro _ inst hc hg y hy
+  · -- the push of the inputs and the output, from the remainders below it
+    intro _ inst hc y hy hg
     simp [Air.instanceInteractions, Air.instanceTerms, fibonacciSquareAir, pullRem, pushIO] at hy
     subst hy
-    exact pushIO_requirements h_mod h_io hc hg
+    exact pushIO_requirements h_mod h_io hc hg fun z hz => by rw [hz]; exact h_rank _ _
   · intros
     trivial
 
-open FibonacciSquare in
-/-- FibonacciSquare relies on the module bus, and adds requirements to the input/output bus only:
-its other interactions are pulls. -/
+/-- FibonacciSquare: it needs `FibonacciSquareRanks` of the rank. -/
 def fibonacciSquareFormal (channels : Channels (ZMod p))
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h_io : channels IO_BUS_ID = ioChannel.toRaw) : FormalAir (ZMod p) channels where
   air := fibonacciSquareAir
-  guaranteeBuses := [ MODULE_BUS_ID]
-  soundness := fibonacciSquareAir_soundness channels h_mod h_io
-  requirementBuses := [IO_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ r hr
-    simp only [fibonacciSquareAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl
-    · exact pullRem_requirements h_mod (hr rfl)
-    · simp [pushIO] at hQ)
+  ranks := FibonacciSquareRanks
+  soundness rank h := fibonacciSquareAir_soundness channels rank h_mod h_io h
 
 end Examples.FibonacciSq

@@ -102,11 +102,13 @@ def rangeTableAir (min max N : ℕ) : Air where
 
 /-- The table is sound in every system that gives its bus the range's meaning. -/
 theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
+    (rank : Rank (ZMod p))
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (h_le : min ≤ max) (hp : max < p) :
-    (rangeTableAir min max N).Soundness channels [] fun _ _ => True := by
+    (rangeTableAir min max N).Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · -- each row's push needs nothing: its value is in the range by construction
+    intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, rangeTableAir] at hx
     subst hx
     show Interaction.Requirements (channels (rangeBusId min max)) _ _
@@ -118,7 +120,7 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     have hlt : rangeValue min max i < p := by omega
     simp [BusTerm.eval, Channel.toRaw, rangeChannel, Interaction.msgVector, Air.env, r,
       Nat.mod_eq_of_lt hlt, hmem]
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, rangeTableAir] at hx
   · intros
     trivial
@@ -128,7 +130,6 @@ def rangeTableFormal (min max N : ℕ) (channels : Channels (ZMod p))
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (h_le : min ≤ max) (hp : max < p) : FormalAir (ZMod p) channels where
   air := rangeTableAir min max N
-  guaranteeBuses := []
-  soundness := rangeTableAir_soundness min max N channels h_channel h_le hp
+  soundness rank _ := rangeTableAir_soundness min max N channels rank h_channel h_le hp
 
 end PilLean.Std

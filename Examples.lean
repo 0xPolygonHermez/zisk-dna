@@ -7,9 +7,11 @@ import Examples.Padding
 import Examples.Counter
 
 -- Systems
--- The Liar AIR: locally sound, but not ordered, and its system is not sound
+-- Doubling: the smallest system, one AIR proving facts on a bus and another assuming them
+import Examples.Doubling
+-- The Liar AIR: locally sound in the naive sense, but sound for no rank; its system is not sound
 import Examples.Liar
 -- FibonacciSq: squares modulo a public module, with inputs and output through a global term
 import Examples.FibonacciSq.System
--- SharedBus: an AIR relies on some messages of a bus and proves others, ordered per message
+-- SharedBus: an AIR relies on some messages of a bus and proves others, of higher rank
 import Examples.SharedBus

@@ -56,6 +56,6 @@ The global terms are [[Zisk.Main.initialState]] and [[Zisk.Main.finalState]] on 
 Most of the code is proof, and a mistake there makes the build fail rather than the theorem lie. In particular:
 
 - **Every theorem.** Lean checks them all.
-- **Channels and specs.** A channel ([[PilLean.Channel]]) gives a bus a meaning, such as [[Zisk.operation]] for the operation bus. Channels, AIR specs such as [[Zisk.MainSpec]], ledgers and the order of the system are tools of the proof. They appear in [[Zisk.ziskSystem]] but not in `.system`, so they do not enter the statement. A wrong channel makes some soundness proof impossible; it cannot make a false statement provable.
+- **Channels and specs.** A channel ([[PilLean.Channel]]) gives a bus a meaning, such as [[Zisk.operation]] for the operation bus. Channels, AIR specs such as [[Zisk.MainSpec]], ledgers and the rank of the system are tools of the proof. They appear in [[Zisk.ziskSystem]] but not in `.system`, so they do not enter the statement. A wrong channel makes some soundness proof impossible; it cannot make a false statement provable.
 - **The arguments.** `PilLean/Arguments` proves facts about lists, such as the offline memory check; they are theorems like any other. -->
 
