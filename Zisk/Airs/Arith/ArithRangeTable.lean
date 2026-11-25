@@ -196,11 +196,11 @@ lemma arithRangeTable_row (i : ℕ) :
 /-- The table is sound in every system that gives its bus the meaning `arithRange`: row `i`
 pushes `[RANGE_ID, RANGE_VALUES]`, a value in the range of its slot, or a carry, whatever its
 multiplicity. Its slots and values are natural numbers read back from the field, below `2¹⁶`. -/
-theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
+theorem arithRangeTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
-    arithRangeTableAir.Soundness channels [] fun _ _ => True := by
+    arithRangeTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, arithRangeTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_range rfl rfl
@@ -219,7 +219,7 @@ theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
       right
       rw [Nat.mod_eq_of_lt (by rw [hc]; simp [ARITH_RANGE_CARRY]; omega)]
       exact ⟨hc, _, h1, h2, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, arithRangeTableAir] at hx
   · intros
     trivial
@@ -229,7 +229,6 @@ def arithRangeTableFormal (channels : Channels (ZMod p))
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
     FormalAir (ZMod p) channels where
   air := arithRangeTableAir
-  guaranteeBuses := []
-  soundness := arithRangeTableAir_soundness channels h_range hp
+  soundness rank _ := arithRangeTableAir_soundness channels rank h_range hp
 
 end Zisk

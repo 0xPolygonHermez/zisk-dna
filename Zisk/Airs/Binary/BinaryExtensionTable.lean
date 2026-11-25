@@ -246,12 +246,12 @@ lemma extFlags_le (op : ℕ) : extFlags op ≤ 8 := by
 `i` pushes `[OP, OFFSET_AND_FLAGS, A, B, C0, C1]`, a row of the table by construction, whatever its
 multiplicity. The columns are natural numbers read back from the field, which needs every value
 below `p`: they are below `2³²`, so `2³² < p` suffices. -/
-theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p))
+theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (hp : 2 ^ 32 < p) :
-    binaryExtensionTableAir.Soundness channels [] fun _ _ => True := by
+    binaryExtensionTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, binaryExtensionTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -283,7 +283,7 @@ theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show extTableC0 i < p by omega),
       Nat.mod_eq_of_lt (show extTableC1 i < p by omega)]
     exact ⟨hOp, hA, extTableOff i, hOff, extTableX i, hX, rfl, rfl, rfl, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryExtensionTableAir] at hx
   · intros
     trivial
@@ -294,7 +294,6 @@ def binaryExtensionTableFormal (channels : Channels (ZMod p))
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels where
   air := binaryExtensionTableAir
-  guaranteeBuses := []
-  soundness := binaryExtensionTableAir_soundness channels h_table hp
+  soundness rank _ := binaryExtensionTableAir_soundness channels rank h_table hp
 
 end Zisk

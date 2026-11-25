@@ -358,15 +358,16 @@ open Mem in
 continuation buses no predicate: its pushes there carry no requirement, and its spec is the bounds
 its range checks give. -/
 theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
+    (rank : Rank (ZMod p))
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h22 : channels (rangeBusId 0 (2 ^ 22 - 1)) = (rangeChannel 0 (2 ^ 22 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MEMORY_CONTINUATION_BUS_ID =
       memoryContinuation.toRaw) :
-    (memAir N).Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
+    (memAir N).Soundness channels rank
       (fun _ inst => MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst) := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i _ x hx
+  · intro _ inst _ i _ x hx _
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -376,7 +377,7 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
       | exact rangeCheck_requirements h22 _ _ _
       | exact BusTerm.counted_requirements h_mem
       | simp [pullStart, pushEnd] at hs
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hs⟩, rfl⟩ := hx
     simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -385,19 +386,20 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
       | exact BusTerm.counted_requirements h_cont
       | simp [proveAccess] at hs
   · intro _ inst hc hg
-    have range (t : BusTerm) (ht : t ∈ (memAir N).rowTerms) := Air.guarantees_of_rowTerm hg ht
+    have range (t : BusTerm) (ht : t ∈ (memAir N).rowTerms) {i : ℕ} (hi : i < (memAir N).N) :=
+      Air.guarantees_of_rowTerm hg ht hi trivial
     refine ⟨fun i hi => ?_, fun hN => ?_, fun hN => ?_⟩
     · have hi' : i < (memAir N).N := hi
       have g9 := rangeCheck_guarantees h22 (range (rangeCheck lInc 0 (2 ^ 22 - 1))
-        (by simp [Air.rowTerms, memAir]) (by simp) hi')
+        (by simp [Air.rowTerms, memAir]) hi')
       have g10 := rangeCheck_guarantees h16 (range (rangeCheck hInc 0 (2 ^ 16 - 1))
-        (by simp [Air.rowTerms, memAir]) (by simp) hi')
+        (by simp [Air.rowTerms, memAir]) hi')
       simp only [lInc, hInc, Air.eval_witness_cur _ _ hi'] at g9 g10
       omega
     · -- the four 16-bit chunks of the distances, on the first row
       have h0 : 0 < (memAir N).N := hN
       have chunk (e : Expr) (ht : rangeCheck e 0 (2 ^ 16 - 1) ∈ (memAir N).rowTerms) :=
-        rangeCheck_guarantees h16 (range _ ht (by simp) h0)
+        rangeCheck_guarantees h16 (range _ ht h0)
       have b0 := chunk (distanceBase 0) (by simp [Air.rowTerms, memAir])
       have b1 := chunk (distanceBase 1) (by simp [Air.rowTerms, memAir])
       have e0 := chunk (distanceEnd 0) (by simp [Air.rowTerms, memAir])
@@ -421,9 +423,9 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
     · -- the two chunks of the last step, on the first row
       have h0 : 0 < (memAir N).N := hN
       have c0 := rangeCheck_guarantees h22 (range (rangeCheck (lastStepChunk 0) 0 (2 ^ 22 - 1))
-        (by simp [Air.rowTerms, memAir]) (by simp) h0)
+        (by simp [Air.rowTerms, memAir]) h0)
       have c1 := rangeCheck_guarantees h16 (range (rangeCheck (lastStepChunk 1) 0 (2 ^ 16 - 1))
-        (by simp [Air.rowTerms, memAir]) (by simp) h0)
+        (by simp [Air.rowTerms, memAir]) h0)
       simp only [lastStepChunk, Expr.eval_airval, Air.env_airval, Nat.reduceAdd] at c0 c1
       have e := hc lastStepBound (by simp [memAir]) 0 h0
       simp only [lastStepBound, segmentLastStep, lastStepChunk, Expr.eval_sub', Expr.eval_add',
@@ -1505,22 +1507,12 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p))
     FormalAir (ZMod p) channels where
   air := memAir N
   Spec _ inst := MemBounds N inst ∧ MemRegion N inst ∧ MemLastStep N inst
-  guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 22 - 1)]
-  soundness := memAir_soundness N channels h16 h22 h_mem h_cont
-  requirementBuses := []
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht _ _ inst _ i _
-    simp only [memAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals first
-      | exact rangeCheck_requirements h16 _ _ _
-      | exact rangeCheck_requirements h22 _ _ _
-      | exact BusTerm.counted_requirements h_mem
-      | exact BusTerm.counted_requirements h_cont)
-  countedBuses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
-  pushes := Mem.pushes N
-  pulls := Mem.pulls N
-  ledger _ hbus _ _ hc _ := memAir_ledger hp hN hbus hc
+  soundness rank _ := memAir_soundness N channels rank h16 h22 h_mem h_cont
+  ledger := {
+    buses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
+    pushes := Mem.pushes N
+    pulls := Mem.pulls N
+    holds _ hbus _ _ hc _ := memAir_ledger hp hN hbus hc }
 
 end
 

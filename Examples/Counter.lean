@@ -60,14 +60,14 @@ def CounterSpec (inst : Instance F) : Prop :=
 open CounterAir in
 /-- The counter is sound over any field: its constraints give `x = r` on row `r`, by induction
 from the first row. -/
-theorem counterAir_soundness (channels : Channels F) :
-    counterAir.Soundness channels [] fun _ => CounterSpec := by
+theorem counterAir_soundness (channels : Channels F) (rank : Rank F) :
+    counterAir.Soundness channels rank fun _ => CounterSpec := by
   have hL1 : counterAir.fixed[0]? = some firstRow := rfl
   have hN : counterAir.N = 16 := rfl
   apply Air.soundness_of_rows
-  · intro _ inst _ _ r _ y hy
+  · intro _ inst _ r _ y hy _
     simp [Air.rowInteractions, Air.rowTerms, counterAir] at hy
-  · intro _ inst _ _ y hy
+  · intro _ inst _ y hy _
     simp [Air.instanceInteractions, Air.instanceTerms, counterAir] at hy
   · intro _ inst hc _ r
     induction r with

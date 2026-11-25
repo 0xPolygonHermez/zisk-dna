@@ -374,9 +374,9 @@ open Binary in
 /-- The lookups of a row, read back as rows of the table. -/
 lemma binaryAir_row_lookups {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) {publics : ℕ → ZMod p}
-    {inst : Instance (ZMod p)}
-    (hg : binaryAir.Guarantees channels [BINARY_TABLE_BUS_ID] publics inst) {i : ℕ}
-    (hi : i < binaryAir.N) :
+    {inst : Instance (ZMod p)} {sel : Interaction (ZMod p) → Prop}
+    (hg : binaryAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = BINARY_TABLE_BUS_ID → sel y) {i : ℕ} (hi : i < binaryAir.N) :
     let w := fun c => inst.witness c i
     TableRow (2 * w 35).val (w 0).val (w 1).val (w 9).val (0 : ZMod p).val (w 17).val
         (w 25 + 16 * w 34 + 32 * w 35).val ∧
@@ -396,8 +396,7 @@ lemma binaryAir_row_lookups {channels : Channels (ZMod p)}
         (w 32 + 16 * w 34 + 32 * w 35 + 64 * w 36).val := by
   have g (k : ℕ) (hk : k < 8) := binaryLookup_guarantees h_table
     (Air.guarantees_of_rowTerm hg (t := lookupTable k)
-      (by interval_cases k <;> simp [Air.rowTerms, binaryAir, lookupTable])
-      (by simp [lookupTable]) hi)
+      (by interval_cases k <;> simp [Air.rowTerms, binaryAir, lookupTable]) hi (hsel _ rfl))
   have g0 := g 0 (by norm_num); have g1 := g 1 (by norm_num)
   have g2 := g 2 (by norm_num); have g3 := g 3 (by norm_num)
   have g4 := g 4 (by norm_num); have g5 := g 5 (by norm_num)
@@ -421,11 +420,11 @@ table's operations and `mode32` a bit, and no table operation is at `0xa0` or `0
 lemma binaryAir_row_op {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p)
     {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} (hc : binaryAir.ConstraintsHold publics inst)
-    (hg : binaryAir.Guarantees channels [BINARY_TABLE_BUS_ID] publics inst) {i : ℕ}
-    (hi : i < binaryAir.N) :
+    {sel : Interaction (ZMod p) → Prop} (hg : binaryAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = BINARY_TABLE_BUS_ID → sel y) {i : ℕ} (hi : i < binaryAir.N) :
     (inst.witness 0 i + 16 * inst.witness 33 i).val ≠ OP_PUBOUT := by
   obtain ⟨bm32, -⟩ := binaryAir_row_constraints hc hi
-  have hop := (binaryAir_row_lookups h_table hg hi).1.1
+  have hop := (binaryAir_row_lookups h_table hg hsel hi).1.1
   simp only at hop
   have hlt := (tableOps_facts hop).1
   rcases bm32 with h | h <;> rw [h]
@@ -473,6 +472,10 @@ lemma low_limb_lt {op m : ℕ} {a b c carry cs : ℕ → ℕ} (h : RunResult op 
   · simp only [hcmp, ite_false] at e2
     omega
 
+/-- What Binary needs of the rank: the binary table below the operations. -/
+def BinaryRanks (rank : Rank (ZMod p)) : Prop :=
+  ∀ m m', rank BINARY_TABLE_BUS_ID m < rank OPERATION_BUS_ID m'
+
 /-- Binary is sound in every system that gives the operation bus and the binary table bus their
 meanings.
 
@@ -491,19 +494,27 @@ row it makes eight lookups and one operation push, and each instance makes one p
   asks for nothing. The limbs are rebuilt from four bytes each, and the field does not wrap
   around, since `p > 2³²`.
 * The padding term carries `0 + 0 = 0` with flag 0, which is true whatever its multiplicity. -/
-theorem binaryAir_soundness (channels : Channels (ZMod p))
+theorem binaryAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p) :
-    binaryAir.Soundness channels [BINARY_TABLE_BUS_ID] fun _ _ => True := by
+    (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p)
+    (h_rank : BinaryRanks rank) :
+    binaryAir.Soundness channels rank fun _ _ => True := by
   open Binary in
   apply Air.soundness_of_rows
-  · -- on row `i`, given the constraints and the guarantees of the lookups
-    intro _ inst hc hg i hi x hx
+  · -- on row `i`, given the constraints and the guarantees of the lookups below the push
+    intro _ inst hc i hi x hx hg
+    -- the interaction is one of the row's terms
+    simp [Air.rowInteractions, Air.rowTerms, binaryAir, lookupTable, proveOp, padding] at hx
+    rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    -- the lookups are pulls, with no requirement
+    any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _ _ _ _)
+    -- the operation push: the lookups are below it
     have hp8 : 2 ^ 8 < p := by omega
     have : Fact (1 < p) := ⟨by omega⟩
     have r : rowAt 2097152 i 0 = i := rowAt_zero hi
     obtain ⟨bm32, bcout, br, bu, bcs, hbos, hm32cs⟩ := binaryAir_row_constraints hc hi
-    obtain ⟨g0, g1, g2, g3, g4, g5, g6, g7⟩ := binaryAir_row_lookups h_table hg hi
+    obtain ⟨g0, g1, g2, g3, g4, g5, g6, g7⟩ :=
+      binaryAir_row_lookups h_table hg (fun y hy => by rw [hy]; exact h_rank _ _) hi
     simp only at g0 g1 g2 g3 g4 g5 g6 g7
     have hr := val_le_one_of_cases br
     have hu := val_le_one_of_cases bu
@@ -539,12 +550,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
           val_natCast_of_lt (by omega), ZMod.val_one]
     rw [hpos0, lastPos_two_mul] at d0
     simp only [ZMod.val_zero] at d0 d1 d2
-    -- the interaction is one of the row's terms
-    simp [Air.rowInteractions, Air.rowTerms, binaryAir, lookupTable, proveOp, padding] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    -- the lookups are pulls, with no requirement
-    any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _ _ _ _)
-    -- the operation push: its requirement is the operation's meaning on the rebuilt limbs
+    -- its requirement is the operation's meaning on the rebuilt limbs
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
@@ -680,7 +686,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
         simp only [opcodes]; omega
   · -- the padding: it pulls `padding_size` copies of `0 + 0 = 0`; whatever its multiplicity,
     -- that message is true
-    intro _ inst _ _ x hx
+    intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAir, lookupTable,
       Binary.proveOp, Binary.padding] at hx
     subst hx
@@ -698,21 +704,13 @@ theorem binaryAir_soundness (channels : Channels (ZMod p))
     trivial
 
 
-/-- Binary relies on the binary table bus only, and adds requirements to the operation bus
-only. -/
+/-- Binary: it needs `BinaryRanks` of the rank. -/
 def binaryFormal (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p) :
     FormalAir (ZMod p) channels where
   air := binaryAir
-  guaranteeBuses := [BINARY_TABLE_BUS_ID]
-  soundness := binaryAir_soundness channels h_op h_table hp
-  requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ i _
-    simp only [binaryAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    any_goals (exact binaryLookup_requirements h_table _ _ _ _ _ _ _ _ _)
-    all_goals simp [Binary.proveOp, Binary.padding] at hQ)
+  ranks := BinaryRanks
+  soundness rank h := binaryAir_soundness channels rank h_op h_table hp h
 
 end Zisk

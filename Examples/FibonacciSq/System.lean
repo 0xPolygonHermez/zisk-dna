@@ -71,9 +71,35 @@ def ioCheck : BusTerm :=
 
 variable [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)]
 
-/-- Providers first: the two range tables, then Module, then FibonacciSquare. -/
+/-- The rank of a message: the ranges at the bottom, then the remainders, then the inputs and
+outputs. -/
+def rank : Rank (ZMod p) := fun bus _ =>
+  if bus = IO_BUS_ID then 2 else if bus = MODULE_BUS_ID then 1 else 0
+
+omit [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)] in
+/-- A range bus is neither the module bus nor the input/output bus: its messages have rank 0. -/
+lemma rank_range (n : ℕ) (m : Array (ZMod p)) :
+    rank (p := p) (rangeBusId 0 n) m = 0 := by
+  have h1 : rangeBusId 0 n ≠ MODULE_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
+  have h2 : rangeBusId 0 n ≠ IO_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
+  simp [rank, h1, h2]
+
+omit [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)] in
+/-- The rank meets what Module needs: the ranges have rank 0, the remainders 1. -/
+lemma moduleRanks_rank : ModuleRanks (rank (p := p)) :=
+  ⟨fun _ _ => by rw [rank_range]; simp [rank, MODULE_BUS_ID, IO_BUS_ID],
+    fun _ _ => by rw [rank_range]; simp [rank, MODULE_BUS_ID, IO_BUS_ID]⟩
+
+omit [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)] in
+/-- The rank meets what FibonacciSquare needs: the remainders have rank 1, the inputs and outputs
+2. -/
+lemma fibonacciSquareRanks_rank : FibonacciSquareRanks (rank (p := p)) :=
+  fun _ _ => by simp [rank, MODULE_BUS_ID, IO_BUS_ID]
+
+/-- The two range tables, Module and FibonacciSquare, with that rank. -/
 def fibonacciSqSystem : FormalSystem (ZMod p) where
   channels := channels
+  rank := rank
   airs := [
     rangeTableFormal 0 (2 ^ 16 - 1) (2 ^ 16) _ (channels_range _ _) (by norm_num)
       (by have := (Fact.out : 2 ^ 64 - 2 ^ 32 < p); omega),
@@ -81,6 +107,14 @@ def fibonacciSqSystem : FormalSystem (ZMod p) where
       (by have := (Fact.out : 2 ^ 64 - 2 ^ 32 < p); omega),
     moduleFormal _ channels_module (channels_range _ _) (channels_range _ _),
     fibonacciSquareFormal _ channels_module channels_io ]
+  ranked := by
+    intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl | rfl
+    · trivial
+    · trivial
+    · exact moduleRanks_rank
+    · exact fibonacciSquareRanks_rank
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, moduleFormal, moduleAir,
       ModuleAir.proveRem, fibonacciSquareFormal, fibonacciSquareAir, FibonacciSquare.pullRem,
@@ -96,34 +130,6 @@ def fibonacciSqSystem : FormalSystem (ZMod p) where
     subst ht
     exact BusTerm.assumes_requirements channels_io rfl (by simp [ioCheck])
 
-/-- The range tables rely on nothing; Module relies on the two range buses, which only the tables
-add requirements to; FibonacciSquare relies on the module bus, which only Module adds requirements
-to. -/
-lemma fibonacciSqSystem_ordered : (fibonacciSqSystem (p := p)).Ordered := by
-  -- no AIR narrows its requirements, so none needs a grounded bus
-  refine ⟨?_, fun ⟨k, hk⟩ bus h => ?_⟩
-  swap
-  · have hk : k < 4 := by simpa [FormalSystem.system, fibonacciSqSystem] using hk
-    interval_cases k <;>
-      simp [FormalSystem.formal, fibonacciSqSystem, rangeTableFormal, moduleFormal,
-        fibonacciSquareFormal] at h
-  rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg - -
-  have hi : i < 4 := by simpa [FormalSystem.system, fibonacciSqSystem] using hi
-  have hj : j < 4 := by simpa [FormalSystem.system, fibonacciSqSystem] using hj
-  -- the buses are distinct
-  have h1615 : rangeBusId 0 (2 ^ 16 - 1) ≠ rangeBusId 0 (2 ^ 15 - 1) := fun h => by
-    have := (rangeBusId_injective h).2
-    norm_num at this
-  have h16 : rangeBusId 0 (2 ^ 16 - 1) ≠ MODULE_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have h15 : rangeBusId 0 (2 ^ 15 - 1) ≠ MODULE_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have h16io : rangeBusId 0 (2 ^ 16 - 1) ≠ IO_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have h15io : rangeBusId 0 (2 ^ 15 - 1) ≠ IO_BUS_ID := rangeBusId_ne_of_lt (by decide) _ _
-  have hio : MODULE_BUS_ID ≠ IO_BUS_ID := by decide
-  interval_cases i <;> interval_cases j <;>
-    simp_all [FormalSystem.formal, fibonacciSqSystem, rangeTableFormal, moduleFormal,
-      fibonacciSquareFormal, Air.buses, rangeTableAir, eq_comm]
-  all_goals exact Fin.mk_lt_mk.2 (by omega)
-
 /-! ## The statement about public inputs -/
 
 /-- The system proves what the sequence computes: if the verifier accepts, then `out` is `b` after
@@ -135,7 +141,7 @@ theorem fibonacciSq_correct (publics : ℕ → ZMod p)
     (accepts : (fibonacciSqSystem (p := p)).system.Accepts publics w) :
     publics OUT = ((fibStep (publics MODULE))^[255] (publics IN1, publics IN2)).2 := by
   -- the inputs and the output are pulled by a global term, so they get its guarantee
-  have g := ((fibonacciSqSystem (p := p)).soundness fibonacciSqSystem_ordered publics w accepts).1
+  have g := ((fibonacciSqSystem (p := p)).soundness publics w accepts).1
     (ioCheck.eval (System.globalEnv publics) 0)
     (System.Witness.mem_interactions.2 (.inl (List.mem_map.2
       ⟨ioCheck, by simp [FormalSystem.system, fibonacciSqSystem], rfl⟩)))

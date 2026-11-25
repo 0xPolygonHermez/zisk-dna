@@ -307,11 +307,11 @@ def romAir (prog : Program) : Air where
 
 /-- The ROM is sound in every system that gives its bus the meaning `romChannel prog`: row `r`
 pushes the program's row `r`, whatever its multiplicity. -/
-theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p))
+theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) :
-    (romAir prog).Soundness channels [] fun _ _ => True := by
+    (romAir prog).Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, romAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_rom rfl rfl
@@ -319,7 +319,7 @@ theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p))
     refine ⟨i, hi, ?_⟩
     simp [romChannel, Air.env, rowAt_zero (show i < prog.size from hi)]
     refine ⟨?_, ?_, ?_⟩ <;> norm_cast
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, romAir] at hx
   · intros
     trivial
@@ -328,7 +328,6 @@ theorem romAir_soundness (prog : Program) (channels : Channels (ZMod p))
 def romFormal (prog : Program) (channels : Channels (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) : FormalAir (ZMod p) channels where
   air := romAir prog
-  guaranteeBuses := []
-  soundness := romAir_soundness prog channels h_rom
+  soundness rank _ := romAir_soundness prog channels rank h_rom
 
 end Zisk

@@ -481,11 +481,11 @@ def memAlignRomAir : Air where
 
 /-- The ROM is sound in every system that gives its bus the meaning `memAlignRom`: row `i` pushes
 line `i`, whatever its multiplicity. -/
-theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
+theorem memAlignRomAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) :
-    memAlignRomAir.Soundness channels [] fun _ _ => True := by
+    memAlignRomAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, memAlignRomAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_rom rfl rfl
@@ -494,7 +494,7 @@ theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
     refine ⟨i, hi, ?_⟩
     simp [memAlignRom, BusTerm.msgOn, Air.env, r]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, memAlignRomAir] at hx
   · intros
     trivial
@@ -503,7 +503,6 @@ theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
 def memAlignRomFormal (channels : Channels (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) : FormalAir (ZMod p) channels where
   air := memAlignRomAir
-  guaranteeBuses := []
-  soundness := memAlignRomAir_soundness channels h_rom
+  soundness rank _ := memAlignRomAir_soundness channels rank h_rom
 
 end Zisk

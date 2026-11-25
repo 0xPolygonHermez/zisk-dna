@@ -1,4 +1,3 @@
-import Mathlib.Tactic.IntervalCases
 import PilLean.Security.BusTerm
 import PilLean.Security.System
 import PilLean.Std.Lookup
@@ -32,15 +31,12 @@ A message `[op, x, y]` on the operation bus means `y = x + 1` if `op = INC`, and
 `op = ADD2`. `Inc` proves increments. `Add2` proves additions of 2 as two increments it assumes,
 and its op code is a column that the tag table, a one-row lookup table, fixes to `ADD2`.
 
-`Add2` relies on the operation bus and adds requirements to it, which the per-bus order forbids
-(see `Examples.Liar`). But it relies on the `INC` messages only, and its requirements are on the
-`ADD2` messages only, so it narrows both sides (`guaranteeMsgs`, `requirementMsgs`): the order is
-per message, and `Inc` comes first.
-
-Saying that `Add2` adds requirements to the `ADD2` messages only needs a proof:
-`requirementMsgs_complete`. The constraints alone do not give it, since `op` is free; the lookup
-into the tag table does. The tag bus is *grounded*: its only provider, the table, relies on
-nothing, so its guarantees hold before any ordering argument.
+`Add2` both pulls and pushes on the operation bus. That is fine because facts are ranked
+(`rank`): the tag at the bottom, then the increments, then the additions of 2. `Add2` proves an
+addition of 2 from increments, of lower rank, and the tag, lower still. Its `op` column is free,
+so a row could push an increment instead; the tag's guarantee, of lower rank than any operation,
+says `op = ADD2` and rules it out. `Add2`'s soundness is stated for any rank that orders the
+messages this way (`add2Air_soundness`), and the system picks one (`sharedBusSystem`).
 
 A global term pulls `[ADD2, in, out]`, so an accepted proof shows `out = in + 2`
 (`sharedBus_correct`).
@@ -114,25 +110,24 @@ def tagTableAir : Air where
   busTerms := [tagPush]
 
 /-- The table pushes `ADD2`, whatever its multiplicity. -/
-theorem tagTableAir_soundness :
-    tagTableAir.Soundness (channels (F := F)) [] fun _ _ => True := by
+theorem tagTableAir_soundness (rank : Rank F) :
+    tagTableAir.Soundness (channels (F := F)) rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i _ x hx
+  · intro _ inst _ i _ x hx _
     simp [Air.rowInteractions, Air.rowTerms, tagTableAir, tagPush] at hx
     subst hx
     exact BusTerm.proves_requirements channels_tag rfl rfl fun _ => by simp [tagChannel]
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, tagTableAir, tagPush] at hx
   · intros
     trivial
 
 variable [DecidableEq F]
 
-/-- The tag table relies on nothing. -/
+/-- The tag table: it needs nothing of the rank. -/
 def tagTableFormal : FormalAir F channels where
   air := tagTableAir
-  guaranteeBuses := []
-  soundness := tagTableAir_soundness
+  soundness rank _ := tagTableAir_soundness rank
 
 /-! ## Inc -/
 
@@ -147,23 +142,23 @@ def incAir : Air where
 
 omit [DecidableEq F] in
 /-- `Inc` pushes `[INC, x, x + 1]`, an increment, whatever its multiplicity. -/
-theorem incAir_soundness : incAir.Soundness (channels (F := F)) [] fun _ _ => True := by
+theorem incAir_soundness (rank : Rank F) :
+    incAir.Soundness (channels (F := F)) rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i _ x hx
+  · intro _ inst _ i _ x hx _
     simp [Air.rowInteractions, Air.rowTerms, incAir, incPush] at hx
     subst hx
     -- an increment, which no other op code constrains
     exact BusTerm.proves_requirements channels_op rfl rfl fun _ => by simp [opChannel]
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, incAir, incPush] at hx
   · intros
     trivial
 
-/-- `Inc` relies on nothing. -/
+/-- `Inc`: it needs nothing of the rank. -/
 def incFormal : FormalAir F channels where
   air := incAir
-  guaranteeBuses := []
-  soundness := incAir_soundness
+  soundness rank _ := incAir_soundness rank
 
 /-! ## Add2 -/
 
@@ -198,84 +193,59 @@ def add2Air : Air where
   witness := ["op", "x", "y", "z", "mul"]
   busTerms := [tagPull, incXY, incYZ, push]
 
-/-- The messages of the operation bus that `Add2` relies on: the increments. -/
-def incMsgs (bus : ℕ) (msg : Array F) : Prop := bus = OP_BUS_ID → msg[0]? = some 1
-
-/-- The messages of the operation bus that `Add2` adds requirements to: the additions of 2. -/
-def add2Msgs (_ : ℕ) (msg : Array F) : Prop := msg[0]? = some 2
+omit [DecidableEq F] in
+/-- What `Add2` needs of the rank: the tag below every operation, and the increments below the
+additions of 2. -/
+def Add2Ranks (rank : Rank F) : Prop :=
+  (∀ m m' : Array F, rank TAG_BUS_ID m < rank OP_BUS_ID m') ∧
+    ∀ m m' : Array F, m[0]? = some 1 → m'[0]? = some 2 → rank OP_BUS_ID m < rank OP_BUS_ID m'
 
 omit [DecidableEq F] in
 open Add2 in
-/-- `Add2` pushes additions of 2. By the table, its op code is `ADD2`; by the two increments it
-assumes, `z = y + 1 = x + 2`. It relies on the tag bus, and on the increments of the operation
-bus. -/
-theorem add2Air_soundness :
-    add2Air.Soundness (channels (F := F)) [TAG_BUS_ID, OP_BUS_ID] (fun _ _ => True) incMsgs := by
+/-- `Add2` pushes additions of 2, for any rank that meets `Add2Ranks`. By the table, its op code is
+`ADD2`; by the two increments it assumes, `z = y + 1 = x + 2`. -/
+theorem add2Air_soundness (rank : Rank F) (h : Add2Ranks rank) :
+    add2Air.Soundness (channels (F := F)) rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ hg i hi m hm
-    have hi0 : i = 0 := by simpa [add2Air] using hi
-    -- the guarantees of the tag and of the two increments
-    have gt := BusTerm.assumes_guarantees channels_tag rfl (by simp [tagPull]) rfl
-      (Air.guarantees_of_rowTerm_msg hg (t := tagPull) (by simp [Air.rowTerms, add2Air, tagPull])
-        (by simp [tagPull]) hi (by simp [incMsgs, tagPull, TAG_BUS_ID, OP_BUS_ID]))
-    have g1 := BusTerm.assumes_guarantees channels_op rfl (by simp [incXY]) rfl
-      (Air.guarantees_of_rowTerm_msg hg (t := incXY) (by simp [Air.rowTerms, add2Air, incXY])
-        (by simp [incXY]) hi (by simp [incMsgs, incXY, BusTerm.eval]))
-    have g2 := BusTerm.assumes_guarantees channels_op rfl (by simp [incYZ]) rfl
-      (Air.guarantees_of_rowTerm_msg hg (t := incYZ) (by simp [Air.rowTerms, add2Air, incYZ])
-        (by simp [incYZ]) hi (by simp [incMsgs, incYZ, BusTerm.eval]))
-    simp [tagChannel, opChannel, tagPull, incXY, incYZ, op, x, y, z, add2Air] at gt g1 g2
+  · intro publics inst _ i hi m hm hg
     simp [Air.rowInteractions, Air.rowTerms, add2Air, tagPull, incXY, incYZ, push] at hm
     rcases hm with rfl | rfl | rfl | rfl
     -- the pulls add no requirement
     · exact BusTerm.assumes_requirements channels_tag rfl (by simp)
     · exact BusTerm.assumes_requirements channels_op rfl (by simp)
     · exact BusTerm.assumes_requirements channels_op rfl (by simp)
-    -- the push: an addition of 2, not an increment
-    · refine BusTerm.proves_requirements channels_op rfl rfl fun _ => ?_
-      simp only [opChannel, BusTerm.msgOn_getElem, List.getElem_cons_zero,
-        List.getElem_cons_succ]
-      simp only [op, x, z, Expr.eval_witness, Air.env_witness, Air.env_N, gt, g2.1, g1.1]
-      exact ⟨fun h => absurd h.symm one_ne_two', fun _ => by ring⟩
-  · intro _ inst _ _ m hm
+    -- the push `[op, x, z]`: the tag, below it, says `op = ADD2`
+    have gt := BusTerm.assumes_guarantees channels_tag rfl (by simp [tagPull]) rfl
+      (Air.guarantees_of_rowTerm hg (t := tagPull) (by simp [Air.rowTerms, add2Air, tagPull]) hi
+        (h.1 _ _))
+    simp [tagChannel, tagPull, op] at gt
+    -- so it is an addition of 2, and the increments are below it
+    have h2 : (push.eval (add2Air.env publics inst) i).msg[0]? = some 2 := by
+      simp [BusTerm.eval, push, op, gt]
+    have g1 := BusTerm.assumes_guarantees channels_op rfl (by simp [incXY]) rfl
+      (Air.guarantees_of_rowTerm hg (t := incXY) (by simp [Air.rowTerms, add2Air, incXY]) hi
+        (h.2 _ _ (by simp [BusTerm.eval, incXY]) h2))
+    have g2 := BusTerm.assumes_guarantees channels_op rfl (by simp [incYZ]) rfl
+      (Air.guarantees_of_rowTerm hg (t := incYZ) (by simp [Air.rowTerms, add2Air, incYZ]) hi
+        (h.2 _ _ (by simp [BusTerm.eval, incYZ]) h2))
+    simp [opChannel, incXY, incYZ, x, y, z] at g1 g2
+    refine BusTerm.proves_requirements channels_op rfl rfl fun _ => ?_
+    simp [opChannel, op, x, z] at gt ⊢
+    have hr : rowAt add2Air.N i 0 = i := rowAt_zero hi
+    have hr' : rowAt 1 i 0 = i := rowAt_zero hi
+    simp only [hr] at gt g1 g2
+    simp only [hr']
+    exact ⟨fun h => absurd (h.symm.trans gt) one_ne_two', fun _ => by rw [g2.1, g1.1]; ring⟩
+  · intro _ inst _ m hm _
     simp [Air.instanceInteractions, Air.instanceTerms, add2Air, tagPull, incXY, incYZ, push] at hm
   · intros
     trivial
 
-open Add2 in
-/-- `Add2` relies on the tag bus and on the increments, and adds requirements to the additions of
-2 only: by the table, it pushes no other message. -/
+/-- `Add2`: it needs `Add2Ranks` of the rank. -/
 def add2Formal : FormalAir F channels where
   air := add2Air
-  guaranteeBuses := [TAG_BUS_ID, OP_BUS_ID]
-  guaranteeMsgs := incMsgs
+  ranks := Add2Ranks
   soundness := add2Air_soundness
-  requirementBuses := [OP_BUS_ID]
-  -- the tag pull adds no requirement
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ r _
-    simp only [add2Air, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl <;> simp [incXY, incYZ, push, OP_BUS_ID] at hQ
-    exact BusTerm.assumes_requirements channels_tag rfl (by simp [tagPull]))
-  requirementMsgs := add2Msgs
-  groundBuses := [TAG_BUS_ID]
-  requirementMsgs_complete := by
-    intro _ inst _ hg m hm _ hmsg
-    obtain ⟨t, ht, ⟨-, r, hr, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hm
-    · simp only [add2Air, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl | rfl
-      -- the pulls add no requirement
-      · exact BusTerm.assumes_requirements channels_tag rfl (by simp [tagPull])
-      · exact BusTerm.assumes_requirements channels_op rfl (by simp [incXY])
-      · exact BusTerm.assumes_requirements channels_op rfl (by simp [incYZ])
-      -- the push has op code `ADD2`, by the table
-      · have gt := BusTerm.assumes_guarantees channels_tag rfl (by simp [tagPull]) rfl
-          (Air.guarantees_of_rowTerm hg (t := tagPull) (by simp [Air.rowTerms, add2Air, tagPull])
-            (by simp [tagPull]) hr)
-        simp [tagChannel, tagPull] at gt
-        exact absurd (by simp [add2Msgs, push, BusTerm.eval, gt]) hmsg
-    · simp [add2Air, tagPull, incXY, incYZ, push] at ht
-      rcases ht with rfl | rfl | rfl | rfl <;> simp at hs
 
 /-! ## The system -/
 
@@ -283,10 +253,31 @@ def add2Formal : FormalAir F channels where
 def check : BusTerm :=
   { kind := .assumes, busId := OP_BUS_ID, msg := [2, .pub IN, .pub OUT] }
 
-/-- Providers first: the tag table, then `Inc`, then `Add2`. -/
+/-- The rank of a message: the tag at the bottom, then every operation but the additions of 2,
+then the additions of 2. -/
+def rank (bus : ℕ) (msg : Array F) : ℕ :=
+  if bus = TAG_BUS_ID then 0 else if msg[0]? = some 2 then 2 else 1
+
+/-- The rank meets what `Add2` needs: the tag has rank 0, an operation 1 or 2, an increment 1 and
+an addition of 2 rank 2. -/
+lemma add2Ranks_rank : Add2Ranks (rank (F := F)) := by
+  refine ⟨fun _ m' => ?_, fun _ _ h1 h2 => ?_⟩
+  · by_cases h : m'[0]? = some 2 <;> simp [rank, OP_BUS_ID, TAG_BUS_ID, h]
+  · have : (1 : F) ≠ 2 := one_ne_two'
+    simp_all [rank, OP_BUS_ID, TAG_BUS_ID]
+
+/-- The system, with that rank. -/
 def sharedBusSystem : FormalSystem F where
   channels := channels
+  rank := rank
   airs := [tagTableFormal, incFormal, add2Formal]
+  ranked := by
+    intro a ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+    rcases ha with rfl | rfl | rfl
+    · trivial
+    · trivial
+    · exact add2Ranks_rank
   arity := by
     simp [Air.RespectsArity, tagTableFormal, tagTableAir, tagPush, incFormal, incAir, incPush,
       add2Formal, add2Air, Add2.tagPull, Add2.incXY, Add2.incYZ, Add2.push, Channel.toRaw,
@@ -304,48 +295,13 @@ def sharedBusSystem : FormalSystem F where
     subst ht
     exact BusTerm.assumes_requirements channels_op rfl (by simp [check])
 
-/-- The system is ordered. Only `Add2` relies on anything: on the tag bus, which only the table
-before it adds requirements to, and on the increments, which `Inc` before it may add
-requirements to, and `Add2` itself does not. The tag bus it narrows its requirements with is
-grounded. -/
-lemma sharedBusSystem_ordered : (sharedBusSystem (F := F)).Ordered := by
-  have h12 : (1 : F) ≠ 2 := one_ne_two'
-  have hbus : OP_BUS_ID ≠ TAG_BUS_ID := by decide
-  refine ⟨?_, ?_⟩
-  · rintro ⟨i, hi⟩ ⟨j, hj⟩ bus h_relied h_req msg h_msg h_req_msg
-    have hi : i < 3 := by simpa [FormalSystem.system, sharedBusSystem] using hi
-    have hj : j < 3 := by simpa [FormalSystem.system, sharedBusSystem] using hj
-    interval_cases i <;>
-      simp [FormalSystem.formal, sharedBusSystem, tagTableFormal, incFormal] at h_relied
-    -- `Add2` relies on the tag bus and the increments; on the increments, it adds no requirement
-    interval_cases j
-    · exact Fin.mk_lt_mk.2 (by omega)
-    · exact Fin.mk_lt_mk.2 (by omega)
-    · simp only [FormalSystem.formal, sharedBusSystem, add2Formal, List.getElem_cons_succ,
-        List.getElem_cons_zero, List.mem_singleton] at h_req h_msg h_req_msg
-      subst h_req
-      simp only [incMsgs, add2Msgs, forall_const] at h_msg h_req_msg
-      rw [h_msg] at h_req_msg
-      exact absurd (Option.some.inj h_req_msg) h12
-  · -- the tag bus: the table relies on nothing, and the others add no requirement to it
-    rintro ⟨k, hk⟩ bus h_ground ⟨k', hk'⟩ h_req
-    have hk : k < 3 := by simpa [FormalSystem.system, sharedBusSystem] using hk
-    have hk' : k' < 3 := by simpa [FormalSystem.system, sharedBusSystem] using hk'
-    interval_cases k <;>
-      simp [FormalSystem.formal, sharedBusSystem, tagTableFormal, incFormal, add2Formal]
-        at h_ground
-    subst h_ground
-    interval_cases k' <;>
-      simp_all [FormalSystem.formal, sharedBusSystem, tagTableFormal, incFormal, add2Formal,
-        Air.buses, incAir, incPush, eq_comm]
-
 /-- The system adds 2: if the verifier accepts, the public output is the public input plus 2.
 The global pull of `[ADD2, in, out]` gets its guarantee from a push of `Add2`, the only AIR that
 can push an addition of 2. -/
 theorem sharedBus_correct (publics : ℕ → F) (w : (sharedBusSystem (F := F)).system.Witness F)
     (accepts : (sharedBusSystem (F := F)).system.Accepts publics w) :
     publics OUT = publics IN + 2 := by
-  have g := ((sharedBusSystem (F := F)).soundness sharedBusSystem_ordered publics w accepts).1
+  have g := ((sharedBusSystem (F := F)).soundness publics w accepts).1
     (check.eval (System.globalEnv publics) 0)
     (System.Witness.mem_interactions.2 (.inl (List.mem_map.2
       ⟨check, by simp [FormalSystem.system, sharedBusSystem], rfl⟩)))

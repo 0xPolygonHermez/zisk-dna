@@ -50,13 +50,14 @@ establishes it.
 3. **Channels** (`Security/Channel.lean`): a proof gives each bus a meaning, a predicate on its
    messages. A pull (multiplicity exactly `-1`) is *guaranteed* the predicate; any other non-zero
    interaction is *required* to establish it. Balance then turns requirements into guarantees.
-4. **Soundness of one AIR** (`Security/Air.lean`): on every instance whose constraints hold, the
-   guarantees of the interactions it relies on imply the requirements of all its interactions,
-   and its spec. The proof of an AIR never mentions other AIRs, only channels.
+4. **Soundness of one AIR** (`Security/Air.lean`): every message has a *rank*, and on every
+   instance whose constraints hold, each push meets its requirement from the guarantees of the
+   AIR's interactions of lower rank; all its guarantees give its spec. The proof of an AIR never
+   mentions other AIRs, only channels and what it needs of the rank.
 5. **Soundness of a system** (`Security/System.lean`): local soundness and balance are not enough,
-   since an AIR that pulls and pushes the same message is locally sound for any predicate. An
-   *ordered* system, where every guarantee is backed by requirements proved earlier, is sound:
-   `FormalSystem.soundness`. Some buses carry no predicate and are *counted* instead: each AIR
+   since an AIR that pulls and pushes the same message is locally sound for any predicate. Ranks
+   rule that out: a system whose rank meets what each of its AIRs needs is sound, by induction on
+   the rank (`FormalSystem.soundness`). Some buses carry no predicate and are *counted* instead: each AIR
    declares what its instances push and pull there (its *ledger*), and soundness adds that, on
    every counted bus, the messages pushed are the messages pulled, up to order.
 6. **Arguments on lists** (`Arguments/`): what counting on a balanced bus gives, with no AIR and
@@ -81,7 +82,7 @@ Zisk/            ZisK, the goal
 PilLean/         the framework
   IR/            expressions, bus terms and AIRs, as data
   Semantics/     interactions and bus balance, evaluating an AIR, what the verifier accepts
-  Security/      channels, soundness of one AIR, soundness of an ordered system
+  Security/      channels, soundness of one AIR, soundness of a system
   Arguments/     Chain, Memory, Clock, Relay: proof arguments on lists
   Std/           the PIL std library: lookups, permutations, direct updates, range checks,
                  range tables
@@ -129,8 +130,8 @@ know what is claimed, and what each part of the proof contributes. The second pa
 proofs, from the framework's, which are short and general, to ZisK's.
 
 > [!TIP]
-> For the first pass, the [website](#the-website)'s Explorer shows any module with *Code, proofs
-> hidden*: the module's own explanation, then each declaration with its docstring and its code,
+> For the first pass, the [website](#the-website)'s Explorer shows any module with its proofs
+> hidden: the module's own explanation, then each declaration with its docstring and its code,
 > each theorem stopping at its statement. Click a name to see its proof and what it uses. For the
 > second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
 > the infoview shows the goal and the hypotheses at that point, which the text leaves out.
@@ -173,27 +174,39 @@ proving things about it.
 
 **3. Meanings, and how they compose.** Read
 [`PilLean/Security/Channel.lean`](PilLean/Security/Channel.lean),
-[`Air.lean`](PilLean/Security/Air.lean) and [`System.lean`](PilLean/Security/System.lean).
-[The Framework](#the-framework) above is the short version.
+[`PilLean/Security/Air.lean`](PilLean/Security/Air.lean) and [`PilLean/Security/System.lean`](PilLean/Security/System.lean).
 
 - `Channel` gives a bus a meaning: a predicate on its messages. Through `Channel.toRaw`, a push
   must establish it and a pull may assume it. A `Channel.counted` bus has no predicate: its
   meaning comes from counting.
-- `Air.Soundness` is soundness of one AIR: on any instance whose constraints hold, the guarantees
-  of its pulls imply the requirements of its pushes, and its spec.
-- `FormalAir` is an AIR with its soundness proof. Read the docstrings of its fields: they are the
-  vocabulary of the whole repository (`guaranteeBuses`, `requirementBuses`, the narrowing to some
-  messages, `groundBuses`, and the ledger of a counted bus).
-- `FormalSystem` and `FormalSystem.Ordered`: AIRs on one channel assignment, in an order where no
-  AIR relies on a message that it, or a later AIR, adds requirements to.
+- `Rank` and `Air.Soundness`: soundness of one AIR for a rank on messages. On any instance whose
+  constraints hold, each push meets its requirement from the guarantees of lower rank, and all the
+  guarantees give its spec.
+- `FormalAir` is an AIR with its spec, its soundness proof for every rank that meets what it needs
+  (`ranks`), and the ledger of each counted bus it uses.
+- `FormalSystem`: AIRs on one channel assignment and one rank, with the proof that the rank meets
+  what every AIR needs (`ranked`). The order of the AIRs does not matter.
 - `System.Soundness`, and the two theorems that conclude it: `FormalSystem.soundness` and
   `FormalSystem.matched`.
 
-Then read the examples that motivate the conditions. [`Examples/Liar.lean`](Examples/Liar.lean)
-shows why the order is needed: without it, local soundness and balance prove nothing.
-[`Examples/SharedBus.lean`](Examples/SharedBus.lean) narrows a bus to some messages.
+Then read the examples. [`Examples/Doubling.lean`](Examples/Doubling.lean) is the smallest system:
+one AIR proves facts on a bus, another assumes them, and the system puts the two proofs together.
+[`Examples/Liar.lean`](Examples/Liar.lean)
+shows why ranks are needed: without them, local soundness and balance prove nothing.
+[`Examples/SharedBus.lean`](Examples/SharedBus.lean) relies on some messages of a bus and proves
+others, ranked apart.
+[`Examples/Permutation.lean`](Examples/Permutation.lean) is a counted bus: its meaning comes from
+counting, and the ledgers give that one column is a permutation of another.
+[`Examples/Segments.lean`](Examples/Segments.lean) chains the segments of a run by counting on a
+continuation bus, as ZisK's Main and Mem do.
 [`Examples/FibonacciSq/`](Examples/FibonacciSq) is a complete small system, from its AIRs to what
 an accepted proof shows.
+
+Two more examples isolate what most ZisK AIRs rely on.
+[`Examples/Limbs.lean`](Examples/Limbs.lean) turns equations in the field into equations on numbers,
+by range-checking 16-bit limbs, and shows the false push an unchecked result allows.
+[`Examples/Selector.lean`](Examples/Selector.lean) shows why every selector must be boolean: an
+`assumes` with selector `-1` is a push that nothing justifies.
 
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
 ZisK's ISA specification. Compare it with ZisK's emulator.
@@ -261,11 +274,10 @@ comments; read those first, then the steps you doubt.
 - `RawChannel.guarantees_of_pushes`: on a balanced bus, a pull's guarantee holds once every push
   of its message meets its requirement. It rests on `exists_push_of_pull`: a pull has a push of
   the same message.
-- `FormalSystem.soundness`, in three phases that its comments name. Phase 0: on a grounded bus,
-  every push meets its requirement, since its providers rely on nothing. Phase 1: by strong
-  induction on an AIR's position, each AIR gets its guarantees from AIRs before it, so its
-  soundness gives its requirements and its spec. Phase 2: every requirement holds, so every
-  guarantee does.
+- `FormalSystem.soundness`, by strong induction on the rank: if every interaction of rank below
+  `n` gets its guarantee, every push of rank `n` meets its requirement, by its AIR's soundness, so
+  by balance every interaction of rank `n` gets its guarantee too. Then all guarantees hold, and so
+  every spec.
 - `FormalSystem.matched`: on a counted bus, balance is counting (`pushesOn_perm_pullsOn`), and each
   AIR's ledger says what it pushes and pulls there.
 - `fibonacciSq_correct` uses the framework end to end on something small.
@@ -284,7 +296,7 @@ step of the machine.
 
 **4. The system.**
 
-- `ziskSystem_ordered`: the order condition, checked AIR by AIR.
+- `ziskRank` and the `ranked` field of `ziskSystem`: the rank, and what each AIR needs of it.
 - `ziskSystem_segments` and `ziskSystem_memLog`: the arguments on lists, applied to Main's and
   Mem's segments.
 - `ziskSystem_resolve`, `load_tree` and `store_tree`: every access of Main resolves through
@@ -339,7 +351,7 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
 
 - **Every proof**, including those in `Arguments/` and `Utils/`.
 - **The method.** Channels, specs such as `MainSpec` or `OpSpec`, the fields of `FormalAir`, the
-  ledgers of counted buses and the order of the system are tools of the proof. The statement uses
+  ledgers of counted buses and the rank of the system are tools of the proof. The statement uses
   only `ziskSystem`'s `.system`, so they cannot change what is claimed: a wrong one makes some proof
   impossible, not the theorem false.
 

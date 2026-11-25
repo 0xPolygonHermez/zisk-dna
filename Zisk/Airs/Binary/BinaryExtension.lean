@@ -148,9 +148,9 @@ open BinaryExtension in
 /-- The lookups of a row, read back as rows of the table. -/
 lemma binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
-    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {buses : List ℕ}
-    (hg : binaryExtensionAir.Guarantees channels buses publics inst)
-    (hbus : BINARY_EXTENSION_TABLE_BUS_ID ∈ buses) {i : ℕ}
+    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {sel : Interaction (ZMod p) → Prop}
+    (hg : binaryExtensionAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = BINARY_EXTENSION_TABLE_BUS_ID → sel y) {i : ℕ}
     (hi : i < binaryExtensionAir.N) (j : ℕ) (hj : j < 8) :
     ExtRow (inst.witness 0 i).val ((j : ZMod p) + 8 * (inst.witness 26 i + 2 * inst.witness 30 i +
       4 * inst.witness 31 i + 8 * inst.witness 27 i)).val (inst.witness (1 + j) i).val
@@ -160,7 +160,7 @@ lemma binaryExtensionAir_row_lookups {channels : Channels (ZMod p)}
     (Air.guarantees_of_rowTerm hg (t := lookupByte j)
       (List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_map.2 ⟨j, List.mem_range.2 hj, rfl⟩),
         by simp [lookupByte]⟩)
-      (by simpa [lookupByte] using hbus) hi)
+      hi (hsel _ rfl))
   simpa [flags, op, freeA, freeB, freeC, isShift, isChain, isChainRev, isCombine,
     Air.eval_witness_cur _ _ hi] using g
 
@@ -245,6 +245,12 @@ lemma decode_lookup [Fact p.Prime] (hp : 2 ^ 8 < p) {j : ℕ} (hj : j < 8)
   subst hoj
   exact ⟨hop, ha, by omega, x, hx, hb, hc0, hc1⟩
 
+/-- What Binary Extension needs of the rank: its table and the 24-bit range below the
+operations. -/
+def BinaryExtensionRanks (rank : Rank (ZMod p)) : Prop :=
+  (∀ m m', rank BINARY_EXTENSION_TABLE_BUS_ID m < rank OPERATION_BUS_ID m') ∧
+    ∀ m m', rank (rangeBusId 0 (2 ^ 24 - 1)) m < rank OPERATION_BUS_ID m'
+
 /-- Binary Extension is sound in every system that gives the operation bus, the binary extension
 table bus and the 24-bit range bus their meanings.
 
@@ -273,15 +279,14 @@ and one operation push, and each instance makes one padding term:
 * The padding term carries `SIGNEXTEND_B(0, 0) = 0` with flag 0, which is true whatever its
   multiplicity. -/
 theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p))
-    (h_op : channels OPERATION_BUS_ID = operation.toRaw)
+    (rank : Rank (ZMod p)) (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (h_range : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
-    (hp : 2 ^ 32 < p) :
-    binaryExtensionAir.Soundness channels
-      [BINARY_EXTENSION_TABLE_BUS_ID, rangeBusId 0 (2 ^ 24 - 1)] fun _ _ => True := by
+    (hp : 2 ^ 32 < p) (h_rank : BinaryExtensionRanks rank) :
+    binaryExtensionAir.Soundness channels rank fun _ _ => True := by
   open BinaryExtension in
   apply Air.soundness_of_rows
-  · intro publics inst hc hg i hi x hx
+  · intro publics inst hc i hi x hx hg
     have hp8 : 2 ^ 8 < p := by omega
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
     have ht' := (List.mem_filter.1 ht).1
@@ -309,7 +314,8 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
           (inst.witness c i).val ≤ 1 := by
         rcases h with h | h <;> simp [h, ZMod.val_one]
       have d (j : ℕ) (hj : j < 8) := decode_lookup hp8 hj (hv 26 b26) (hv 30 b30) (hv 31 b31)
-        (hv 27 b27) (binaryExtensionAir_row_lookups h_table hg (by simp) hi j hj)
+        (hv 27 b27) (binaryExtensionAir_row_lookups h_table hg
+          (fun y hy => by rw [hy]; exact h_rank.1 _ _) hi j hj)
       obtain ⟨hext, -, hF, x0, hx0, hb0, -⟩ := d 0 (by norm_num)
       have z (c : ℕ) (h : inst.witness c i = 0 ∨ inst.witness c i = 1) (h0 : (inst.witness c i).val = 0) :
           inst.witness c i = 0 := (ZMod.val_eq_zero _).1 h0
@@ -412,8 +418,8 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
             -- bits 8 to 31 of the shift amount, range-checked where `op_is_shift` is 1
             have hr := rangeCheck_guarantees_sel h_range (e := bHalf 0) (sel := isShift)
               (by simp [isShift, ev, h26]) (Air.guarantees_of_rowTerm hg (t := rangeB0)
-                (List.mem_filter.2 ⟨by simp [binaryExtensionAir], by simp [rangeB0]⟩)
-                (by simp [rangeB0]) hi)
+                (List.mem_filter.2 ⟨by simp [binaryExtensionAir], by simp [rangeB0]⟩) hi
+                (h_rank.2 _ _))
             simp only [bHalf, ev, Nat.add_zero] at hr
             have v28 := hv 28 b28
             have v29 := hv 29 b29
@@ -539,7 +545,7 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
       simp [padding, Air.rowTerms] at ht
   · -- the padding: it pulls `padding_size` copies of `SIGNEXTEND_B(0, 0) = 0`; whatever its
     -- multiplicity, that message is true
-    intro _ inst _ _ x hx
+    intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryExtensionAir, lookupByte, rangeB0,
       proveOp, padding] at hx
     subst hx
@@ -556,27 +562,14 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
     intros
     trivial
 
-/-- Binary Extension relies on the binary extension table and the 24-bit range bus, and adds
-requirements to the operation bus only: its lookups and its range check are pulls. -/
+/-- Binary Extension: it needs `BinaryExtensionRanks` of the rank. -/
 def binaryExtensionFormal [Fact p.Prime] (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (h_range : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
     (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels where
   air := binaryExtensionAir
-  guaranteeBuses := [BINARY_EXTENSION_TABLE_BUS_ID, rangeBusId 0 (2 ^ 24 - 1)]
-  soundness := binaryExtensionAir_soundness channels h_op h_table h_range hp
-  requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst hc i hi
-    simp only [binaryExtensionAir, List.mem_append, List.mem_map, List.mem_range, List.mem_cons,
-      List.not_mem_nil, or_false] at ht
-    rcases ht with ⟨j, hj, rfl⟩ | rfl | rfl | rfl
-    · exact extLookup_requirements h_table _ _ _ _ _ _ _ _
-    · have hi : i < binaryExtensionAir.N := hi rfl
-      exact rangeCheck_requirements_sel h_range _ _ _ _
-        (by simpa [BinaryExtension.isShift, Air.eval_witness_cur _ _ hi] using
-          (binaryExtensionAir_row_bits hc hi).1)
-    all_goals simp [BinaryExtension.proveOp, BinaryExtension.padding] at hQ)
+  ranks := BinaryExtensionRanks
+  soundness rank h := binaryExtensionAir_soundness channels rank h_op h_table h_range hp h
 
 end Zisk

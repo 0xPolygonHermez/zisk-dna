@@ -8,8 +8,8 @@ import PilLean.Semantics.Interaction
 import PilLean.Semantics.Air
 import PilLean.Semantics.System
 
--- Security: channels (guarantees and requirements), soundness of one AIR, and of an ordered
--- system of AIRs
+-- Security: channels (guarantees and requirements), ranks, soundness of one AIR, and of a system
+-- of AIRs
 import PilLean.Security.Channel
 import PilLean.Security.Air
 import PilLean.Security.System

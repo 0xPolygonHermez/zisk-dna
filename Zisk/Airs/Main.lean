@@ -824,7 +824,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
     (hc : (mainAir N).ConstraintsHold publics inst)
-    (hg : (mainAir N).Guarantees channels [OPERATION_BUS_ID, ROM_BUS_ID] publics inst)
+    (hg : (mainAir N).Guarantees channels publics inst)
     {i : ℕ} (hi : i < N) (h0 : (prevCVal inst i 0).val < 2 ^ 32)
     (h1 : (prevCVal inst i 1).val < 2 ^ 32) (mem : ℕ → ℕ) (hload : LoadsFrom mem inst i) :
     (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
@@ -847,7 +847,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   -- the row runs the instruction of the ROM row `r`
   obtain ⟨r, hr, hpc, ha0, ha1, hb0, hb1, hw, hop, hst, hj1, hj2, hfl⟩ := romLookup_guarantees h_rom
     (Air.guarantees_of_rowTerm hg (t := readRom) (by simp [Air.rowTerms, mainAir, readRom])
-      (by simp [readRom]) hi')
+      hi' trivial)
   simp only [Main.pc, aImm, bImm, Main.op, storeOffset, jmp1, jmp2, indWidth,
     Air.eval_witness_cur _ _ hi'] at hpc ha0 ha1 hb0 hb1 hw hop hst hj1 hj2
   have hv := hprog.instr r hr
@@ -981,7 +981,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     have g := BusTerm.assumes_guarantees (t := assumeOp) h_op rfl
       (by simpa [assumeOp] using dE') rfl
       (Air.guarantees_of_rowTerm hg (t := assumeOp) (by simp [Air.rowTerms, mainAir, assumeOp])
-        (by simp [assumeOp]) hi')
+        hi' trivial)
     simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
       Air.eval_witness_cur _ _ hi'] at g
     have hmod := hv.external hext
@@ -1059,14 +1059,14 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
     (hc : (mainAir N).ConstraintsHold publics inst)
-    (hg : (mainAir N).Guarantees channels [ROM_BUS_ID] publics inst) {i : ℕ} (hi : i < N) :
+    (hg : (mainAir N).Guarantees channels publics inst) {i : ℕ} (hi : i < N) :
     RowReads prog inst i := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have hi' : i < (mainAir N).N := hi
   -- the row reads the ROM row `r`
   obtain ⟨r, hr, hpc, ha0, -, hb0, -, hw, hop, hst, -, -, hfl⟩ := romLookup_guarantees h_rom
     (Air.guarantees_of_rowTerm hg (t := readRom) (by simp [Air.rowTerms, mainAir, readRom])
-      (by simp [readRom]) hi')
+      hi' trivial)
   simp only [Main.pc, aImm, bImm, Main.op, storeOffset, indWidth, Air.eval_witness_cur _ _ hi']
     at hpc ha0 hb0 hw hop hst
   have hat : prog.at (pcVal inst i) = prog.instr r := prog.at_eq hprog.addr hr hpc.symm
@@ -1155,12 +1155,11 @@ lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
     (hc : (mainAir N).ConstraintsHold publics inst)
-    (hg : (mainAir N).Guarantees channels [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID]
-      publics inst) :
+    (hg : (mainAir N).Guarantees channels publics inst) :
     MainSpec N prog publics inst := by
   constructor
   · intro i hi h0 h1 mem hload
-    exact mainAir_step N prog channels h_op h_rom hprog publics inst hc (hg.mono (by simp)) hi
+    exact mainAir_step N prog channels h_op h_rom hprog publics inst hc hg hi
       h0 h1 mem hload
   · -- consecutive rows: the program counter moves to the next instruction
     intro i hi
@@ -1200,11 +1199,11 @@ lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     intro hN
     have g := rangeCheck_guarantees h_seg (Air.guarantees_of_rowTerm hg
       (t := rangeCheck segmentNumber 0 (MAX_STEPS / N - 1)) (by simp [Air.rowTerms, mainAir])
-      (by simp) (i := 0) hN)
+      (i := 0) hN trivial)
     simpa [segmentNumber, Air.env] using g
   · -- every row: what it reads, whatever the memory and the previous result
     intro i hi
-    exact mainAir_reads N prog channels h_rom hprog publics inst hc (hg.mono (by simp)) hi
+    exact mainAir_reads N prog channels h_rom hprog publics inst hc hg hi
 
 /-! ## Bounds -/
 
@@ -1333,6 +1332,7 @@ open Main in
 and the ROM bus their meanings, and where the memory and continuation buses only count, for a
 valid program. -/
 theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
+    (rank : Rank (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
@@ -1341,15 +1341,14 @@ theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod 
     (h_cont : channels MAIN_CONTINUATION_BUS_ID =
       mainContinuation.toRaw)
     (hprog : prog.Valid p) :
-    (mainAir N).Soundness channels [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID]
-      (MainSpec N prog) := by
+    (mainAir N).Soundness channels rank (MainSpec N prog) := by
   apply Air.soundness_of_rows
-  · intro publics inst hc _ i hi x hx
+  · intro publics inst hc i hi x hx _
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, _⟩, rfl⟩ := hx
     exact mainAir_requirements N prog channels h_op h_seg h_rom h_mem h_cont publics inst hc ht
       fun _ => hi
-  · intro publics inst hc _ x hx
+  · intro publics inst hc x hx _
     simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hscope⟩, rfl⟩ := hx
     exact mainAir_requirements N prog channels h_op h_seg h_rom h_mem h_cont publics inst hc ht
@@ -1585,7 +1584,7 @@ lemma mainAir_ledger {prog : Program} {channels : Channels (ZMod p)}
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p) {bus : ℕ}
     (hbus : bus ∈ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
     (hc : (mainAir N).ConstraintsHold publics inst)
-    (hg : (mainAir N).Guarantees channels [ROM_BUS_ID] publics inst) :
+    (hg : (mainAir N).Guarantees channels publics inst) :
     UnitMultsOn bus ((mainAir N).interactions publics inst) ∧
     (pushesOn bus ((mainAir N).interactions publics inst)).Perm (Main.pushes N bus publics inst) ∧
     (pullsOn bus ((mainAir N).interactions publics inst)).Perm (Main.pulls N bus publics inst) := by
@@ -1640,9 +1639,9 @@ lemma mainAir_ledger {prog : Program} {channels : Channels (ZMod p)}
 end
 
 open Main in
-/-- Main relies on the range, operation and ROM buses, adds no requirement that needs a guarantee,
-and counts its continuation bus and the memory bus: what it pushes and pulls there is justified by
-counting, over the whole system. Its ledger needs the ROM, a grounded table. -/
+/-- Main needs nothing of the rank: its only pushes are on its counted buses, which carry no
+predicate, and its other terms are pulls. Its spec uses the guarantees of the range, operation and
+ROM buses, and its ledger, of the continuation and memory buses, those of the ROM. -/
 def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
@@ -1653,16 +1652,11 @@ def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (hprog : prog.Valid p) : FormalAir (ZMod p) channels where
   air := mainAir N
   Spec := MainSpec N prog
-  guaranteeBuses := [rangeBusId 0 (MAX_STEPS / N - 1), OPERATION_BUS_ID, ROM_BUS_ID]
-  soundness := mainAir_soundness N prog channels h_op h_seg h_rom h_mem h_cont hprog
-  requirementBuses := []
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht _ publics inst hc i hr
-    exact mainAir_requirements N prog channels h_op h_seg h_rom h_mem h_cont publics inst hc ht hr)
-  groundBuses := [ROM_BUS_ID]
-  countedBuses := [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID]
-  pushes := Main.pushes N
-  pulls := Main.pulls N
-  ledger _ hbus _ _ hc hg := mainAir_ledger h_rom hprog hbus hc hg
+  soundness rank _ := mainAir_soundness N prog channels rank h_op h_seg h_rom h_mem h_cont hprog
+  ledger := {
+    buses := [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID]
+    pushes := Main.pushes N
+    pulls := Main.pulls N
+    holds _ hbus _ _ hc hg := mainAir_ledger h_rom hprog hbus hc hg }
 
 end Zisk

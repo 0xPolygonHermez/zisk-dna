@@ -375,11 +375,11 @@ lemma le_eight_of_maxCin {op cin : ℕ} (h : cin ≤ maxCin op) : cin ≤ 8 := b
 pushes `[POS_IND, OP, A, B, CIN, C, FLAGS]`, a row of the table by construction, whatever its
 multiplicity. The columns are natural numbers read back from the field, which needs every value
 below `p`: they are below `2¹⁰`, so `2¹⁰ < p` suffices. -/
-theorem binaryTableAir_soundness (channels : Channels (ZMod p))
+theorem binaryTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 10 < p) :
-    binaryTableAir.Soundness channels [] fun _ _ => True := by
+    binaryTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, binaryTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -417,7 +417,7 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show (tableOut i).c < p by unfold tableOut; omega),
       Nat.mod_eq_of_lt (show rowFlags (tableOp i) (tableOut i) < p by omega)]
     exact ⟨hOp, hPos, hCin, hA, hB, tableR i, hR, rfl, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryTableAir] at hx
   · intros
     trivial
@@ -427,7 +427,6 @@ def binaryTableFormal (channels : Channels (ZMod p))
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 10 < p) :
     FormalAir (ZMod p) channels where
   air := binaryTableAir
-  guaranteeBuses := []
-  soundness := binaryTableAir_soundness channels h_table hp
+  soundness rank _ := binaryTableAir_soundness channels rank h_table hp
 
 end Zisk

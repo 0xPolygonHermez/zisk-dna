@@ -401,10 +401,9 @@ whose lookups of the ROM and of bytes get their guarantees, the columns hold a l
 lemma memAlignAir_rowLine {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p)
-    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {buses : List ℕ}
+    {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
     (hc : memAlignAir.ConstraintsHold publics inst)
-    (hg : memAlignAir.Guarantees channels buses publics inst)
-    (hrom : MEMORY_ALIGN_ROM_BUS_ID ∈ buses) (hbyte : DUAL_RANGE_BYTE_BUS_ID ∈ buses)
+    (hg : memAlignAir.Guarantees channels publics inst)
     {i : ℕ} (hi : i < memAlignAir.N) : ∃ ℓ, RowLine inst i ℓ := by
   have hi' : i < memAlignAir.N := hi
   have ev (c : ℕ) : (Expr.witness c 0).eval (memAlignAir.env publics inst) i = inst.witness c i :=
@@ -412,7 +411,7 @@ lemma memAlignAir_rowLine {channels : Channels (ZMod p)}
   -- the line the row looks up
   obtain ⟨ℓ, hℓ, epc, edpc, eda, eoff, ewid, efl⟩ := memAlignRomLookup_guarantees h_rom
     (Air.guarantees_of_rowTerm hg (t := readRom) (by simp [Air.rowTerms, memAlignAir, readRom])
-      (by simpa [readRom] using hrom) hi')
+      hi' trivial)
   simp only [pc, deltaAddr, offset, width, Expr.eval_sub, ev] at epc edpc eda eoff ewid
   -- the selectors are bits
   have bool (c : ℕ) (hm : boolean (.witness c 0) ∈ memAlignAir.constraints) :
@@ -486,7 +485,7 @@ lemma memAlignAir_rowLine {channels : Channels (ZMod p)}
     have g := rangeDualByte_guarantees h_byte (a := reg (2 * j)) (b := reg (2 * j + 1)) (sel := 1)
       (by simp) (Air.guarantees_of_rowTerm hg (t := rangeRegs (2 * j))
         (by interval_cases j <;> simp [Air.rowTerms, memAlignAir, rangeRegs])
-        (by simpa [rangeRegs] using hbyte) hi')
+        hi' trivial)
     simpa [reg, ev] using g
   have s0 : inst.witness 20 i = (selBit (memAlignLine ℓ) 0 : ZMod p) := cast_of e0 (by omega)
   have s1 : inst.witness 21 i = (selBit (memAlignLine ℓ) 1 : ZMod p) := cast_of e1 (by omega)
@@ -1641,25 +1640,23 @@ the ROM and of bytes get their guarantees, each row is a line of the ROM. -/
 lemma memAlignAir_lines {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p)
-    {buses : List ℕ} (hc : memAlignAir.ConstraintsHold publics inst)
-    (hg : memAlignAir.Guarantees channels buses publics inst)
-    (hrom : MEMORY_ALIGN_ROM_BUS_ID ∈ buses) (hbyte : DUAL_RANGE_BYTE_BUS_ID ∈ buses) :
+    (hc : memAlignAir.ConstraintsHold publics inst)
+    (hg : memAlignAir.Guarantees channels publics inst) :
     ∃ L, Lines publics inst L := by
   classical
   refine ⟨fun i => if h : i < memAlignAir.N then
-    (memAlignAir_rowLine h_rom h_byte hp hc hg hrom hbyte h).choose else 0, fun i hi => ?_, hc⟩
+    (memAlignAir_rowLine h_rom h_byte hp hc hg h).choose else 0, fun i hi => ?_, hc⟩
   simp only [hi, ↓reduceDIte]
-  exact (memAlignAir_rowLine h_rom h_byte hp hc hg hrom hbyte hi).choose_spec
+  exact (memAlignAir_rowLine h_rom h_byte hp hc hg hi).choose_spec
 
 /-- MemAlign proves its accesses, from its constraints and its lookups of the ROM and of bytes. -/
 lemma memAlignAir_spec {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 32 < p)
-    {buses : List ℕ} (hc : memAlignAir.ConstraintsHold publics inst)
-    (hg : memAlignAir.Guarantees channels buses publics inst)
-    (hrom : MEMORY_ALIGN_ROM_BUS_ID ∈ buses) (hbyte : DUAL_RANGE_BYTE_BUS_ID ∈ buses) :
+    (hc : memAlignAir.ConstraintsHold publics inst)
+    (hg : memAlignAir.Guarantees channels publics inst) :
     MemAlignSpec publics inst := by
-  obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte (by omega) hc hg hrom hbyte
+  obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte (by omega) hc hg
   exact hL.spec hp
 
 omit [Fact p.Prime] in
@@ -1687,8 +1684,7 @@ lemma memAlignAir_ledger {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw) (hp : 2 ^ 16 < p) {bus : ℕ}
     (hbus : bus ∈ [MEMORY_BUS_ID]) (hc : memAlignAir.ConstraintsHold publics inst)
-    (hg : memAlignAir.Guarantees channels [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
-      publics inst) :
+    (hg : memAlignAir.Guarantees channels publics inst) :
     UnitMultsOn bus (memAlignAir.interactions publics inst) ∧
     (pushesOn bus (memAlignAir.interactions publics inst)).Perm (MemAlign.pushes bus publics inst) ∧
     (pullsOn bus (memAlignAir.interactions publics inst)).Perm
@@ -1698,7 +1694,7 @@ lemma memAlignAir_ledger {channels : Channels (ZMod p)}
   refine ⟨?_, ?_, ?_⟩
   · intro x hx hxb
     obtain ⟨i, hi, rfl⟩ := memAlignAir_mem_memory hx hxb
-    obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte hp hc hg (by simp) (by simp)
+    obtain ⟨L, hL⟩ := memAlignAir_lines h_rom h_byte hp hc hg
     rcases hL.mult_cases hi with ⟨-, h⟩ | ⟨-, h⟩ | ⟨-, -, h⟩
     · exact .inr (.inl h)
     · exact .inr (.inr h)
@@ -1732,17 +1728,18 @@ lemma memAlignAir_requirements (channels : Channels (ZMod p))
     | exact BusTerm.counted_requirements h_mem
 
 /-- **MemAlign is sound**: it meets its requirements, and proves its accesses. -/
-theorem memAlignAir_soundness (channels : Channels (ZMod p))
+theorem memAlignAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (hp : 2 ^ 32 < p) :
-    memAlignAir.Soundness channels [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
-      MemAlignSpec := fun publics inst hc hg =>
-  ⟨memAlignAir_requirements channels h_rom h_byte h_mem publics inst hc,
-    memAlignAir_spec h_rom h_byte hp hc hg (by simp) (by simp)⟩
+    memAlignAir.Soundness channels rank MemAlignSpec := fun publics inst hc =>
+  -- its requirements need no guarantee; its spec uses them all
+  ⟨fun x hx _ => memAlignAir_requirements channels h_rom h_byte h_mem publics inst hc x hx,
+    fun hg => memAlignAir_spec h_rom h_byte hp hc hg⟩
 
-/-- MemAlign as a formal AIR: it relies on the ROM and on the byte table, both grounded, adds no
-requirement that needs a guarantee, and counts the memory bus, where its ledger needs the ROM. -/
+/-- MemAlign as a formal AIR: it needs nothing of the rank, as its pushes are on the memory bus, a
+counted bus, and its other terms are pulls. It counts the memory bus, where its ledger needs the
+ROM. -/
 def memAlignFormal (channels : Channels (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (h_byte : channels DUAL_RANGE_BYTE_BUS_ID = dualByte.toRaw)
@@ -1750,16 +1747,12 @@ def memAlignFormal (channels : Channels (ZMod p))
     FormalAir (ZMod p) channels where
   air := memAlignAir
   Spec := MemAlignSpec
-  guaranteeBuses := [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
-  soundness := memAlignAir_soundness channels h_rom h_byte h_mem hp
-  requirementBuses := []
-  requirementBuses_complete publics inst hc x hx _ :=
-    memAlignAir_requirements channels h_rom h_byte h_mem publics inst hc x hx
-  groundBuses := [MEMORY_ALIGN_ROM_BUS_ID, DUAL_RANGE_BYTE_BUS_ID]
-  countedBuses := [MEMORY_BUS_ID]
-  pushes := MemAlign.pushes
-  pulls := MemAlign.pulls
-  ledger _ hbus _ _ hc hg := memAlignAir_ledger h_rom h_byte (by omega) hbus hc hg
+  soundness rank _ := memAlignAir_soundness channels rank h_rom h_byte h_mem hp
+  ledger := {
+    buses := [MEMORY_BUS_ID]
+    pushes := MemAlign.pushes
+    pulls := MemAlign.pulls
+    holds _ hbus _ _ hc hg := memAlignAir_ledger h_rom h_byte (by omega) hbus hc hg }
 
 end
 

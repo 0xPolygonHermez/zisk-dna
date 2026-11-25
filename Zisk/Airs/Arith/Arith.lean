@@ -41,7 +41,8 @@ A division of `c` by `b` uses the same columns the other way round: `a` is the q
 remainder, and what is left is `|c| = |a| · |b| + |d|`, on magnitudes (`div64_form`, `div32_form`).
 That `|d| < |b|` is not checked here: Arith pulls the comparison from Binary on the operation bus
 (`LTU`, `LT_ABS_NP`, `LT_ABS_PN` or `GT`, as the signs say), and relies on Binary's guarantee for
-those messages only (`FormalAir.guaranteeMsgs`). Then the quotient and the remainder are those of
+them; the system ranks those comparisons below the multiplications and divisions (`ArithRanks`).
+Then the quotient and the remainder are those of
 the division of the magnitudes, signed as a truncated division is (`div_result64`,
 `div_result32`). A division by zero, and the overflow `-2⁶³ / -1`, have flags of their own, which
 force the operands and the result.
@@ -609,13 +610,12 @@ namespace Arith
 def ltMsgs (bus : ℕ) (msg : Array (ZMod p)) : Prop :=
   bus = OPERATION_BUS_ID → ∃ x, msg[0]? = some x ∧ x.val ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT]
 
-/-- The messages of the operation bus Arith adds requirements to: its multiplications and
-divisions. -/
+/-- The messages of the operation bus Arith proves: its multiplications and divisions. -/
 def arithMsgs (_ : ℕ) (msg : Array (ZMod p)) : Prop :=
   ∃ x, msg[0]? = some x ∧ x.val ∈ mulOps ++ divOps
 
-/-- No message of the operation bus is both one Arith relies on and one it adds requirements to:
-a comparison is neither a multiplication nor a division. -/
+/-- No message of the operation bus is both one Arith relies on and one it proves: a comparison
+is neither a multiplication nor a division. -/
 lemma ltMsgs_disjoint {msg : Array (ZMod p)} :
     ¬ (ltMsgs OPERATION_BUS_ID msg ∧ arithMsgs OPERATION_BUS_ID msg) := by
   rintro ⟨h1, ⟨y, hy, hyv⟩⟩
@@ -828,9 +828,9 @@ limbs it compares, sign-extended for a negative 32-bit value, are 32-bit, then `
 comparison its signs choose says. -/
 lemma ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
-    {inst : Instance (ZMod p)}
-    (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-      OPERATION_BUS_ID] publics inst ltMsgs)
+    {inst : Instance (ZMod p)} {sel : Interaction (ZMod p) → Prop}
+    (hg : arithAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = OPERATION_BUS_ID → ltMsgs y.busId y.msg → sel y)
     {i : ℕ} (hi : i < arithAir.N)
     (bNr : inst.witness 38 i = 0 ∨ inst.witness 38 i = 1)
     (bNb : inst.witness 24 i = 0 ∨ inst.witness 24 i = 1)
@@ -866,9 +866,10 @@ lemma ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   -- the guarantee of the comparison: the selector is 1, and its op code one Arith relies on
   have g := BusTerm.assumes_guarantees (t := ltCheck) h_op rfl
     (by simp [ltCheck, Arith.div, divByZero, r, hdiv, hdz]) rfl
-    (Air.guarantees_of_rowTerm_msg hg (t := ltCheck)
-      (List.mem_filter.2 ⟨by simp [arithAir], by simp [ltCheck]⟩) (by simp [ltCheck]) hi
-      (fun _ => ⟨ltOp.eval (arithAir.env publics inst) i, by simp [ltCheck, BusTerm.eval],
+    (Air.guarantees_of_rowTerm hg (t := ltCheck)
+      (List.mem_filter.2 ⟨by simp [arithAir], by simp [ltCheck]⟩) hi
+      (hsel _ rfl fun _ =>
+        ⟨ltOp.eval (arithAir.env publics inst) i, by simp [ltCheck, BusTerm.eval],
         by rw [hopE, val_natCast_of_lt hlt]; exact hcmp⟩))
   simp only [operation] at g
   simp [ltCheck, nr, nb, Arith.d, Arith.b, m32, r, hopE] at g
@@ -967,9 +968,10 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)}
-    (hc : arithAir.ConstraintsHold publics inst)
-    (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-      OPERATION_BUS_ID] publics inst ltMsgs)
+    (hc : arithAir.ConstraintsHold publics inst) {sel : Interaction (ZMod p) → Prop}
+    (hg : arithAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = ARITH_TABLE_BUS_ID ∨ y.busId = ARITH_RANGE_TABLE_BUS_ID ∨
+      (y.busId = OPERATION_BUS_ID ∧ ltMsgs y.busId y.msg) → sel y)
     {i : ℕ} (hi : i < arithAir.N) :
     (proveOp.eval (arithAir.env publics inst) i).Requirements
         (channels OPERATION_BUS_ID) publics := by
@@ -1025,13 +1027,11 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     Expr.eval_add, Expr.eval_sub, Expr.eval_mul, Expr.eval_one, Expr.eval_ofNat, Expr.eval_witness,
     Air.env_witness, Air.env_N, r, sub_eq_zero, Nat.reduceAdd] at hres1
   -- the guarantees of the row: its lookup is a row of the table, and its range checks hold
-  have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm_msg hg (t := lookupTable)
-    (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩) (by simp [lookupTable]) hi
-    (ltMsgs_of_ne (by decide) _))
+  have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm hg (t := lookupTable)
+    (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩) hi (hsel _ (.inl rfl)))
   have rg (rid v : Expr) (ht : arithRangeCheck rid v ∈ arithAir.busTerms) :=
-    arithRangeCheck_guarantees h_range (Air.guarantees_of_rowTerm_msg hg
-      (t := arithRangeCheck rid v) (List.mem_filter.2 ⟨ht, by simp⟩) (by simp) hi
-      (ltMsgs_of_ne (by simp [OPERATION_BUS_ID, ARITH_RANGE_TABLE_BUS_ID]) _))
+    arithRangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
+      (t := arithRangeCheck rid v) (List.mem_filter.2 ⟨ht, by simp⟩) hi (hsel _ (.inr (.inl rfl))))
   have r16 (v : Expr) (ht : arithRangeCheck (.const ARITH_RANGE_16_BITS) v ∈ arithAir.busTerms) :
       (v.eval (arithAir.env publics inst) i).val < 2 ^ 16 :=
     (InArithRange.of_slot (s := 3) (by omega) (by norm_num) (by simp [ARITH_RANGE_16_BITS])
@@ -1418,7 +1418,8 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
       have hlt : (inst.witness 41 i).val = 0 → aluResult 64 (cmpOp (inst.witness 38 i).val
           (inst.witness 24 i).val) (chunksN fun j => (inst.witness (19 + j) i).val)
           (chunksN fun j => (inst.witness (11 + j) i).val) = 1 := fun h => by
-        have := ltCheck_holds h_op hg hi bNr bNb bM32 oDiv (zero_of_val h) ib0 hb1 ib2 hb3
+        have := ltCheck_holds h_op hg (fun y hb hm => hsel y (.inr (.inr ⟨hb, hm⟩))) hi bNr bNb bM32
+          oDiv (zero_of_val h) ib0 hb1 ib2 hb3
           id0 hd1 id2 hd3 (by rw [hm0, zero_mul, zero_mul, add_zero]; exact limb_lt id2 hd3)
           (by rw [hm0, zero_mul, zero_mul, add_zero]; exact limb_lt ib2 hb3)
         simp only [hm0, zero_mul, add_zero] at this
@@ -1546,7 +1547,8 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
               2 ^ 32 * ((inst.witness 38 i).val * (2 ^ 32 - 1)))
             ((inst.witness 11 i).val + 2 ^ 16 * (inst.witness 12 i).val +
               2 ^ 32 * ((inst.witness 24 i).val * (2 ^ 32 - 1))) = 1 := fun h => by
-        have := ltCheck_holds h_op hg hi bNr bNb bM32 oDiv (zero_of_val h) ib0 hb1 ib2 hb3
+        have := ltCheck_holds h_op hg (fun y hb hm => hsel y (.inr (.inr ⟨hb, hm⟩))) hi bNr bNb bM32
+          oDiv (zero_of_val h) ib0 hb1 ib2 hb3
           id0 hd1 id2 hd3 (by rw [zd2, zd3, hm1]; clear * - vNr; omega)
           (by rw [zb2, zb3, hm1]; clear * - vNb; omega)
         simpa only [hm1, zd2, zd3, zb2, zb3, one_mul, mul_zero, zero_add] using this
@@ -1600,19 +1602,27 @@ lemma ltCheck_requirements {channels : Channels (ZMod p)}
   rcases bDiv with h | h <;> rcases bDz with h' | h' <;> simp [h, h']
 
 open Arith in
+/-- What Arith needs of the rank: its table and its range table below the operations, and the
+comparisons of its remainder checks below its multiplications and divisions. -/
+def ArithRanks (rank : Rank (ZMod p)) : Prop :=
+  (∀ m m', rank ARITH_TABLE_BUS_ID m < rank OPERATION_BUS_ID m') ∧
+    (∀ m m', rank ARITH_RANGE_TABLE_BUS_ID m < rank OPERATION_BUS_ID m') ∧
+    ∀ m m', ltMsgs OPERATION_BUS_ID m → arithMsgs OPERATION_BUS_ID m' →
+      rank OPERATION_BUS_ID m < rank OPERATION_BUS_ID m'
+
+open Arith in
 /-- Arith is sound in every system that gives the operation bus, the arithmetic table and the
 arithmetic range table their meanings: every multiplication and division it proves is the one
 ZisK's emulator computes. It relies on the table, the range table and Binary's comparisons of its
 remainder checks. Its lookups are pulls, and its padding is `0 * 0 = 0`. -/
 theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
-    (h_op : channels OPERATION_BUS_ID = operation.toRaw)
+    (rank : Rank (ZMod p)) (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
-    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
-    arithAir.Soundness channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, OPERATION_BUS_ID]
-      (fun _ _ => True) ltMsgs := by
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (h_rank : ArithRanks rank) :
+    arithAir.Soundness channels rank fun _ _ => True := by
   have hp := (Fact.out : 2 ^ 36 < p)
   apply Air.soundness_of_rows
-  · intro _ inst hc hg i hi x hx
+  · intro publics inst hc i hi x hx hg
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
     simp only [Air.rowTerms, List.mem_filter, decide_eq_true_eq] at ht
     obtain ⟨ht, hs⟩ := ht
@@ -1622,13 +1632,26 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · simp [padding] at hs
-    · exact arithAir_row h_op h_table h_range hc hg hi
+    · -- the push: by the table, below it, its op code is a multiplication or a division
+      have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
+      have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm hg
+        (t := lookupTable) (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩) hi
+        (h_rank.1 _ _))
+      simp only [Arith.op, Expr.eval_witness, Air.env_witness, Air.env_N, r] at gt
+      have hm : arithMsgs OPERATION_BUS_ID (proveOp.eval (arithAir.env publics inst) i).msg :=
+        ⟨inst.witness 34 i, by simp [proveOp, BusTerm.eval, Arith.op, r], op_mem_of_row gt⟩
+      -- so the lookups, the range checks and the comparisons are all below it
+      refine arithAir_row h_op h_table h_range hc hg (fun y hy => ?_) hi
+      rcases hy with hy | hy | ⟨hy, hl⟩ <;> rw [hy]
+      · exact h_rank.1 _ _
+      · exact h_rank.2.1 _ _
+      · exact h_rank.2.2 _ _ (hy ▸ hl) hm
     · exact ltCheck_requirements h_op hc hi
     all_goals first
       | exact arithRangeCheck_requirements h_range _ _ _ _
       | exact arithTableLookup_requirements h_table _ _ _ _ _ _
   · -- the padding: it pulls `padding_size` copies of `0 * 0 = 0`, which is true
-    intro _ inst _ _ x hx
+    intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, arithAir, padding, proveOp, ltCheck,
       carryChecks, chunkChecks, lookupTable] at hx
     subst hx
@@ -1643,65 +1666,14 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
   · intros
     trivial
 
-open Arith in
-/-- Arith relies on the arithmetic table, its range table and the comparisons of its remainder
-checks, which Binary proves on the operation bus. It adds requirements to the operation bus only,
-and there to its own operations, the multiplications and divisions, only: by the table, it pushes
-no other. -/
+/-- Arith: it needs `ArithRanks` of the rank. -/
 def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
     FormalAir (ZMod p) channels where
   air := arithAir
-  guaranteeBuses := [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, OPERATION_BUS_ID]
-  guaranteeMsgs := ltMsgs
-  soundness := arithAir_soundness channels h_op h_table h_range
-  requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ i _
-    simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
-      chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
-      or_assoc] at ht
-    rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · simp [padding] at hQ
-    · simp [proveOp] at hQ
-    · simp [ltCheck] at hQ
-    all_goals first
-      | exact arithRangeCheck_requirements h_range _ _ _ _
-      | exact arithTableLookup_requirements h_table _ _ _ _ _ _)
-  requirementMsgs := arithMsgs
-  groundBuses := [ARITH_TABLE_BUS_ID]
-  requirementMsgs_complete := by
-    have hp := (Fact.out : 2 ^ 36 < p)
-    intro _ inst hc hg m hm _ hmsg
-    obtain ⟨t, ht, ⟨hs, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hm
-    · simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
-        chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
-        or_assoc] at ht
-      rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · simp [padding] at hs
-      · -- the push: its op code is one of Arith's, by the table
-        have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
-        have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm hg
-          (t := lookupTable) (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩)
-          (by simp [lookupTable]) hi)
-        simp only [Arith.op, Expr.eval_witness, Air.env_witness, Air.env_N, r] at gt
-        exact absurd ⟨inst.witness 34 i, by simp [proveOp, BusTerm.eval, Arith.op, r],
-          op_mem_of_row gt⟩ hmsg
-      · exact ltCheck_requirements h_op hc hi
-      all_goals first
-        | exact arithRangeCheck_requirements h_range _ _ _ _
-        | exact arithTableLookup_requirements h_table _ _ _ _ _ _
-    · -- the padding: an `MULU`
-      simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
-        chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
-        or_assoc] at ht
-      rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact absurd ⟨(OP_MULU : ZMod p), by simp [padding, BusTerm.eval],
-          by rw [val_natCast_of_lt (by simp [opcodes]; omega)]; simp [mulOps]⟩ hmsg
-      all_goals simp [proveOp, ltCheck, lookupTable] at hs
+  ranks := ArithRanks
+  soundness rank h := arithAir_soundness channels rank h_op h_table h_range h
+
 end Zisk

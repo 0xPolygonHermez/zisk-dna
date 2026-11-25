@@ -3,8 +3,7 @@ import PilLean.Semantics.Interaction
 /-!
 # Channels
 
-A channel is the meaning a proof gives to a bus. The verifier knows nothing of channels: it only
-checks balance.
+A channel is the meaning a proof gives to a bus.
 
 ## The guarantee/requirement discipline
 
@@ -60,8 +59,7 @@ structure Channel (F : Type) where
   name : String
   /-- The number of field elements in every message on the channel. -/
   arity : ℕ
-  /-- What a message on the channel means: what a push must establish and a pull may
-  assume. -/
+  /-- What a message on the channel means. -/
   Predicate : (ℕ → F) → Vector F arity → Prop
 
 namespace Channel

@@ -81,6 +81,24 @@ theorem exists_perm_of_segments (L : List α) (seg : α → ℕ) (n : ℕ)
     rw [hy, e] at h1
     exact h1.trans (List.perm_append_comm.trans (hperm.append_right _))
 
+/-- How many times `m` is among the images of `l`: how many of its elements `f` maps to `m`. -/
+lemma count_map_eq_countP [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (f : α → β) (m : β) : (l.map f).count m = l.countP fun a => f a = m := by
+  rw [List.count_eq_countP, List.countP_map]
+  apply List.countP_congr
+  intro x _
+  simp
+
+/-- How many times `m` is among the images of the elements of `l` that `c` does not drop. -/
+lemma count_flatMap_ite [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (c : α → Prop) [DecidablePred c] (f : α → β) (m : β) :
+    (l.flatMap fun a => if c a then [] else [f a]).count m =
+      l.countP fun a => decide (c a) = false ∧ f a = m := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    by_cases h : c a <;> simp [h, ih, List.count_cons, List.countP_cons]
+
 variable [DecidableEq M] [DecidableEq β]
 
 /-! ## The chain -/

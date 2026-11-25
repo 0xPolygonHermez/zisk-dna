@@ -126,11 +126,11 @@ def arithTableAir : Air where
 /-- The table is sound in every system that gives its bus the meaning `arithTable`: row `i`
 pushes one of the combinations, whatever its multiplicity. Its entries are natural numbers read
 back from the field, below `2¹⁴`. -/
-theorem arithTableAir_soundness (channels : Channels (ZMod p))
+theorem arithTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw) (hp : 2 ^ 14 < p) :
-    arithTableAir.Soundness channels [] fun _ _ => True := by
+    arithTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, arithTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -143,7 +143,7 @@ theorem arithTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show (arithTableRow i).2.2.1 < p by omega),
       Nat.mod_eq_of_lt (show (arithTableRow i).2.2.2 < p by omega)]
     exact hmem
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, arithTableAir] at hx
   · intros
     trivial
@@ -153,7 +153,6 @@ def arithTableFormal (channels : Channels (ZMod p))
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw) (hp : 2 ^ 14 < p) :
     FormalAir (ZMod p) channels where
   air := arithTableAir
-  guaranteeBuses := []
-  soundness := arithTableAir_soundness channels h_table hp
+  soundness rank _ := arithTableAir_soundness channels rank h_table hp
 
 end Zisk

@@ -105,18 +105,30 @@ def moduleAir : Air where
 
 variable [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)]
 
+omit [Fact p.Prime] [Fact (2 ^ 64 - 2 ^ 32 < p)] in
+/-- What Module needs of the rank: both ranges below the remainders. -/
+def ModuleRanks (rank : Rank (ZMod p)) : Prop :=
+  (∀ m m', rank (rangeBusId 0 (2 ^ 16 - 1)) m < rank MODULE_BUS_ID m') ∧
+    ∀ m m', rank (rangeBusId 0 (2 ^ 15 - 1)) m < rank MODULE_BUS_ID m'
+
 /-- Module is sound in every system that gives the module bus and the 16- and 15-bit range buses
 their meanings: every remainder it proves is the remainder of its `x`. -/
-theorem moduleAir_soundness (channels : Channels (ZMod p))
+theorem moduleAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
-    (h15 : channels (rangeBusId 0 (2 ^ 15 - 1)) = (rangeChannel 0 (2 ^ 15 - 1)).toRaw) :
-    moduleAir.Soundness channels [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 15 - 1)]
-      fun _ _ => True := by
+    (h15 : channels (rangeBusId 0 (2 ^ 15 - 1)) = (rangeChannel 0 (2 ^ 15 - 1)).toRaw)
+    (h_rank : ModuleRanks rank) :
+    moduleAir.Soundness channels rank fun _ _ => True := by
   open ModuleAir in
   have hp := (Fact.out : 2 ^ 64 - 2 ^ 32 < p)
   apply Air.soundness_of_rows
-  · intro publics inst hc hg i hi y hy
+  · intro publics inst hc i hi y hy hg
+    simp [Air.rowInteractions, Air.rowTerms, moduleAir, proveRem] at hy
+    rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    -- the range checks are pulls, with no requirement
+    any_goals (exact rangeCheck_requirements h16 _ _ _)
+    any_goals (exact rangeCheck_requirements h15 _ _ _)
+    -- the remainder, from the range checks below it
     have r0 : rowAt (2 ^ 8) i 0 = i := rowAt_zero hi
     have r0' : rowAt 256 i 0 = i := rowAt_zero hi
     -- the row's constraints: `x = q * module + r` and `module = r + d + 1`
@@ -132,14 +144,14 @@ theorem moduleAir_soundness (channels : Channels (ZMod p))
       have g := rangeCheck_guarantees h16 (Air.guarantees_of_rowTerm hg
         (t := rangeCheck (.witness c 0) 0 (2 ^ 16 - 1))
         (by rcases hc with rfl | rfl | rfl | rfl <;> simp [Air.rowTerms, moduleAir, qi, ri, di])
-        (by simp) hi)
+        hi (h_rank.1 _ _))
       simp [Air.env, rowAt_zero hi] at g
       omega
     have g15 (c : ℕ) (hc : c = 4 ∨ c = 6) : (inst.witness c i).val < 2 ^ 15 := by
       have g := rangeCheck_guarantees h15 (Air.guarantees_of_rowTerm hg
         (t := rangeCheck (.witness c 0) 0 (2 ^ 15 - 1))
         (by rcases hc with rfl | rfl <;> simp [Air.rowTerms, moduleAir, ri, di])
-        (by simp) hi)
+        hi (h_rank.2 _ _))
       simp [Air.env, rowAt_zero hi] at g
       omega
     -- the chunks recombine without wrapping: `q < 2³²`, `r, d < 2³¹`
@@ -151,12 +163,7 @@ theorem moduleAir_soundness (channels : Channels (ZMod p))
       (by rw [vd]; have := g16 5 (by omega); have := g15 6 (by omega); omega)
       (by rw [vq]; have := g16 1 (by omega); have := g16 2 (by omega); omega)
       (by omega) (by omega)
-    simp [Air.rowInteractions, Air.rowTerms, moduleAir, proveRem] at hy
-    rcases hy with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    -- the range checks are pulls, with no requirement
-    any_goals (exact rangeCheck_requirements h16 _ _ _)
-    any_goals (exact rangeCheck_requirements h15 _ _ _)
-    -- the remainder: its requirement is `rem_of_bounds`, whatever the selector
+    -- its requirement is `rem_of_bounds`, whatever the selector
     show Interaction.Requirements (channels MODULE_BUS_ID) _ _
     rw [h_mod]
     intro _ _ _
@@ -164,29 +171,19 @@ theorem moduleAir_soundness (channels : Channels (ZMod p))
       x, r, ri, chunks, r0']
     norm_num at hrem ⊢
     exact hrem.2
-  · intro _ inst _ _ y hy
+  · intro _ inst _ y hy _
     simp [Air.instanceInteractions, Air.instanceTerms, moduleAir, ModuleAir.proveRem] at hy
   · intros
     trivial
 
-/-- Module relies on the two range buses, and adds requirements to the module bus only: its range
-checks are pulls. -/
+/-- Module: it needs `ModuleRanks` of the rank. -/
 def moduleFormal (channels : Channels (ZMod p))
     (h_mod : channels MODULE_BUS_ID = moduleChannel.toRaw)
     (h16 : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
     (h15 : channels (rangeBusId 0 (2 ^ 15 - 1)) = (rangeChannel 0 (2 ^ 15 - 1)).toRaw) :
     FormalAir (ZMod p) channels where
   air := moduleAir
-  guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1), rangeBusId 0 (2 ^ 15 - 1)]
-  soundness := moduleAir_soundness channels h_mod h16 h15
-  -- a space after `[`: `[MOD` starts Mathlib's `a ≡ b [MOD n]` notation
-  requirementBuses := [ MODULE_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ i _
-    simp only [moduleAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    any_goals (exact rangeCheck_requirements h16 _ _ _)
-    any_goals (exact rangeCheck_requirements h15 _ _ _)
-    simp [ModuleAir.proveRem] at hQ)
+  ranks := ModuleRanks
+  soundness rank h := moduleAir_soundness channels rank h_mod h16 h15 h
 
 end Examples.FibonacciSq
