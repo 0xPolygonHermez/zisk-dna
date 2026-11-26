@@ -3,10 +3,9 @@ import PilLean.Semantics.Interaction
 /-!
 # Channels
 
-A channel is the meaning a proof gives to a bus. The verifier knows nothing of channels: it only
-checks balance.
+A channel is the meaning a proof gives to a bus.
 
-## The guarantee/requirement discipline
+## The Guarantee/Requirement Discipline
 
 A channel attaches two predicates to every interaction `(mult, msg)`:
 
@@ -15,7 +14,7 @@ A channel attaches two predicates to every interaction `(mult, msg)`:
 
 An AIR's local soundness proof assumes the guarantees of its interactions and proves their
 requirements. Global soundness then follows from bus balance, which forces every pull to have
-a matching push (`PilLean.Semantics.Interaction`).
+a matching push.
 -/
 
 namespace PilLean
@@ -60,8 +59,7 @@ structure Channel (F : Type) where
   name : String
   /-- The number of field elements in every message on the channel. -/
   arity : ℕ
-  /-- What a message on the channel means: what a push must establish and a pull may
-  assume. -/
+  /-- What a message on the channel means. -/
   Predicate : (ℕ → F) → Vector F arity → Prop
 
 namespace Channel

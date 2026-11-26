@@ -5,9 +5,9 @@ import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
 /-!
-# Interactions and bus balance
+# Interactions and Bus Balance
 
-An interaction is one contribution to a bus: `mult` copies of a message. The verifier checks
+An interaction is one contribution to a bus. The verifier checks
 that every bus _balances_: treating the interactions of one bus as a multiset, every message has
 total multiplicity 0. This module defines balance and proves what follows from it, whatever the
 messages mean; what they mean is given by channels (`PilLean.Security.Channel`).
@@ -17,7 +17,7 @@ namespace PilLean
 
 variable {F : Type}
 
-/-- One contribution to a bus: `mult` copies of `msg`. -/
+/-- One contribution to a bus. -/
 structure Interaction (F : Type) where
   /-- The bus this interaction is on. -/
   busId : ℕ
@@ -26,7 +26,7 @@ structure Interaction (F : Type) where
   /-- The message carried by the interaction. -/
   msg : Array F
 
-/-! ## Pushes and pulls on a bus -/
+/-! ## Pushes and Pulls on a Bus -/
 
 section
 variable [Ring F] [DecidableEq F]
@@ -44,47 +44,47 @@ def UnitMultsOn (bus : ℕ) (l : List (Interaction F)) : Prop :=
   ∀ x ∈ l, x.busId = bus → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1
 
 /-- No interactions push nothing. -/
-@[simp] theorem pushesOn_nil (bus : ℕ) : pushesOn bus ([] : List (Interaction F)) = [] := rfl
+@[simp] lemma pushesOn_nil (bus : ℕ) : pushesOn bus ([] : List (Interaction F)) = [] := rfl
 
 /-- No interactions pull nothing. -/
-@[simp] theorem pullsOn_nil (bus : ℕ) : pullsOn bus ([] : List (Interaction F)) = [] := rfl
+@[simp] lemma pullsOn_nil (bus : ℕ) : pullsOn bus ([] : List (Interaction F)) = [] := rfl
 
 /-- The pushes of two lists of interactions, one after the other, are the pushes of the first, then
 those of the second. -/
-@[simp] theorem pushesOn_append (bus : ℕ) (l₁ l₂ : List (Interaction F)) :
+@[simp] lemma pushesOn_append (bus : ℕ) (l₁ l₂ : List (Interaction F)) :
     pushesOn bus (l₁ ++ l₂) = pushesOn bus l₁ ++ pushesOn bus l₂ := by
   simp [pushesOn]
 
 /-- The pulls of two lists of interactions, one after the other, are the pulls of the first, then
 those of the second. -/
-@[simp] theorem pullsOn_append (bus : ℕ) (l₁ l₂ : List (Interaction F)) :
+@[simp] lemma pullsOn_append (bus : ℕ) (l₁ l₂ : List (Interaction F)) :
     pullsOn bus (l₁ ++ l₂) = pullsOn bus l₁ ++ pullsOn bus l₂ := by
   simp [pullsOn]
 
 /-- The pushes of a concatenation of lists of interactions are the concatenation of their pushes. -/
-theorem pushesOn_flatMap {α : Type} (bus : ℕ) (l : List α) (f : α → List (Interaction F)) :
+lemma pushesOn_flatMap {α : Type} (bus : ℕ) (l : List α) (f : α → List (Interaction F)) :
     pushesOn bus (l.flatMap f) = l.flatMap fun a => pushesOn bus (f a) := by
   simp [pushesOn, List.filter_flatMap, List.map_flatMap]
 
 /-- The pulls of a concatenation of lists of interactions are the concatenation of their pulls. -/
-theorem pullsOn_flatMap {α : Type} (bus : ℕ) (l : List α) (f : α → List (Interaction F)) :
+lemma pullsOn_flatMap {α : Type} (bus : ℕ) (l : List α) (f : α → List (Interaction F)) :
     pullsOn bus (l.flatMap f) = l.flatMap fun a => pullsOn bus (f a) := by
   simp [pullsOn, List.filter_flatMap, List.map_flatMap]
 
 /-- Nothing is pushed on a bus `l` does not use. -/
-theorem pushesOn_eq_nil {bus : ℕ} {l : List (Interaction F)} (h : ∀ x ∈ l, x.busId ≠ bus) :
+lemma pushesOn_eq_nil {bus : ℕ} {l : List (Interaction F)} (h : ∀ x ∈ l, x.busId ≠ bus) :
     pushesOn bus l = [] := by
   simp only [pushesOn, List.map_eq_nil_iff, List.filter_eq_nil_iff, decide_eq_true_eq, not_and]
   exact fun x hx hb => absurd hb (h x hx)
 
 /-- Nothing is pulled from a bus `l` does not use. -/
-theorem pullsOn_eq_nil {bus : ℕ} {l : List (Interaction F)} (h : ∀ x ∈ l, x.busId ≠ bus) :
+lemma pullsOn_eq_nil {bus : ℕ} {l : List (Interaction F)} (h : ∀ x ∈ l, x.busId ≠ bus) :
     pullsOn bus l = [] := by
   simp only [pullsOn, List.map_eq_nil_iff, List.filter_eq_nil_iff, decide_eq_true_eq, not_and]
   exact fun x hx hb => absurd hb (h x hx)
 
 /-- How many times `m` is pushed on `bus`. -/
-theorem count_pushesOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
+lemma count_pushesOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
     (pushesOn bus l).count m = l.countP fun x => x.busId = bus ∧ x.msg = m ∧ x.mult = 1 := by
   rw [pushesOn, List.count_eq_countP, List.countP_map, List.countP_filter]
   apply List.countP_congr
@@ -93,7 +93,7 @@ theorem count_pushesOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
   tauto
 
 /-- How many times `m` is pulled from `bus`. -/
-theorem count_pullsOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
+lemma count_pullsOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
     (pullsOn bus l).count m = l.countP fun x => x.busId = bus ∧ x.msg = m ∧ x.mult = -1 := by
   rw [pullsOn, List.count_eq_countP, List.countP_map, List.countP_filter]
   apply List.countP_congr
@@ -104,6 +104,8 @@ theorem count_pullsOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
 end
 
 variable [Field F] [DecidableEq F]
+
+/-! ## Balance -/
 
 /--
 Balance of one element of an interaction list.
@@ -206,10 +208,7 @@ lemma balanceOf_eq_of_mult_or_zero
   simp [List.mem_filter] at a_mem_filter
   apply constant_mult a <;> simp_all
 
-/--
-If an interaction list is balanced, then for every pull there must be a corresponding "push",
-where "push" means an interaction with multiplicity neither `-1` nor `0`.
--/
+/-- If an interaction list is balanced, then for every pull there must be a corresponding push. -/
 theorem exists_push_of_pull (interactions : List (Interaction F))
     (balance : BalancedInteractions interactions) :
     ∀ a ∈ interactions, a.mult = -1 →
@@ -240,13 +239,13 @@ theorem exists_push_of_pull (interactions : List (Interaction F))
   · simp_all [CharP.ringChar_zero_iff_CharZero]
 
 /-- The balance of a concatenation is the sum of the balances. -/
-theorem balanceOf_append (l₁ l₂ : List (Interaction F)) (msg : Array F) :
+lemma balanceOf_append (l₁ l₂ : List (Interaction F)) (msg : Array F) :
     balanceOf (l₁ ++ l₂) msg = balanceOf l₁ msg + balanceOf l₂ msg := by
   simp [balanceOf, List.filter_append]
 
 /-- A message whose balance is not zero is carried by an interaction with a nonzero
 multiplicity. -/
-theorem exists_of_balanceOf_ne_zero {l : List (Interaction F)} {msg : Array F}
+lemma exists_of_balanceOf_ne_zero {l : List (Interaction F)} {msg : Array F}
     (h : balanceOf l msg ≠ 0) : ∃ x ∈ l, x.msg = msg ∧ x.mult ≠ 0 := by
   by_contra! hne
   apply h
@@ -259,7 +258,7 @@ theorem exists_of_balanceOf_ne_zero {l : List (Interaction F)} {msg : Array F}
 
 /-- If `G ++ R` balances on a message that `G` alone carries with balance 1, then `R` carries it
 too, with a nonzero multiplicity: something must take what `G` adds. -/
-theorem exists_of_balance_one {G R : List (Interaction F)} {msg : Array F}
+lemma exists_of_balance_one {G R : List (Interaction F)} {msg : Array F}
     (hbal : balanceOf (G ++ R) msg = 0) (hG : balanceOf G msg = 1) :
     ∃ x ∈ R, x.msg = msg ∧ x.mult ≠ 0 := by
   apply exists_of_balanceOf_ne_zero
@@ -267,9 +266,15 @@ theorem exists_of_balance_one {G R : List (Interaction F)} {msg : Array F}
   rw [balanceOf_append, hG, h, add_zero] at hbal
   exact one_ne_zero hbal
 
+/-! ## Counting
+
+On a bus where every multiplicity is `0`, `1` or `-1`, balance says exactly that the messages pushed
+are the messages pulled, up to order.
+-/
+
 /-- With multiplicities `0`, `1` and `-1` only, the balance of a message is how many times it is
 pushed, less how many times it is pulled. -/
-theorem balanceOf_eq_count_sub (hF : (1 : F) ≠ -1) {msg : Array F} :
+lemma balanceOf_eq_count_sub (hF : (1 : F) ≠ -1) {msg : Array F} :
     ∀ l : List (Interaction F), (∀ x ∈ l, x.msg = msg → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1) →
       balanceOf l msg = (l.countP fun x => x.msg = msg ∧ x.mult = 1 : ℕ) -
         (l.countP fun x => x.msg = msg ∧ x.mult = -1 : ℕ)
@@ -287,7 +292,7 @@ theorem balanceOf_eq_count_sub (hF : (1 : F) ≠ -1) {msg : Array F} :
 
 /-- On a balanced list where a message appears only with multiplicities `0`, `1` and `-1`, it is
 pushed exactly as many times as it is pulled. -/
-theorem countP_push_eq_countP_pull (hF : (1 : F) ≠ -1) {l : List (Interaction F)}
+lemma countP_push_eq_countP_pull (hF : (1 : F) ≠ -1) {l : List (Interaction F)}
     (balance : BalancedInteractions l) (msg : Array F)
     (h : ∀ x ∈ l, x.msg = msg → x.mult = 0 ∨ x.mult = 1 ∨ x.mult = -1) :
     (l.countP fun x => x.msg = msg ∧ x.mult = 1) = (l.countP fun x => x.msg = msg ∧ x.mult = -1) := by
@@ -301,12 +306,6 @@ theorem countP_push_eq_countP_pull (hF : (1 : F) ≠ -1) {l : List (Interaction 
       (lt_of_le_of_lt List.countP_le_length hlt) (lt_of_le_of_lt List.countP_le_length hlt)
   · have : CharZero F := (CharP.ringChar_zero_iff_CharZero F).1 h0
     exact_mod_cast hcast
-
-/-! ## Counting
-
-On a bus where every multiplicity is `0`, `1` or `-1`, balance says exactly that the messages pushed
-are the messages pulled, up to order.
--/
 
 /-- On a balanced bus whose multiplicities are `0`, `1` and `-1`, the messages pushed are the
 messages pulled, up to order. -/
@@ -332,7 +331,7 @@ theorem pushesOn_perm_pullsOn {bus : ℕ} {l : List (Interaction F)}
     tauto
 
 /-- On a balanced bus, fewer messages are pulled than the characteristic. -/
-theorem length_pullsOn_lt {bus : ℕ} {l : List (Interaction F)}
+lemma length_pullsOn_lt {bus : ℕ} {l : List (Interaction F)}
     (balance : BalancedInteractions (l.filter (·.busId = bus))) :
     (pullsOn bus l).length < ringChar F ∨ ringChar F = 0 := by
   have hle : (pullsOn bus l).length ≤ (l.filter (·.busId = bus)).length := by

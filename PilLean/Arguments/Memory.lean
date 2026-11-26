@@ -2,7 +2,7 @@ import Mathlib.Data.List.Perm.Basic
 import Mathlib.Data.List.Pairwise
 
 /-!
-# Offline memory checking
+# Offline Memory Checking
 
 The offline memory check, on its own. A machine makes reads and writes; a memory AIR holds them
 as a log sorted by address, then by step, and checks each read against the access just before it
@@ -25,6 +25,8 @@ put in its memory (`loads_of_log`).
 
 namespace PilLean
 
+/-! ## Accesses and Logs -/
+
 /-- A memory access: a write, or a read, of `value` at `addr`, at time `step`. -/
 structure MemAccess (V : Type) where
   /-- Whether the access is a write (`true`) or a read (`false`). -/
@@ -46,15 +48,15 @@ def Before (x y : MemAccess V) : Prop :=
   x.addr < y.addr ∨ (x.addr = y.addr ∧ x.step < y.step)
 
 /-- No access comes before itself. -/
-theorem Before.irrefl (x : MemAccess V) : ¬ x.Before x := by
+lemma Before.irrefl (x : MemAccess V) : ¬ x.Before x := by
   unfold Before; omega
 
 /-- If `x` comes before `y`, then `y` does not come before `x`. -/
-theorem Before.asymm {x y : MemAccess V} (h : x.Before y) : ¬ y.Before x := by
+lemma Before.asymm {x y : MemAccess V} (h : x.Before y) : ¬ y.Before x := by
   unfold Before at *; omega
 
 /-- The order of the log is transitive. -/
-theorem Before.trans {x y z : MemAccess V} (h : x.Before y) (h' : y.Before z) : x.Before z := by
+lemma Before.trans {x y z : MemAccess V} (h : x.Before y) (h' : y.Before z) : x.Before z := by
   unfold Before at *; omega
 
 /-- `y` may come right after `x` in a log from initial value `v0`, or first if `x = none`: it
@@ -88,7 +90,7 @@ theorem logFrom_append (v0 : V) (x : Option (MemAccess V)) (l₁ l₂ : List (Me
     | cons z l => simp [List.getLast?_eq_some_getLast (List.cons_ne_nil z l)]
 
 /-- In a log that follows on from `x`, every access comes after `x`. -/
-theorem LogFrom.before {v0 : V} {x : MemAccess V} {l : List (MemAccess V)}
+lemma LogFrom.before {v0 : V} {x : MemAccess V} {l : List (MemAccess V)}
     (h : LogFrom v0 (some x) l) : ∀ z ∈ l, x.Before z := by
   induction l generalizing x with
   | nil => simp
@@ -99,14 +101,14 @@ theorem LogFrom.before {v0 : V} {x : MemAccess V} {l : List (MemAccess V)}
     · exact h.1.1.trans (ih h.2 z hz)
 
 /-- A log is sorted. -/
-theorem LogFrom.pairwise {v0 : V} {x : Option (MemAccess V)} {l : List (MemAccess V)}
+lemma LogFrom.pairwise {v0 : V} {x : Option (MemAccess V)} {l : List (MemAccess V)}
     (h : LogFrom v0 x l) : l.Pairwise MemAccess.Before := by
   induction l generalizing x with
   | nil => simp
   | cons y l ih => exact List.pairwise_cons.2 ⟨h.2.before, ih h.2⟩
 
 /-- In a log, every access but the first may come right after the one before it. -/
-theorem LogFrom.next {v0 : V} {x : Option (MemAccess V)} {l : List (MemAccess V)}
+lemma LogFrom.next {v0 : V} {x : Option (MemAccess V)} {l : List (MemAccess V)}
     (h : LogFrom v0 x l) : ∀ i (hi : i + 1 < l.length), MemAccess.Follows v0 (some l[i]) l[i + 1] := by
   induction l generalizing x with
   | nil => simp
@@ -119,8 +121,10 @@ theorem LogFrom.next {v0 : V} {x : Option (MemAccess V)} {l : List (MemAccess V)
       | cons z l => exact h.2.1
     | succ i => exact ih h.2 i (by simpa using hi)
 
+/-! ## What a Read Returns -/
+
 /-- In a sorted log, an access before another sits at a lower position. -/
-theorem index_lt_of_before {R : List (MemAccess V)} (hsorted : R.Pairwise MemAccess.Before)
+lemma index_lt_of_before {R : List (MemAccess V)} (hsorted : R.Pairwise MemAccess.Before)
     {i j : ℕ} (hi : i < R.length) (hj : j < R.length) (h : R[j].Before R[i]) : j < i := by
   by_contra hji
   rcases Nat.lt_or_eq_of_le (Nat.le_of_not_lt hji) with hlt | heq
@@ -264,6 +268,8 @@ theorem reads_lastWrite (v0 : V) {A R : List (MemAccess V)} (hperm : A.Perm R)
       have := hnone z hz hza (by omega)
       omega
   · exact .inr ⟨hv, fun z hz _ hza => hfirst z hz hza⟩
+
+/-! ## Row by Row -/
 
 /-- **What a machine reads.** A machine runs `T` rows; row `t` makes the accesses `acc t`, at steps
 in `[B·t + c, B·t + B + c)`, its reads before its writes, and `A` holds the accesses of all rows. Its

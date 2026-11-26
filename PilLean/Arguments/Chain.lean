@@ -4,7 +4,7 @@ import Mathlib.Data.Nat.Find
 import Mathlib.Algebra.Group.Basic
 
 /-!
-# Chains of segments
+# Chains of Segments
 
 A computation run in segments, as continuations do: each segment is numbered, starts from some
 data, and ends with some data. It pulls "segment `k` starts with `b`", and pushes either "segment
@@ -13,7 +13,7 @@ global term pushes the start of segment 0 and pulls the end.
 
 Guarantees alone cannot say that the segments form one chain: two segments could pull the same
 start. Counting can. If every message is pushed exactly as many times as it is pulled
-(`countP_push_eq_countP_pull`), the segments are numbered `0, …, n - 1`, one each, each starts
+(`pushesOn_perm_pullsOn`), the segments are numbered `0, …, n - 1`, one each, each starts
 where the one before ended, and only the last is the last (`chain_of_counts`). Then they can be
 put in order (`exists_perm_of_segments`).
 
@@ -26,7 +26,7 @@ namespace PilLean
 variable {α β M : Type}
 
 /-- If at most one element of a list has a property, any two that have it are equal. -/
-theorem eq_of_countP_le_one {l : List α} {q : α → Bool} (h : l.countP q ≤ 1) {i j : α}
+lemma eq_of_countP_le_one {l : List α} {q : α → Bool} (h : l.countP q ≤ 1) {i j : α}
     (hi : i ∈ l) (hj : j ∈ l) (hqi : q i = true) (hqj : q j = true) : i = j := by
   classical
   by_contra hne
@@ -81,13 +81,33 @@ theorem exists_perm_of_segments (L : List α) (seg : α → ℕ) (n : ℕ)
     rw [hy, e] at h1
     exact h1.trans (List.perm_append_comm.trans (hperm.append_right _))
 
+/-- How many times `m` is among the images of `l`: how many of its elements `f` maps to `m`. -/
+lemma count_map_eq_countP [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (f : α → β) (m : β) : (l.map f).count m = l.countP fun a => f a = m := by
+  rw [List.count_eq_countP, List.countP_map]
+  apply List.countP_congr
+  intro x _
+  simp
+
+/-- How many times `m` is among the images of the elements of `l` that `c` does not drop. -/
+lemma count_flatMap_ite [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (c : α → Prop) [DecidablePred c] (f : α → β) (m : β) :
+    (l.flatMap fun a => if c a then [] else [f a]).count m =
+      l.countP fun a => decide (c a) = false ∧ f a = m := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    by_cases h : c a <;> simp [h, ih, List.count_cons, List.countP_cons]
+
 variable [DecidableEq M] [DecidableEq β]
+
+/-! ## The Chain -/
 
 /-- The core of `chain_of_counts`: segments that pull their start, where every start is pushed by
 the global term (segment 0 with `b0`) and the segments before that are not the last, as many times
 as it is pulled. Then there is `n > 0` such that the segments are numbered `0, …, n - 1`, one each;
 segment 0 starts with `b0`; each starts where the one before ended; and only `n - 1` is the last. -/
-theorem chain_of_counts_core (L : List α) (K : ℕ) (seg : α → ℕ) (isLast : α → Bool)
+lemma chain_of_counts_core (L : List α) (K : ℕ) (seg : α → ℕ) (isLast : α → Bool)
     (start fin : α → β) (b0 : β) (hseg : ∀ i ∈ L, seg i < K)
     (countStart : ∀ k ≤ K, ∀ b : β,
       (if k = 0 ∧ b = b0 then 1 else 0) +
@@ -351,6 +371,8 @@ theorem chain_of_counts (L : List α) (K : ℕ) (seg : α → ℕ) (isLast : α 
   by_contra hb
   have : (if bf = fin i then 1 else 0) = 0 := by simp [Ne.symm hb]
   omega
+
+/-! ## Variants -/
 
 /-- `chain_of_counts` for segments where the last one pushes nothing, as memory segments do, and
 nothing pulls the end: if every start is pushed, by the global term or by a segment that is not

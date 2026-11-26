@@ -2,7 +2,7 @@ import Zisk.Correct
 import Zisk.Programs.Examples
 
 /-!
-# The trust base
+# The Trust Base
 
 The final theorem, and what it gives for concrete programs, depend only on Lean's standard axioms.
 Each check below fails the build if a theorem starts to depend on anything else: a `sorry` shows up

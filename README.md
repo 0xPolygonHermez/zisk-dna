@@ -21,17 +21,20 @@ Everything builds up to one theorem, in [`Zisk/Correct.lean`](Zisk/Correct.lean)
 theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n ≤ MAX_STEPS,
       ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
       ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput (p := p) prog k i (publicOutput publics i)
 ```
 
-If the verifier accepts the ZisK system of a valid program, with Main instances of `N` rows and
-Mem instances of `M` rows, then the program, run from its boot address with an empty memory, stops
-at `END_PC_ADDR` within `MAX_STEPS` steps, and the public outputs are exactly what it writes on the
-way. That holds however many segments the prover splits the run into. The field only needs room
+If the verifier holding the commitment of a valid program accepts the ZisK system, with Main
+instances of `N` rows and Mem instances of `M` rows, then the program, run from its boot address
+with an empty memory, stops at `END_PC_ADDR` within `MAX_STEPS` steps, and the public outputs are
+exactly what it writes on the way. That holds however many segments the prover splits the run
+into. The system is the same for every program (`ziskSystem_system`): the program reaches the
+verifier only through the commitment of its ROM, made once per program in preprocessing. The field only needs room
 for the row counts: Goldilocks meets `M · 2³⁹ + 2⁴⁰ < p` for `M ≤ 2²⁴`.
 
 ## The Framework
@@ -40,9 +43,9 @@ The verifier of a proof system only checks polynomial identities and bus balance
 what an AIR is *meant* to establish, and proves that every witness the verifier accepts
 establishes it.
 
-1. **An AIR is data** (`IR/`): witness and fixed columns, air values, polynomial constraints with
-   row offsets, and bus terms (`proves` / `assumes`, once per row or once per instance). The IR
-   does not depend on a field.
+1. **An AIR is data** (`IR/`): witness, fixed and cached columns, air values, polynomial
+   constraints with row offsets, and bus terms (`proves` / `assumes`, once per row or once per
+   instance). The IR does not depend on a field.
 2. **Semantics** (`Semantics/`): an instance is a trace plus air values. Evaluated on a row, a bus
    term becomes an *interaction* `(bus, multiplicity, message)`. The verifier accepts a witness
    when every instance satisfies its constraints and every bus balances: every message has total
@@ -50,13 +53,14 @@ establishes it.
 3. **Channels** (`Security/Channel.lean`): a proof gives each bus a meaning, a predicate on its
    messages. A pull (multiplicity exactly `-1`) is *guaranteed* the predicate; any other non-zero
    interaction is *required* to establish it. Balance then turns requirements into guarantees.
-4. **Soundness of one AIR** (`Security/Air.lean`): on every instance whose constraints hold, the
-   guarantees of the interactions it relies on imply the requirements of all its interactions,
-   and its spec. The proof of an AIR never mentions other AIRs, only channels.
+4. **Soundness of one AIR** (`Security/Air.lean`): every message has a *rank*, and on every
+   instance whose constraints hold, each push meets its requirement from the guarantees of the
+   AIR's interactions of lower rank; all its guarantees give its spec. The proof of an AIR never
+   mentions other AIRs, only channels and what it needs of the rank.
 5. **Soundness of a system** (`Security/System.lean`): local soundness and balance are not enough,
-   since an AIR that pulls and pushes the same message is locally sound for any predicate. An
-   *ordered* system, where every guarantee is backed by requirements proved earlier, is sound:
-   `FormalSystem.soundness`. Some buses carry no predicate and are *counted* instead: each AIR
+   since an AIR that pulls and pushes the same message is locally sound for any predicate. Ranks
+   rule that out: a system whose rank meets what each of its AIRs needs is sound, by induction on
+   the rank (`FormalSystem.soundness`). Some buses carry no predicate and are *counted* instead: each AIR
    declares what its instances push and pull there (its *ledger*), and soundness adds that, on
    every counted bus, the messages pushed are the messages pulled, up to order.
 6. **Arguments on lists** (`Arguments/`): what counting on a balanced bus gives, with no AIR and
@@ -69,23 +73,24 @@ Three Lean libraries, built together by `lake build`:
 
 ```
 Zisk/            ZisK, the goal
+  ISA/           the machine the proof is about
   Buses.lean     the bus IDs
-  Operations.lean, OperationChannel.lean: the op codes, the operation bus and its meaning
+  OperationBus.lean  writing on the operation bus, and what its messages mean
   Airs/          the AIRs, one file each, with their PIL in pil/ folders
   System.lean    the system and its soundness
   Segments.lean  the Main and Mem segments form chains
-  MemoryBus.lean, MemoryRelays.lean: Main's memory accesses resolve to words Mem holds
+  MemoryBus.lean Main's memory accesses resolve to words Mem holds
   Correct.lean   what an accepted proof shows: the run, down to the public inputs
   Programs/      running concrete programs, and some examples
   Axioms.lean    the trust base of the final theorem, checked at build time
 PilLean/         the framework
   IR/            expressions, bus terms and AIRs, as data
   Semantics/     interactions and bus balance, evaluating an AIR, what the verifier accepts
-  Security/      channels, soundness of one AIR, soundness of an ordered system
+  Security/      channels, soundness of one AIR, soundness of a system
   Arguments/     Chain, Memory, Clock, Relay: proof arguments on lists
   Std/           the PIL std library: lookups, permutations, direct updates, range checks,
                  range tables
-  Utils/         arithmetic in ZMod p and on bytes
+  Utils/         arithmetic in ZMod p and on bytes, flat maps of lists
   Axioms.lean    the trust base of the framework's theorems, checked at build time
 Examples/        small examples of the framework, one feature each
 docs/
@@ -122,17 +127,17 @@ python3 docs/site/serve.py     # then open http://localhost:8000
 
 ## Reading the Code
 
-This is a route through the code for anyone who wants to understand all of it: what every
-definition says, and then why every theorem holds. It has two passes. The first reads only the
+This is a route through the code for anyone who wants to understand all of it. It has two passes. The first reads only the
 *spec*: every definition, and the statement of every theorem, with no proofs. That is enough to
 know what is claimed, and what each part of the proof contributes. The second pass reads the
 proofs, from the framework's, which are short and general, to ZisK's.
 
 > [!TIP]
-> For the first pass, the [website](#the-website)'s Explorer shows any module with *Code, proofs
-> hidden*: the module's own explanation, then each declaration with its docstring and its code,
-> each theorem stopping at its statement. Click a name to see its proof and what it uses. For the
-> second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
+> For the first pass, the [website](#the-website)'s Explorer shows any module with its proofs
+> hidden: the module's own explanation, then each declaration with its docstring and its code,
+> each theorem stopping at its statement. Click a name to see its proof and what it uses.
+>
+> For the second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
 > the infoview shows the goal and the hypotheses at that point, which the text leaves out.
 
 ### Pass 1: The Spec
@@ -145,76 +150,77 @@ rest are ZisK.
 
 - `Expr` is the constraint language. Its constants are integers, so an AIR does not depend on a
   field, and a column is read at a row offset: `witness c 1` is column `c` on the next row.
-- `BusTerm` is a `lookup_proves` or `lookup_assumes` of PIL: a bus, a multiplicity and a message,
+- `BusTerm` is the content of an interaction: a bus, a multiplicity and a message,
   added on every row or once per instance.
-- `Air` is a table: its witness and fixed columns, its air values, its constraints and its bus
-  terms.
+- `Air` is a table: its witness, fixed and cached columns, its air values, its constraints and its
+  bus terms. A cached column is filled in by the prover but committed apart, once per program; the verifier holds the commitment, and every instance must open it.
 
-Nothing here mentions fields or proofs. To see how a PIL `airtemplate` becomes an AIR, read
-[`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean):
-each quotes its PIL in its docstring, above the Lean value.
+To see how a PIL `airtemplate` becomes an AIR, read [`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean).
 
 **2. What the verifier checks.** Read [`PilLean/Semantics/Air.lean`](PilLean/Semantics/Air.lean),
-[`Interaction.lean`](PilLean/Semantics/Interaction.lean) and
-[`System.lean`](PilLean/Semantics/System.lean), skipping the lemmas.
+[`PilLean/Semantics/Interaction.lean`](PilLean/Semantics/Interaction.lean) and
+[`PilLean/Semantics/System.lean`](PilLean/Semantics/System.lean).
 
-- `Instance` is one table filled in: witness values, air values, public inputs.
-- `Expr.eval` evaluates an expression on a row, in any ring. Rows wrap around (`rowAt`): offset
-  `+1` on the last row reads row `0`.
+- `Instance` is one filled-in AIR.
+- `Expr.eval` evaluates an expression on a row, in any ring.
 - `Air.ConstraintsHold`: every constraint is zero on every row.
 - `Air.interactions` lists what an instance puts on the buses: every row term on every row, then
-  every instance term once. `BusTerm.eval` negates the multiplicity of an `assumes` term, so a
-  pull has multiplicity `-1`.
-- `BalancedInteractions`: on a bus, the multiplicities of each message add up to zero, and there
-  are fewer than `p` interactions. That bound is assumed: without it, `p` pulls of a message
+  every instance term once.
+- `BalancedInteractions`: on a bus, the multiplicities of each message add up to zero.
   would balance with no push.
 - `System`, `System.Witness` and `System.Accepts`: a system is a list of AIRs and global terms; a
-  witness has any number of instances of each AIR; the verifier accepts when all constraints hold,
-  every bus balances and every instance sees the same public inputs.
+  witness has any number of instances of each AIR; the verifier accepts, when all constraints hold and every bus balances.
 
 Steps 1 and 2 are the whole model of PIL and its verifier. The rest of `PilLean` is a method for
-proving things about it, and none of it appears in the final statement.
+proving things about it.
 
 **3. Meanings, and how they compose.** Read
 [`PilLean/Security/Channel.lean`](PilLean/Security/Channel.lean),
-[`Air.lean`](PilLean/Security/Air.lean) and [`System.lean`](PilLean/Security/System.lean).
-[The Framework](#the-framework) above is the short version.
+[`PilLean/Security/Air.lean`](PilLean/Security/Air.lean) and [`PilLean/Security/System.lean`](PilLean/Security/System.lean).
 
 - `Channel` gives a bus a meaning: a predicate on its messages. Through `Channel.toRaw`, a push
   must establish it and a pull may assume it. A `Channel.counted` bus has no predicate: its
   meaning comes from counting.
-- `Air.Soundness` is soundness of one AIR: on any instance whose constraints hold, the guarantees
-  of its pulls imply the requirements of its pushes, and its spec.
-- `FormalAir` is an AIR with its soundness proof. Read the docstrings of its fields: they are the
-  vocabulary of the whole repository (`guaranteeBuses`, `requirementBuses`, the narrowing to some
-  messages, `groundBuses`, and the ledger of a counted bus).
-- `FormalSystem` and `FormalSystem.Ordered`: AIRs on one channel assignment, in an order where no
-  AIR relies on a message that it, or a later AIR, adds requirements to.
+- `Rank` and `Air.Soundness`: soundness of one AIR for a rank on messages. On any instance whose
+  constraints hold, each push meets its requirement from the guarantees of lower rank, and all the
+  guarantees give its spec.
+- `FormalAir` is an AIR with its spec, its soundness proof for every rank that meets what it needs,
+  and the ledger of each counted bus it uses.
+- `FormalSystem`: AIRs on one channel assignment and one rank, with the proof that the rank meets
+  what every AIR needs. The order of the AIRs does not matter.
 - `System.Soundness`, and the two theorems that conclude it: `FormalSystem.soundness` and
   `FormalSystem.matched`.
 
-Then read the examples that motivate the conditions. [`Examples/Liar.lean`](Examples/Liar.lean)
-shows why the order is needed: without it, local soundness and balance prove nothing.
-[`Examples/SharedBus.lean`](Examples/SharedBus.lean) narrows a bus to some messages.
+Then read the examples. [`Examples/Doubling.lean`](Examples/Doubling.lean) is the smallest system:
+one AIR proves facts on a bus, another assumes them, and the system puts the two proofs together.
+[`Examples/Liar.lean`](Examples/Liar.lean)
+shows why ranks are needed: without them, local soundness and balance prove nothing.
+[`Examples/SharedBus.lean`](Examples/SharedBus.lean) relies on some messages of a bus and proves
+others, ranked apart.
+[`Examples/Permutation.lean`](Examples/Permutation.lean) is a counted bus: its meaning comes from
+counting, and the ledgers give that one column is a permutation of another.
+[`Examples/Segments.lean`](Examples/Segments.lean) chains the segments of a run by counting on a
+continuation bus, as ZisK's Main and Mem do.
 [`Examples/FibonacciSq/`](Examples/FibonacciSq) is a complete small system, from its AIRs to what
 an accepted proof shows.
 
+Two more examples isolate what most ZisK AIRs rely on.
+[`Examples/Limbs.lean`](Examples/Limbs.lean) turns equations in the field into equations on numbers,
+by range-checking 16-bit limbs, and shows the false push an unchecked result allows.
+[`Examples/Selector.lean`](Examples/Selector.lean) shows why every selector must be boolean: an
+`assumes` with selector `-1` is a push that nothing justifies.
+
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
-ZisK's ISA specification. Compare it with ZisK's emulator.
+ZisK's ISA specification.
 
-- In [`Zisk/Airs/Rom.lean`](Zisk/Airs/Rom.lean), up to the AIR: an instruction (`Instr`), when it
-  is valid (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an
-  address (`Program.at`).
-- At the top of [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean): the state (`State`), memory
-  (`load8`, `loadN`, `store8`, `storeN`), one step (`Instr.srcA`, `Instr.srcB`, `Instr.result`,
-  `Instr.flag`, `Instr.store`, `nextPc`, `State.step`), and the outputs (`OutputsAgree`,
-  `WritesOutput`).
-- The op codes, in [`Zisk/Operations.lean`](Zisk/Operations.lean), and what each operation
-  computes, in [`Zisk/OperationChannel.lean`](Zisk/OperationChannel.lean) up to `opResult` and
-  `opFlag`.
+- [`Program.lean`](Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
+  (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an address
+  (`Program.at`).
+- [`Machine.lean`](Zisk/ISA/Machine.lean): the state (`State`), memory, one step (`State.step`), and the outputs.
+- [`Opcodes.lean`](Zisk/ISA/Opcodes.lean) and [`Operations.lean`](Zisk/ISA/Operations.lean): the
+  op codes, and what each operation computes and says about the public outputs.
 
-**5. The statement.** Read `ziskSystem_run` again, with the website's *The Statement, Unfolded*
-beside it. Then read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
+**5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
 only its `.system`: the list of AIRs, built from the program, and the global terms. At this point
 you have read every trusted definition except the AIRs themselves.
 
@@ -242,8 +248,8 @@ the comparison too (`binaryTable`, `extOut`, `arithTableRows`).
 theorem lie. But they are the skeleton of the proof, and reading them first makes the proofs
 readable.
 
-- The operation bus: `operation`, `OpSpec` and `modelledOps`. A message promises the result of a
-  modelled operation on 32-bit limbs.
+- The operation bus: `operation`, `OpSpec` and `supportedOps`. A message promises the result of a
+  supported operation on 32-bit limbs.
 - Main: `MainSpec`, with `Main.RowReads` and `Main.LoadsFrom`. Every row is one step of the
   machine, from any memory its loads agree with.
 - Memory, as lists: `MemAccess` and `LogFrom` in
@@ -265,11 +271,10 @@ comments; read those first, then the steps you doubt.
 - `RawChannel.guarantees_of_pushes`: on a balanced bus, a pull's guarantee holds once every push
   of its message meets its requirement. It rests on `exists_push_of_pull`: a pull has a push of
   the same message.
-- `FormalSystem.soundness`, in three phases that its comments name. Phase 0: on a grounded bus,
-  every push meets its requirement, since its providers rely on nothing. Phase 1: by strong
-  induction on an AIR's position, each AIR gets its guarantees from AIRs before it, so its
-  soundness gives its requirements and its spec. Phase 2: every requirement holds, so every
-  guarantee does.
+- `FormalSystem.soundness`, by strong induction on the rank: if every interaction of rank below
+  `n` gets its guarantee, every push of rank `n` meets its requirement, by its AIR's soundness, so
+  by balance every interaction of rank `n` gets its guarantee too. Then all guarantees hold, and so
+  every spec.
 - `FormalSystem.matched`: on a counted bus, balance is counting (`pushesOn_perm_pullsOn`), and each
   AIR's ledger says what it pushes and pulls there.
 - `fibonacciSq_correct` uses the framework end to end on something small.
@@ -288,7 +293,7 @@ step of the machine.
 
 **4. The system.**
 
-- `ziskSystem_ordered`: the order condition, checked AIR by AIR.
+- `ziskRank` and the `ranked` field of `ziskSystem`: the rank, and what each AIR needs of it.
 - `ziskSystem_segments` and `ziskSystem_memLog`: the arguments on lists, applied to Main's and
   Mem's segments.
 - `ziskSystem_resolve`, `load_tree` and `store_tree`: every access of Main resolves through
@@ -321,8 +326,8 @@ is where an audit should spend its time.
 In order of importance. [Reading the Code](#reading-the-code) goes through the same definitions,
 and the website's *The Statement, Unfolded* lists them clause by clause.
 
-1. **The statement.** Read `ziskSystem_run` and ask whether its hypotheses are reasonable (a valid
-   program, a large enough field, row counts) and its conclusion is what we want (the run ends at
+1. **The statement.** Read `ziskSystem_run` and ask whether its hypotheses are reasonable (the
+   commitment of a valid program, a large enough field, row counts) and its conclusion is what we want (the run ends at
    `END_PC_ADDR`, and the public outputs are the ones it writes). Look out for vacuity:
    completeness is not proved, so nothing here shows that the system accepts an honest witness. If
    it accepted none, the theorem would hold and say nothing.
@@ -343,7 +348,7 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
 
 - **Every proof**, including those in `Arguments/` and `Utils/`.
 - **The method.** Channels, specs such as `MainSpec` or `OpSpec`, the fields of `FormalAir`, the
-  ledgers of counted buses and the order of the system are tools of the proof. The statement uses
+  ledgers of counted buses and the rank of the system are tools of the proof. The statement uses
   only `ziskSystem`'s `.system`, so they cannot change what is claimed: a wrong one makes some proof
   impossible, not the theorem false.
 

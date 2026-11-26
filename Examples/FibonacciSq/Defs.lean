@@ -1,14 +1,14 @@
 import Mathlib.Data.Nat.Notation
 
 /-!
-# Shared definitions
+# Shared Definitions
 
 Names the AIRs and the system of FibonacciSq share: the buses, and the public inputs by index
 in declaration order. The public inputs belong to the proof as a whole: every instance of every AIR
 sees the same ones, and the AIRs read them in their constraints, so they are defined here, below the
 AIRs.
 
-```
+```pil
 public in1;
 public in2;
 public out;
@@ -24,7 +24,7 @@ def MODULE_BUS_ID : ℕ := 1
 /-- The bus ID of the input/output bus, `IO_ID` in the PIL. -/
 def IO_BUS_ID : ℕ := 2
 
-/-! ## Public inputs -/
+/-! ## Public Inputs -/
 
 /-- `in1`: the first value of the sequence. -/
 def IN1 : ℕ := 0

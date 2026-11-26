@@ -1,7 +1,7 @@
 import Zisk.MemoryBus
 
 /-!
-# What an accepted proof shows
+# What an Accepted Proof Shows
 
 Putting it together. The Main segments of an accepted proof, in order, are the rows of the run:
 row `t` is row `t % N` of segment `t / N` (`Rows`). Each access of a row is resolved by a tree of
@@ -26,14 +26,14 @@ open Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-! ## Words and limbs -/
+/-! ## Words and Limbs -/
 
 /-- A word as its two 32-bit limbs in the field. -/
 def split (v : ℕ) : ZMod p × ZMod p := (((v % 2 ^ 32 : ℕ) : ZMod p), ((v / 2 ^ 32 : ℕ) : ZMod p))
 
 omit [Fact (2 ^ 36 < p)] in
 /-- 32-bit limbs are the limbs of the word they make. -/
-theorem split_limbs {c0 c1 : ZMod p} (h0 : c0.val < 2 ^ 32) :
+lemma split_limbs {c0 c1 : ZMod p} (h0 : c0.val < 2 ^ 32) :
     split (limbs c0 c1) = (c0, c1) := by
   have e0 : (c0.val + 2 ^ 32 * c1.val) % 2 ^ 32 = c0.val := by omega
   have e1 : (c0.val + 2 ^ 32 * c1.val) / 2 ^ 32 = c1.val := by omega
@@ -42,7 +42,7 @@ theorem split_limbs {c0 c1 : ZMod p} (h0 : c0.val < 2 ^ 32) :
   simp
 
 /-- The limbs of a 64-bit word are 32-bit, and make the word. -/
-theorem limbs_of_split {x0 x1 : ZMod p} {v : ℕ} (hv : v < 2 ^ 64) (h : (x0, x1) = split v) :
+lemma limbs_of_split {x0 x1 : ZMod p} {v : ℕ} (hv : v < 2 ^ 64) (h : (x0, x1) = split v) :
     x0.val < 2 ^ 32 ∧ x1.val < 2 ^ 32 ∧ limbs x0 x1 = v := by
   have hp := (Fact.out : 2 ^ 36 < p)
   simp only [split, Prod.mk.injEq] at h
@@ -51,16 +51,16 @@ theorem limbs_of_split {x0 x1 : ZMod p} {v : ℕ} (hv : v < 2 ^ 64) (h : (x0, x1
   exact ⟨h2, h3, h1⟩
 
 /-- The limbs of a word, as numbers. -/
-theorem split_vals {W : ℕ} (hW : W < 2 ^ 64) :
+lemma split_vals {W : ℕ} (hW : W < 2 ^ 64) :
     (split (p := p) W).1.val = W % 2 ^ 32 ∧ (split (p := p) W).2.val = W / 2 ^ 32 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   exact ⟨val_natCast_of_lt (by omega), val_natCast_of_lt (by omega)⟩
 
-/-! ## Rows of the run -/
+/-! ## Rows of the Run -/
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The row after `t`: the next row of the same segment, or the first of the next. -/
-theorem succ_div_mod {N : ℕ} (hN : 0 < N) (t : ℕ) :
+lemma succ_div_mod {N : ℕ} (hN : 0 < N) (t : ℕ) :
     (t % N + 1 < N ∧ (t + 1) / N = t / N ∧ (t + 1) % N = t % N + 1) ∨
       (t % N + 1 = N ∧ (t + 1) / N = t / N + 1 ∧ (t + 1) % N = 0) := by
   have e := Nat.div_add_mod t N
@@ -79,7 +79,7 @@ theorem succ_div_mod {N : ℕ} (hN : 0 < N) (t : ℕ) :
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- Row `j` of segment `s` is row `s · N + j` of the run. -/
-theorem div_mod_of_lt {N s j : ℕ} (hj : j < N) : (s * N + j) / N = s ∧ (s * N + j) % N = j := by
+lemma div_mod_of_lt {N s j : ℕ} (hj : j < N) : (s * N + j) / N = s ∧ (s * N + j) % N = j := by
   have hN : 0 < N := by omega
   constructor
   · rw [Nat.mul_comm, Nat.mul_add_div hN, Nat.div_eq_of_lt hj, add_zero]
@@ -88,7 +88,7 @@ theorem div_mod_of_lt {N s j : ℕ} (hj : j < N) : (s * N + j) / N = s ∧ (s * 
 omit [Fact (2 ^ 36 < p)] in
 /-- The accesses of a row: the load of `a`, the load of `b` and the store of `c`, those it
 makes. -/
-theorem mem_rowAccesses {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
+lemma mem_rowAccesses {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
     {x : MemAccess (ZMod p × ZMod p)} :
     x ∈ rowAccesses N inst j ↔
       (aSrcMemVal inst j = 1 ∧
@@ -105,7 +105,7 @@ theorem mem_rowAccesses {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
 
 omit [Fact (2 ^ 36 < p)] in
 /-- A flag of the instruction, read on a row, is 1 only if it is set. -/
-theorem flag_of_one (hp : 1 < p) {f : Bool} {x : ZMod p} (hx : x = 1)
+lemma flag_of_one (hp : 1 < p) {f : Bool} {x : ZMod p} (hx : x = 1)
     (e : x = (f.toNat : ZMod p)) : f = true := by
   have : Fact (1 < p) := ⟨hp⟩
   cases f
@@ -153,7 +153,7 @@ variable {N : ℕ} {prog : Program} {publics : ℕ → ZMod p} {m : ℕ} {I : �
 omit [Fact (2 ^ 36 < p)] in
 /-- The accesses of a row with their widths: the load of `a`, of 8 bytes; the load of `b` and the
 store of `c`, of their widths. -/
-theorem mem_rowAccessesW {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
+lemma mem_rowAccessesW {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
     {y : MemAccess (ZMod p × ZMod p) × ZMod p} :
     y ∈ rowAccessesW N inst j ↔
       (aSrcMemVal inst j = 1 ∧
@@ -176,7 +176,7 @@ def ReadsMem (mem : ℕ → ℕ) (y : MemAccess (ZMod p × ZMod p) × ZMod p) : 
 
 /-- **A row's loads.** If the loads of a row read the memory, its operands loaded from memory are
 the memory's. -/
-theorem loadsFrom_of_reads {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} {mem : ℕ → ℕ}
+lemma loadsFrom_of_reads {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} {mem : ℕ → ℕ}
     (hr : RowReads prog inst j)
     (hread : ∀ y ∈ rowAccessesW N inst j, y.1.write = false → ReadsMem mem y) :
     LoadsFrom mem inst j := by
@@ -209,7 +209,7 @@ theorem loadsFrom_of_reads {prog : Program} {inst : Instance (ZMod p)} {j : ℕ}
 omit [Fact (2 ^ 36 < p)] in
 /-- **The store of a row**, of 8 bytes or of one, at an address below `2³²`: its bytes of `c` at
 the address of its access, if it stores. -/
-theorem store_eq {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} (hp : 2 ^ 34 < p)
+lemma store_eq {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} (hp : 2 ^ 34 < p)
     (hr : RowReads prog inst j) (ha0 : (aVal inst j 0).val < 2 ^ 32)
     (hb : ∀ x ∈ rowAccesses N inst j, x.addr < 2 ^ 32) (mem : ℕ → ℕ) (c : ℕ) :
     (prog.at (pcVal inst j)).store (limbs (aVal inst j 0) (aVal inst j 1)) mem c =
@@ -307,7 +307,7 @@ theorem rows_step (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The row after `t` starts from step `t + 1`. -/
-theorem rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : t + 1 < m * N)
+lemma rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : t + 1 < m * N)
     (hs : RowStarts N prog I t)
     (hload : LoadsFrom ((State.step prog)^[t] (State.boot : State p)).mem (I (t / N)) (t % N)) :
     RowStarts N prog I (t + 1) := by
@@ -348,11 +348,11 @@ theorem rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : 
     · rw [hprev 0 (by norm_num), hprev 1 (by norm_num)]
     · rw [← e]; exact hmem'
 
-/-! ## The memory of a row, through its trees -/
+/-! ## The Memory of a Row, through Its Trees -/
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The fields of a word access of Mem, at its byte address. -/
-theorem accessMsg_get (x : MemAccess (ZMod p × ZMod p)) :
+lemma accessMsg_get (x : MemAccess (ZMod p × ZMod p)) :
     (accessMsg (toBytes x))[0]! =
         (if x.write then (MEMORY_STORE_OP : ZMod p) else (MEMORY_LOAD_OP : ZMod p)) ∧
       (accessMsg (toBytes x))[1]! = ((8 * x.addr : ℕ) : ZMod p) ∧
@@ -365,7 +365,7 @@ theorem accessMsg_get (x : MemAccess (ZMod p × ZMod p)) :
 
 omit [Fact (2 ^ 36 < p)] in
 /-- A word access of Mem, at a word address below `2²⁹`, is a message Mem may push. -/
-theorem leafMsg_access {x : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 29) :
+lemma leafMsg_access {x : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 29) :
     LeafMsg (accessMsg (toBytes x)) := by
   refine ⟨by simp [accessMsg], ?_, (accessMsg_get x).2.2.2.1, x.addr, hx, ?_⟩
   · rw [(accessMsg_get x).1]; split_ifs <;> simp
@@ -373,7 +373,7 @@ theorem leafMsg_access {x : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 29)
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A number of 8 bytes whose bytes from `w` on are `0` is below `256ʷ`. -/
-theorem lt_of_bytes_zero {V w : ℕ} (hV : V < 256 ^ 8) (hw : w ≤ 8)
+lemma lt_of_bytes_zero {V w : ℕ} (hV : V < 256 ^ 8) (hw : w ≤ 8)
     (hz : ∀ j, w ≤ j → V / 256 ^ j % 256 = 0) : V < 256 ^ w := by
   have e := bytesN_bytes V 8
   rw [Nat.mod_eq_of_lt hV, show 8 = w + (8 - w) by omega, bytesN_split,
@@ -382,7 +382,7 @@ theorem lt_of_bytes_zero {V w : ℕ} (hV : V < 256 ^ 8) (hw : w ≤ 8)
   exact bytesN_lt fun k _ => Nat.mod_lt _ (by norm_num)
 
 /-- A word read from the memory `mem`, as a message: canonical, and its bytes are `mem`'s. -/
-theorem read_bytes {mem : ℕ → ℕ} (hmem : ∀ a, mem a < 256) {x : MemAccess (ZMod p × ZMod p)}
+lemma read_bytes {mem : ℕ → ℕ} (hmem : ∀ a, mem a < 256) {x : MemAccess (ZMod p × ZMod p)}
     (hv : x.value = split (load8 mem (8 * x.addr))) :
     Canon (accessMsg (toBytes x)) ∧
       ∀ i < 8, byteAt (accessMsg (toBytes x)) i = mem (8 * x.addr + i) := by
@@ -448,12 +448,12 @@ theorem load_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a 
 
 omit [Fact (2 ^ 36 < p)] in
 /-- A canonical message's value, as limbs, splits its value. -/
-theorem split_msgNum {m : Array (ZMod p)} (hc : Canon m) : split (msgNum m) = (m[4]!, m[5]!) :=
+lemma split_msgNum {m : Array (ZMod p)} (hc : Canon m) : split (msgNum m) = (m[4]!, m[5]!) :=
   split_limbs hc.1
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The word a canonical message holds, from its bytes. -/
-theorem msgNum_of_bytes {m : Array (ZMod p)} (hc : Canon m) {f : ℕ → ℕ}
+lemma msgNum_of_bytes {m : Array (ZMod p)} (hc : Canon m) {f : ℕ → ℕ}
     (hf : ∀ i < 8, byteAt m i = f i) : msgNum m = bytesN f 8 := by
   have : msgNum m < 256 ^ 8 := by
     have := hc.1; have := hc.2; simp only [msgNum, limbs]; norm_num; omega
@@ -584,7 +584,7 @@ theorem store_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The fields of the message of an access of a row. -/
-theorem accessMsgW_get (x : MemAccess (ZMod p × ZMod p)) (w : ZMod p) :
+lemma accessMsgW_get (x : MemAccess (ZMod p × ZMod p)) (w : ZMod p) :
     (accessMsgW x w)[0]! =
         (if x.write then (MEMORY_STORE_OP : ZMod p) else (MEMORY_LOAD_OP : ZMod p)) ∧
       (accessMsgW x w)[1]! = (x.addr : ZMod p) ∧ (accessMsgW x w)[2]! = (x.step : ZMod p) ∧
@@ -623,7 +623,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     ((State.step prog)^[m * N] (State.boot : State p)).c = 0 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have hp2 : 2 < p := by omega
-  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAIN_STEP_BITS] using hT
+  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAX_STEP_BITS] using hT
   have hdiv (t : ℕ) (ht : t < m * N) : t / N < m :=
     Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht)
   have hrow (s j : ℕ) (hs : s < m) (hj : j < N) : s * N + j < m * N ∧
@@ -1013,7 +1013,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The accesses of a row are in the order of their steps. -/
-theorem rowAccessesW_sorted (N : ℕ) (inst : Instance (ZMod p)) (j : ℕ) :
+lemma rowAccessesW_sorted (N : ℕ) (inst : Instance (ZMod p)) (j : ℕ) :
     (rowAccessesW N inst j).Pairwise fun y y' => y.1.step < y'.1.step := by
   simp only [rowAccessesW]
   split_ifs <;> simp [memStepVal]
@@ -1025,7 +1025,7 @@ theorem mainMsgs_nodup (hp40 : 2 ^ 40 < p) {N m : ℕ} (hT : m * N ≤ MAX_STEPS
     {L order : List (Instance (ZMod p))} (hperm : L.Perm order)
     (hmap : order.map (fun inst => (inst.airval 1).val) = List.range m) :
     (L.flatMap (Main.msgs N)).Nodup := by
-  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAIN_STEP_BITS] using hT
+  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAX_STEP_BITS] using hT
   rw [(hperm.flatMap_right _).nodup_iff]
   -- the step of a message, as a number
   let f : Array (ZMod p) → ℕ := fun x => x[2]!.val
@@ -1094,19 +1094,24 @@ theorem mainMsgs_nodup (hp40 : 2 ^ 40 < p) {N m : ℕ} (hT : m * N ≤ MAX_STEPS
 end
 
 
-/-! ## What an accepted proof shows -/
+/-! ## What an Accepted Proof Shows -/
 
-/-- **What an accepted proof shows.** If the verifier accepts the ZisK system of a valid program,
+/-- **What an accepted proof shows.** If the verifier holding the commitment of a valid program's
+ROM (`Program.romCommitment`) accepts the ZisK system,
 with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem
 instance, over a field with `M · 2³⁹ + 2⁴⁰ < p`, then the run of the program from `BOOT_ADDR`,
-with `c = 0` and an empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the
-way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
-public output is written, at some step before `n`. This holds however many segments the prover
-used. -/
+with `c = 0` and an empty memory, is at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the way
+writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every public
+output is written, at some step before `n`. This holds however many segments the prover used.
+
+The system is the same for every program (`ziskSystem_system`); the commitment, made once per
+program in preprocessing, is the program's. Both the program and the commitment are assumed to be correct.
+The verifier checks that the proof opens the commitment. -/
 theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p)  (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n ≤ MAX_STEPS,
       ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
       ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
@@ -1309,8 +1314,8 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
       rw [hE, h] at hext
       simp at hext
     have hop' : (prog.at (pcVal inst j)).op = OP_PUBOUT := by
-      have hmod := hv.external hext'
-      have : (prog.at (pcVal inst j)).op < 2 ^ 8 := lt_of_mem_modelledOps hmod
+      have hmod := mem_supportedOps_of_instructionOps (hv.external hext')
+      have : (prog.at (pcVal inst j)).op < 2 ^ 8 := lt_of_mem_supportedOps hmod
       rw [hO] at hop
       exact natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) hop
     refine ⟨hext', hop', ?_, ?_⟩

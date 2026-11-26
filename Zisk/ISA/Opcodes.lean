@@ -1,38 +1,33 @@
-import PilLean.Std.Lookup
-import PilLean.Std.Direct
-import Zisk.Buses
-import Zisk.OpcodesAttr
+import Mathlib.Data.Nat.Notation
+import Zisk.ISA.OpcodesAttr
 
 /-!
-# Operations
+# Op Codes
 
-The op codes of the operations modelled so far, and the helpers that put operations on the operation bus.
+The op codes of the supported operations.
 
 The op codes are grouped as follows:
 
-* `0x00`, `0x01`: `FLAG` and `COPYB`, run by Main itself;
-* `0x02`–`0x10`: Binary's 64-bit operations, and `0x12`–`0x1d` the 32-bit variants of `0x02`–`0x0d`;
-* `0x21`–`0x43`: Binary Extension;
-* `0x50`–`0x5a`: Binary's absolute value comparisons, bit manipulation, shift-and-add and alignment;
-* `0xa0`: `PUBOUT`;
-* `0xb0`–`0xbf`: Arith's multiplications and divisions.
+* `0x00`, `0x01`: `FLAG` and `COPYB`, which the machine runs itself.
+* `0x02`–`0x10`: 64-bit comparisons, additions, subtractions, minimums, maximums and bitwise
+  operations, and `0x12`–`0x1D` the 32-bit variants of `0x02`–`0x0D`.
+* `0x21`–`0x43`: shifts, sign extensions and bit manipulation.
+* `0x50`–`0x5A`: absolute value comparisons, bit manipulation, shift-and-add and alignment.
+* `0xA0`: `PUBOUT`.
+* `0xB0`–`0xBF`: multiplications and divisions.
 -/
 
 namespace Zisk
 
-open PilLean
-
-open PilLean.Std
-
 /-! ## Miscellaneous -/
 
 /-- The operation ID for the flag operation. -/
-def OP_FLAG : ℕ := 0
+def OP_FLAG : ℕ := 0x00
 
 /-- The operation ID for the copy-b operation. -/
-def OP_COPYB : ℕ := 1
+def OP_COPYB : ℕ := 0x01
 
-/-! ## Binary, 64-bit operations -/
+/-! ## 64-Bit Operations -/
 
 /-- The operation ID for the unsigned minimum. -/
 def OP_MINU : ℕ := 0x02
@@ -52,36 +47,34 @@ def OP_LTU : ℕ := 0x06
 /-- The operation ID for signed less-than. -/
 def OP_LT : ℕ := 0x07
 
-/-- The operation ID for signed greater-than: internal, assumed by Arith on divisions. -/
+/-- The operation ID for signed greater-than. -/
 def OP_GT : ℕ := 0x08
 
 /-- The operation ID for equality. -/
 def OP_EQ : ℕ := 0x09
 
 /-- The operation ID for addition. -/
-def OP_ADD : ℕ := 0x0a
+def OP_ADD : ℕ := 0x0A
 
 /-- The operation ID for subtraction. -/
-def OP_SUB : ℕ := 0x0b
+def OP_SUB : ℕ := 0x0B
 
 /-- The operation ID for unsigned less-or-equal. -/
-def OP_LEU : ℕ := 0x0c
+def OP_LEU : ℕ := 0x0C
 
 /-- The operation ID for signed less-or-equal. -/
-def OP_LE : ℕ := 0x0d
+def OP_LE : ℕ := 0x0D
 
 /-- The operation ID for bitwise and. -/
-def OP_AND : ℕ := 0x0e
+def OP_AND : ℕ := 0x0E
 
 /-- The operation ID for bitwise or. -/
-def OP_OR : ℕ := 0x0f
+def OP_OR : ℕ := 0x0F
 
 /-- The operation ID for bitwise xor. -/
 def OP_XOR : ℕ := 0x10
 
-/-! ## Binary, 32-bit operations
-
-Their op code is that of the 64-bit operation plus `0x10`. `GT_W` is internal, like `GT`. -/
+/-! ## 32-Bit Operations -/
 
 /-- The operation ID for the 32-bit unsigned minimum, sign-extended. -/
 def OP_MINU_W : ℕ := 0x12
@@ -101,28 +94,25 @@ def OP_LTU_W : ℕ := 0x16
 /-- The operation ID for 32-bit signed less-than. -/
 def OP_LT_W : ℕ := 0x17
 
-/-- The operation ID for 32-bit signed greater-than: internal. -/
+/-- The operation ID for 32-bit signed greater-than. -/
 def OP_GT_W : ℕ := 0x18
 
 /-- The operation ID for 32-bit equality. -/
 def OP_EQ_W : ℕ := 0x19
 
 /-- The operation ID for 32-bit addition, sign-extended. -/
-def OP_ADD_W : ℕ := 0x1a
+def OP_ADD_W : ℕ := 0x1A
 
 /-- The operation ID for 32-bit subtraction, sign-extended. -/
-def OP_SUB_W : ℕ := 0x1b
+def OP_SUB_W : ℕ := 0x1B
 
 /-- The operation ID for 32-bit unsigned less-or-equal. -/
-def OP_LEU_W : ℕ := 0x1c
+def OP_LEU_W : ℕ := 0x1C
 
 /-- The operation ID for 32-bit signed less-or-equal. -/
-def OP_LE_W : ℕ := 0x1d
+def OP_LE_W : ℕ := 0x1D
 
-/-! ## Binary Extension
-
-Shifts, sign extensions and bit manipulation, byte by byte against a table. The 32-bit variants
-(`_W`) read the low 32 bits of their operand and sign-extend their result. -/
+/-! ## Shifts, Sign Extensions and Bit Manipulation -/
 
 /-- The operation ID for shift left logical, by the low 6 bits of `b`. -/
 def OP_SLL : ℕ := 0x21
@@ -182,22 +172,22 @@ def OP_CLZ : ℕ := 0x38
 def OP_CLZ_W : ℕ := 0x39
 
 /-- The operation ID for count of the trailing zeros of `b`. -/
-def OP_CTZ : ℕ := 0x3a
+def OP_CTZ : ℕ := 0x3A
 
 /-- The operation ID for count of the trailing zeros of the low 32 bits of `b`. -/
-def OP_CTZ_W : ℕ := 0x3b
+def OP_CTZ_W : ℕ := 0x3B
 
 /-- The operation ID for count of the set bits of `b`. -/
-def OP_CPOP : ℕ := 0x3c
+def OP_CPOP : ℕ := 0x3C
 
 /-- The operation ID for count of the set bits of the low 32 bits of `b`. -/
-def OP_CPOP_W : ℕ := 0x3d
+def OP_CPOP_W : ℕ := 0x3D
 
 /-- The operation ID for each byte of `b` made all ones if it is not zero. -/
-def OP_ORC_B : ℕ := 0x3e
+def OP_ORC_B : ℕ := 0x3E
 
 /-- The operation ID for `a` with one bit cleared. -/
-def OP_BCLR : ℕ := 0x3f
+def OP_BCLR : ℕ := 0x3F
 
 /-- The operation ID for one bit of `a`. -/
 def OP_BEXT : ℕ := 0x40
@@ -211,22 +201,17 @@ def OP_BSET : ℕ := 0x42
 /-- The operation ID for shift left logical of the low 32 bits of `a`, zero-extended. -/
 def OP_SLL_U_W : ℕ := 0x43
 
-/-! ## Absolute value comparisons
+/-! ## Absolute Value Comparisons -/
 
-Assumed by Arith on divisions and proven by Binary. They are not ZisK op codes, but they live in
-the Binary space. -/
-
-/-- The operation ID for `|a| < |b|` with `a` negative and `b` non-negative: internal, assumed by
-Arith on divisions. -/
+/-- The operation ID for `|a| < |b|` with `a` negative and `b` non-negative. -/
 def OP_LT_ABS_NP : ℕ := 0x50
 
-/-- The operation ID for `|a| < |b|` with `a` non-negative and `b` negative: internal, assumed by
-Arith on divisions. -/
+/-- The operation ID for `|a| < |b|` with `a` non-negative and `b` negative. -/
 def OP_LT_ABS_PN : ℕ := 0x51
 
-/-! ## Binary, bit manipulation and shift-and-add
+/-! ## Bit Manipulation and Shift-and-Add
 
-Zbb/Zbkb bitwise operations and Zba shift-and-add (`c = b + (a << shift)`), proven by Binary. -/
+Zbb/Zbkb bitwise operations and Zba shift-and-add (`c = b + (a << shift)`). -/
 
 /-- The operation ID for reversing the bits of every byte of `b`. -/
 def OP_BREV8 : ℕ := 0x52
@@ -251,61 +236,59 @@ def OP_SH3ADD : ℕ := 0x58
 
 /-! ## Alignment
 
-A ZisK-only predicate, proven by Binary: `c = flag = 1` iff `a` or `b` is not a multiple of 8. -/
+A ZisK-only predicate: `c = flag = 1` iff `a` or `b` is not a multiple of 8. -/
 
 /-- The operation ID for "`a` or `b` is not a multiple of 8". -/
-def OP_UNAL8 : ℕ := 0x5a
+def OP_UNAL8 : ℕ := 0x5A
 
-/-! ## Public outputs -/
+/-! ## Public Outputs -/
 
 /-- The operation ID for writing a public output. -/
-def OP_PUBOUT : ℕ := 0xa0
+def OP_PUBOUT : ℕ := 0xA0
 
-/-! ## Arithmetic
-
-Proven by Arith. -/
+/-! ## Multiplications and Divisions -/
 
 /-- The operation ID for the low 64 bits of a product. -/
-def OP_MULU : ℕ := 0xb0
+def OP_MULU : ℕ := 0xB0
 
 /-- The operation ID for the high 64 bits of an unsigned product. -/
-def OP_MULUH : ℕ := 0xb1
+def OP_MULUH : ℕ := 0xB1
 
 /-- The operation ID for the high 64 bits of a signed-by-unsigned product. -/
-def OP_MULSUH : ℕ := 0xb3
+def OP_MULSUH : ℕ := 0xB3
 
 /-- The operation ID for the low 64 bits of a signed product. -/
-def OP_MUL : ℕ := 0xb4
+def OP_MUL : ℕ := 0xB4
 
 /-- The operation ID for the high 64 bits of a signed product. -/
-def OP_MULH : ℕ := 0xb5
+def OP_MULH : ℕ := 0xB5
 
 /-- The operation ID for the 32-bit product, sign-extended to 64 bits. -/
-def OP_MUL_W : ℕ := 0xb6
+def OP_MUL_W : ℕ := 0xB6
 
 /-- The operation ID for the unsigned quotient. -/
-def OP_DIVU : ℕ := 0xb8
+def OP_DIVU : ℕ := 0xB8
 
 /-- The operation ID for the unsigned remainder. -/
-def OP_REMU : ℕ := 0xb9
+def OP_REMU : ℕ := 0xB9
 
 /-- The operation ID for the signed quotient, truncated. -/
-def OP_DIV : ℕ := 0xba
+def OP_DIV : ℕ := 0xBA
 
 /-- The operation ID for the signed remainder, with the sign of the dividend. -/
-def OP_REM : ℕ := 0xbb
+def OP_REM : ℕ := 0xBB
 
 /-- The operation ID for the 32-bit unsigned quotient, sign-extended. -/
-def OP_DIVU_W : ℕ := 0xbc
+def OP_DIVU_W : ℕ := 0xBC
 
 /-- The operation ID for the 32-bit unsigned remainder, sign-extended. -/
-def OP_REMU_W : ℕ := 0xbd
+def OP_REMU_W : ℕ := 0xBD
 
 /-- The operation ID for the 32-bit signed quotient, sign-extended. -/
-def OP_DIV_W : ℕ := 0xbe
+def OP_DIV_W : ℕ := 0xBE
 
 /-- The operation ID for the 32-bit signed remainder, sign-extended. -/
-def OP_REM_W : ℕ := 0xbf
+def OP_REM_W : ℕ := 0xBF
 
 attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_GT OP_EQ OP_ADD OP_SUB OP_LEU OP_LE OP_AND OP_OR
@@ -317,27 +300,5 @@ attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_SLL OP_SRL OP_SRA OP_SLL_W OP_SRL_W OP_SRA_W OP_SIGNEXTEND_B OP_SIGNEXTEND_H OP_SIGNEXTEND_W
   OP_REV8 OP_PACK OP_PACK_H OP_PACK_W OP_ROL OP_ROL_W OP_ROR OP_ROR_W OP_CLZ OP_CLZ_W OP_CTZ
   OP_CTZ_W OP_CPOP OP_CPOP_W OP_ORC_B OP_BCLR OP_BEXT OP_BINV OP_BSET OP_SLL_U_W
-
-/-! ## On the operation bus -/
-
-/-- `[op, ...a, ...b, ...c, flag]`: with two-limb operands, 8 fields. -/
-@[simp] def operationMsg (op : Expr) (a b c : List Expr) (flag : Expr) : List Expr :=
-  [op] ++ a ++ b ++ c ++ [flag]
-
-/-- `proves_operation(op, a, b, c, flag)` -/
-@[simp] def provesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0) : BusTerm :=
-  lookupProves OPERATION_BUS_ID (operationMsg op a b c flag)
-
-/-- `assumes_operation(op, a, b, c, flag, sel)` -/
-@[simp] def assumesOperation (op : Expr) (a b c : List Expr) (flag : Expr := .const 0)
-    (sel : Expr := 1) : BusTerm :=
-  lookupAssumes OPERATION_BUS_ID (operationMsg op a b c flag) sel
-
-/-- `assumes_padding_operation(op, padding_size)`: `padding_size` copies of `op(0, 0) = 0` with
-flag 0, once per instance. -/
-@[simp] def assumesPaddingOperation (op : Expr) (paddingSize : Expr) : BusTerm :=
-  directUpdateAssumes OPERATION_BUS_ID
-    (operationMsg op [.const 0, .const 0] [.const 0, .const 0] [.const 0, .const 0] (.const 0))
-    paddingSize
 
 end Zisk

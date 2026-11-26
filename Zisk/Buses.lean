@@ -3,7 +3,7 @@ import Mathlib.Data.Nat.Notation
 /-!
 # Bus IDs
 
-The IDs of the buses the modelled AIRs use.
+The IDs of the buses the AIRs use.
 -/
 
 namespace Zisk

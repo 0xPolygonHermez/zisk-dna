@@ -3,10 +3,10 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import PilLean.Utils.ZMod
-import Zisk.Operations
+import Zisk.OperationBus
 
 /-!
-# The arithmetic range table
+# The Arithmetic Range Table
 
 The ranges Arith checks its chunks and carries against.
 
@@ -52,7 +52,7 @@ def InArithRange : ℕ → ℕ → Prop
   | _, v => v < 2 ^ 16
 
 /-- A value in any range is a 16-bit chunk. -/
-theorem InArithRange.lt {r v : ℕ} (h : InArithRange r v) : v < 2 ^ 16 := by
+lemma InArithRange.lt {r v : ℕ} (h : InArithRange r v) : v < 2 ^ 16 := by
   unfold InArithRange at h
   split at h <;> omega
 
@@ -65,14 +65,14 @@ def arithRange : Channel (ZMod p) where
     (v[0].val = ARITH_RANGE_CARRY ∧
       ∃ c : ℤ, -(MAX_CARRY : ℤ) ≤ c ∧ c ≤ MAX_CARRY ∧ v[1] = (c : ZMod p))
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `arith_range_table_assumes(range_type, value)` -/
 @[simp] def arithRangeCheck (rangeType value : Expr) : BusTerm :=
   lookupAssumes ARITH_RANGE_TABLE_BUS_ID [rangeType, value]
 
 /-- What a range check lets its AIR assume: the value is in the range of its slot, or a carry. -/
-theorem arithRangeCheck_guarantees {channels : Channels (ZMod p)}
+lemma arithRangeCheck_guarantees {channels : Channels (ZMod p)}
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw)
     {rid v : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((arithRangeCheck rid v).eval env i).Guarantees (channels ARITH_RANGE_TABLE_BUS_ID) publics) :
@@ -83,14 +83,14 @@ theorem arithRangeCheck_guarantees {channels : Channels (ZMod p)}
     BusTerm.assumes_guarantees (t := arithRangeCheck ..) h_range rfl (by simp) rfl g
 
 /-- A range check is a pull: it adds no requirement. -/
-theorem arithRangeCheck_requirements {channels : Channels (ZMod p)}
+lemma arithRangeCheck_requirements {channels : Channels (ZMod p)}
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (rid v : Expr)
     (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((arithRangeCheck rid v).eval env i).Requirements (channels ARITH_RANGE_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := arithRangeCheck ..) h_range rfl (by simp)
 
 /-- A check at a slot whose range is known: the value is in it. -/
-theorem InArithRange.of_slot {rid v : ZMod p} {s : ℕ} (hp : 2 ^ 7 < p) (hs : s < 20)
+lemma InArithRange.of_slot {rid v : ZMod p} {s : ℕ} (hp : 2 ^ 7 < p) (hs : s < 20)
     (hrid : rid = (s : ZMod p))
     (h : (rid.val < 20 ∧ InArithRange (slotRange rid.val) v.val) ∨
       (rid.val = ARITH_RANGE_CARRY ∧
@@ -102,7 +102,7 @@ theorem InArithRange.of_slot {rid v : ZMod p} {s : ℕ} (hp : 2 ^ 7 < p) (hs : s
   · simp [ARITH_RANGE_CARRY] at h; omega
 
 /-- A check against the carry range: the value is a carry. -/
-theorem carry_of_check {rid v : ZMod p} (hp : 2 ^ 7 < p) (hrid : rid = (ARITH_RANGE_CARRY : ZMod p))
+lemma carry_of_check {rid v : ZMod p} (hp : 2 ^ 7 < p) (hrid : rid = (ARITH_RANGE_CARRY : ZMod p))
     (h : (rid.val < 20 ∧ InArithRange (slotRange rid.val) v.val) ∨
       (rid.val = ARITH_RANGE_CARRY ∧
         ∃ c : ℤ, -(MAX_CARRY : ℤ) ≤ c ∧ c ≤ MAX_CARRY ∧ v = (c : ZMod p))) :
@@ -112,7 +112,7 @@ theorem carry_of_check {rid v : ZMod p} (hp : 2 ^ 7 < p) (hrid : rid = (ARITH_RA
   · simp [ARITH_RANGE_CARRY] at h
   · exact h
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- The slots whose range is `FULL`, in the order of the table. -/
 def fullSlots : List ℕ := [1, 3, 4, 5, 6, 8, 10, 11, 12, 14, 16, 18]
@@ -159,7 +159,7 @@ def arithRangeTableAir : Air where
 
 /-- Row `i` of the table is in the range it names: a value of the range of its slot, or a
 carry. -/
-theorem arithRangeTable_row (i : ℕ) :
+lemma arithRangeTable_row (i : ℕ) :
     (rangeTableId i < 20 ∧ ∃ v : ℕ, rangeTableValue i = v ∧ InArithRange (slotRange (rangeTableId i)) v) ∨
       (rangeTableId i = ARITH_RANGE_CARRY ∧
         -(MAX_CARRY : ℤ) ≤ rangeTableValue i ∧ rangeTableValue i ≤ MAX_CARRY) := by
@@ -196,11 +196,11 @@ theorem arithRangeTable_row (i : ℕ) :
 /-- The table is sound in every system that gives its bus the meaning `arithRange`: row `i`
 pushes `[RANGE_ID, RANGE_VALUES]`, a value in the range of its slot, or a carry, whatever its
 multiplicity. Its slots and values are natural numbers read back from the field, below `2¹⁶`. -/
-theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
+theorem arithRangeTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
-    arithRangeTableAir.Soundness channels [] fun _ _ => True := by
+    arithRangeTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, arithRangeTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_range rfl rfl
@@ -219,17 +219,17 @@ theorem arithRangeTableAir_soundness (channels : Channels (ZMod p))
       right
       rw [Nat.mod_eq_of_lt (by rw [hc]; simp [ARITH_RANGE_CARRY]; omega)]
       exact ⟨hc, _, h1, h2, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, arithRangeTableAir] at hx
   · intros
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `arithRange`. -/
-def arithRangeTableFormal (channels : Channels (ZMod p))
+def arithRangeTableFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (hp : 2 ^ 16 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := arithRangeTableAir
-  guaranteeBuses := []
-  soundness := arithRangeTableAir_soundness channels h_range hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    arithRangeTableAir_soundness channels rank h_range hp
 
 end Zisk

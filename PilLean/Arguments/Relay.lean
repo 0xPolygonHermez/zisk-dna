@@ -4,7 +4,7 @@ import Mathlib.Data.Finset.Card
 import Mathlib.Data.List.Count
 
 /-!
-# Relays on a counted bus
+# Relays on a Counted Bus
 
 Some AIRs on a counted bus *relay*: each of their ops pushes one message and pulls others, the
 messages it is made of. MemAlign is one: it pushes an access and pulls the words it reads and
@@ -44,7 +44,7 @@ inductive Resolves (push : Op → Msg) (pulls : Op → List Msg) (ok : Op → Pr
 
 /-- If a list's images are, up to order, `A` then `B`, it splits, up to order, into a part whose
 images are `A` up to order and a part whose images are exactly `B`. -/
-theorem exists_split_of_map_perm {α β : Type} [DecidableEq α] [DecidableEq β] (f : α → β) :
+lemma exists_split_of_map_perm {α β : Type} [DecidableEq α] [DecidableEq β] (f : α → β) :
     ∀ (B : List β) (T : List α) (A : List β), (T.map f).Perm (A ++ B) →
       ∃ Ta Tb, T.Perm (Ta ++ Tb) ∧ (Ta.map f).Perm A ∧ Tb.map f = B := by
   intro B

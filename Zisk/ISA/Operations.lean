@@ -1,19 +1,12 @@
 import Mathlib.Algebra.Field.ZMod
-import PilLean.Security.Channel
-import Zisk.Operations
-import PilLean.Utils.ZMod
 import PilLean.Utils.Bytes
+import Zisk.ISA.Opcodes
 
 /-!
-# The meaning of the operation bus
+# Operations
 
-What a message on `OPERATION_BUS_ID` means. Every ZisK AIR that proves or assumes operations
-(Main, Binary, BinaryAdd, Arith, …) is checked against this one channel.
-
-A message means something only for the operations modelled so far (`modelledOps`), the ones a
-valid program may run: on 32-bit operand limbs, such an operation has 32-bit result limbs, and
-`OpSpec` says what it computes and the flag it returns. A message of any other operation promises
-nothing, so an AIR that may push one has nothing to prove about it until it is modelled.
+What each operation computes, what the flag it returns (`opResult`, `opFlag`),
+and what `PUBOUT` says about the public outputs (`OpPublic`).
 -/
 
 namespace Zisk
@@ -24,10 +17,10 @@ open PilLean.Utils
 
 variable {p : ℕ}
 
-/-! ## Values on the bus
+/-! ## Values in Limbs
 
-Operands and results travel as two 32-bit limbs. A 32-bit result is sign-extended to 64 bits, by
-every AIR that returns one. -/
+A 64-bit value is often given as two 32-bit limbs, as the public outputs are. A 32-bit result is
+sign-extended to 64 bits. -/
 
 /-- The number a pair of 32-bit limbs stands for. -/
 def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
@@ -35,10 +28,7 @@ def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 /-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
 def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
 
-/-! ## Public outputs
-
-`PUBOUT` is the only operation that says something about the public outputs: Main runs it, and the
-system's global terms prove it. -/
+/-! ## Public Outputs -/
 
 /-- The number of public outputs. -/
 def NUM_PUBLIC_OUTPUTS : ℕ := 32
@@ -46,20 +36,18 @@ def NUM_PUBLIC_OUTPUTS : ℕ := 32
 /-- The `i`-th public output. -/
 def publicOutput (publics : ℕ → ZMod p) (i : ℕ) : ℕ := limbs (publics (2 * i)) (publics (2 * i + 1))
 
-/-- What operation `op` on `a`, `b` says about the public outputs: a `PUBOUT` writes, to an index
-`a` below `NUM_PUBLIC_OUTPUTS`, the public output `b`. -/
+/-- What operation `op` on `a`, `b` says about the public outputs -/
 def OpPublic (publics : ℕ → ZMod p) (op a b : ℕ) : Prop :=
   op = OP_PUBOUT → a < NUM_PUBLIC_OUTPUTS ∧ b = publicOutput publics a
 
 /-- Operations other than `PUBOUT` say nothing about the public outputs. -/
-theorem opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_PUBOUT) :
+lemma opPublic_of_ne {publics : ℕ → ZMod p} {op a b : ℕ} (h : op ≠ OP_PUBOUT) :
     OpPublic publics op a b :=
   fun h' => absurd h' h
 
-/-! ## Binary
+/-! ## Comparisons, Additions and Bitwise Operations
 
-The operations Binary proves byte by byte: the 64-bit ones, and the 32-bit variants of some, whose
-op codes are `0x10` above. A variant reads the low 32 bits of its operands and sign-extends its
+The 64-bit operations, and the 32-bit variants. A variant reads the low 32 bits of its operands and sign-extends its
 result, unless it is a comparison, whose result is 0 or 1. -/
 
 /-- Reverses the bits of a byte: `x.reverse_bits()`. -/
@@ -117,32 +105,30 @@ def wOps : List ℕ :=
 def wBase (op : ℕ) : ℕ := op - 0x10
 
 /-- The 32-bit variants are the operations of `wBaseOps`, each `0x10` above. -/
-theorem wOps_eq_map : wOps = wBaseOps.map (· + 0x10) := by decide
+lemma wOps_eq_map : wOps = wBaseOps.map (· + 0x10) := by decide
 
 /-- The 64-bit operation of the 32-bit variant of `op`, `0x10` above it, is `op`. -/
-@[simp] theorem wBase_add (op : ℕ) : wBase (op + 0x10) = op := by simp [wBase]
+@[simp] lemma wBase_add (op : ℕ) : wBase (op + 0x10) = op := by simp [wBase]
 
 /-- The 32-bit variant of an operation of `wBaseOps` is one of `wOps`. -/
-theorem add_mem_wOps {op : ℕ} (h : op ∈ wBaseOps) : op + 0x10 ∈ wOps := by
+lemma add_mem_wOps {op : ℕ} (h : op ∈ wBaseOps) : op + 0x10 ∈ wOps := by
   rw [wOps_eq_map]; exact List.mem_map_of_mem h
 
 /-- The binary operations whose result is a comparison, 0 or 1, returned as their flag too. -/
 def cmpOps : List ℕ :=
   [OP_LTU, OP_LT, OP_GT, OP_EQ, OP_LEU, OP_LE, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_UNAL8]
 
-/-- What the 32-bit variant of `op` computes: `op` on the low 32 bits of `a` and `b`, the result
-sign-extended to 64 bits unless it is a comparison. -/
+/-- What the 32-bit variant of `op` computes. -/
 def wResult (op a b : ℕ) : ℕ :=
   if op ∈ cmpOps then aluResult 32 op (a % 2 ^ 32) (b % 2 ^ 32)
   else sext32 (aluResult 32 op (a % 2 ^ 32) (b % 2 ^ 32))
 
-/-! ## Binary Extension
+/-! ## Shifts, Sign Extensions and Bit Manipulation
 
-What ZisK's emulator computes for the operations of Binary Extension (`ops_core.rs`), on 64-bit
-values. The shifts and the single-bit operations read the low 6 bits of `b` (5 for the 32-bit
+The shifts and the single-bit operations read the low 6 bits of `b` (5 for the 32-bit
 shifts); the single-input operations read `b`. -/
 
-/-- The low `n` bits of `x`, sign-extended to 64 bits: `x as iN as u64`. -/
+/-- The low `n` bits of `x`, sign-extended to 64 bits. -/
 def sextBits (n x : ℕ) : ℕ :=
   if x % 2 ^ n < 2 ^ (n - 1) then x % 2 ^ n else x % 2 ^ n + (2 ^ 64 - 2 ^ n)
 
@@ -171,7 +157,7 @@ def rev8 (x : ℕ) : ℕ := ∑ j ∈ Finset.range 8, x / 256 ^ j % 256 * 256 ^ 
 /-- Each byte of `x` made `0xFF` if it is not zero, on 8 bytes. -/
 def orcBytes (x : ℕ) : ℕ := ∑ j ∈ Finset.range 8, (if x / 256 ^ j % 256 = 0 then 0 else 255) * 256 ^ j
 
-/-- What a Binary Extension operation computes on 64-bit values. -/
+/-- What a shift, sign extension or bit manipulation computes on 64-bit values. -/
 def extResult (op a b : ℕ) : ℕ :=
   if op = OP_SLL then a * 2 ^ (b % 64) % 2 ^ 64
   else if op = OP_SRL then a / 2 ^ (b % 64)
@@ -203,16 +189,16 @@ def extResult (op a b : ℕ) : ℕ :=
   else if op = OP_BSET then (if a.testBit (b % 64) then a else a + 2 ^ (b % 64))
   else (a % 2 ^ 32) * 2 ^ (b % 64) % 2 ^ 64
 
-/-- The operations of Binary Extension. -/
+/-- The shifts, sign extensions and bit manipulations. -/
 def extOps : List ℕ :=
   [OP_SLL, OP_SRL, OP_SRA, OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_B, OP_SIGNEXTEND_H,
     OP_SIGNEXTEND_W, OP_REV8, OP_PACK, OP_PACK_H, OP_PACK_W, OP_ROL, OP_ROL_W, OP_ROR, OP_ROR_W,
     OP_CLZ, OP_CLZ_W, OP_CTZ, OP_CTZ_W, OP_CPOP, OP_CPOP_W, OP_ORC_B, OP_BCLR, OP_BEXT, OP_BINV,
     OP_BSET, OP_SLL_U_W]
 
-/-! ## Arith
+/-! ## Multiplications and Divisions
 
-The multiplications and divisions Arith proves chunk by chunk. `MUL_W` and the 32-bit divisions read
+`MUL_W` and the 32-bit divisions read
 the low 32 bits of their operands and sign-extend their result. -/
 
 /-! ### Multiplications -/
@@ -273,16 +259,23 @@ def divFlag (op b : ℕ) : ℕ :=
   if op = OP_DIVU ∨ op = OP_REMU ∨ op = OP_DIV ∨ op = OP_REM then (if b = 0 then 1 else 0)
   else if b % 2 ^ 32 = 0 then 1 else 0
 
-/-! ## Every modelled operation
+/-! ## Every Supported Operation -/
 
-What an operation computes and the flag it returns, dispatched on its op code to the AIR that proves
-it. The lemmas `opResult_of_…` pick out each AIR's part. -/
-
-/-- The external operations modelled so far. -/
-def modelledOps : List ℕ :=
+/-- The external supported operations. -/
+def supportedOps : List ℕ :=
   aluOps ++ wOps ++ [OP_PUBOUT] ++ mulOps ++ divOps ++ extOps
 
-/-- What operation `op` computes on 64-bit values, for the operations modelled so far. -/
+/-- The op codes ZisK reserves for internal operations. -/
+def internalOps : List ℕ := [OP_GT, OP_GT_W, OP_LT_ABS_NP, OP_LT_ABS_PN]
+
+/-- The operations an instruction may run. -/
+def instructionOps : List ℕ := supportedOps.filter (· ∉ internalOps)
+
+/-- An operation an instruction may run is supported. -/
+lemma mem_supportedOps_of_instructionOps {op : ℕ} (h : op ∈ instructionOps) : op ∈ supportedOps :=
+  (List.mem_filter.1 h).1
+
+/-- What operation `op` computes on 64-bit values, for the supported operations. -/
 def opResult (op a b : ℕ) : ℕ :=
   if op = OP_PUBOUT then b
   else if op ∈ aluOps then aluResult 64 op a b
@@ -299,7 +292,7 @@ def opFlag (op a b : ℕ) : ℕ :=
   else 0
 
 /-- On a multiplication, the operation computes `mulResult` and returns flag 0. -/
-theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
+lemma opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
     opResult op a b = mulResult op a b ∧ opFlag op a b = 0 := by
   simp only [mulOps, List.mem_cons, List.not_mem_nil, or_false] at h
   have h1 : ¬ op = OP_PUBOUT := by rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
@@ -313,7 +306,7 @@ theorem opResult_of_mul {op a b : ℕ} (h : op ∈ mulOps) :
   simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h5, h6, ite_false, and_self]
 
 /-- On a division, the operation computes `divResult` and returns `divFlag`. -/
-theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
+lemma opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
     opResult op a b = divResult op a b ∧ opFlag op a b = divFlag op b := by
   have h' := h
   simp only [divOps, List.mem_cons, List.not_mem_nil, or_false] at h'
@@ -327,8 +320,8 @@ theorem opResult_of_div {op a b : ℕ} (h : op ∈ divOps) :
     rcases h' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
   simp only [opResult, opFlag, h1, h2, h3, (not_or.1 h4).1, false_and, or_false, h, ite_false, ite_true, and_self]
 
-/-- On an operation of Binary Extension, the operation computes `extResult` and returns flag 0. -/
-theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
+/-- On a shift, sign extension or bit manipulation, the operation computes `extResult` and returns flag 0. -/
+lemma opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
     opResult op a b = extResult op a b ∧ opFlag op a b = 0 := by
   have h' := h
   simp only [extOps, List.mem_cons, List.not_mem_nil, or_false] at h'
@@ -356,7 +349,7 @@ theorem opResult_of_ext {op a b : ℕ} (h : op ∈ extOps) :
 
 /-- On a 64-bit binary operation, the operation computes `aluResult 64`, and returns it as its
 flag if it is a comparison. -/
-theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
+lemma opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
     opResult op a b = aluResult 64 op a b ∧
       opFlag op a b = if op ∈ cmpOps then aluResult 64 op a b else 0 := by
   have h' := h
@@ -376,7 +369,7 @@ theorem opResult_of_alu {op a b : ℕ} (h : op ∈ aluOps) :
 
 /-- On the 32-bit variant of a binary operation, the operation computes `wResult`, and returns
 it as its flag if it is a comparison. -/
-theorem opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
+lemma opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
     opResult (op + 0x10) a b = wResult op a b ∧
       opFlag (op + 0x10) a b = if op ∈ cmpOps then wResult op a b else 0 := by
   have h' := h
@@ -396,38 +389,13 @@ theorem opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
   by_cases hc : op ∈ cmpOps <;>
     simp only [opFlag, h4, hd, hc, false_or, wBase_add, e, h3, true_and, ite_true, ite_false]
 
-/-! ## The channel -/
+/-- The 64-bit comparisons, additions and bitwise operations are supported. -/
+lemma mem_supportedOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ supportedOps := by
+  simp [supportedOps, h]
 
-/-- What the operation computes, the flag it returns, and what it says about the public outputs. -/
-def OpSpec (publics : ℕ → ZMod p) (op : ZMod p) (a b c : ℕ) (flag : ZMod p) : Prop :=
-  c = opResult op.val a b ∧ flag = (opFlag op.val a b : ZMod p) ∧ OpPublic publics op.val a b
-
-/-- The 64-bit operations of Binary are modelled. -/
-theorem mem_modelledOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ modelledOps := by
-  simp [modelledOps, h]
-
-/-- Every modelled op code fits in a byte. -/
-theorem lt_of_mem_modelledOps {o : ℕ} (ho : o ∈ modelledOps) : o < 2 ^ 8 := by
+/-- Every supported op code fits in a byte. -/
+lemma lt_of_mem_supportedOps {o : ℕ} (ho : o ∈ supportedOps) : o < 2 ^ 8 := by
   revert o
   decide
-
-/-- What a modelled operation computes, read off its op code. -/
-theorem opSpec_iff (hp : 2 ^ 8 < p) {publics : ℕ → ZMod p} {o : ℕ} (ho : o ∈ modelledOps)
-    {a b c : ℕ} {flag : ZMod p} :
-    OpSpec publics (o : ZMod p) a b c flag ↔
-      c = opResult o a b ∧ flag = (opFlag o a b : ZMod p) ∧ OpPublic publics o a b := by
-  have := lt_of_mem_modelledOps ho
-  simp [OpSpec, val_natCast_of_lt (show o < p by omega)]
-
-/-- Operation messages `[op, a0, a1, b0, b1, c0, c1, flag]`: if the operation is modelled and its
-operands are 32-bit limbs, so is its result, and it is what the operation computes. -/
-def operation : Channel (ZMod p) where
-  name := "operation"
-  arity := 8
-  Predicate publics v :=
-    v[0].val ∈ modelledOps →
-      v[1].val < 2 ^ 32 → v[2].val < 2 ^ 32 → v[3].val < 2 ^ 32 → v[4].val < 2 ^ 32 →
-        v[5].val < 2 ^ 32 ∧ v[6].val < 2 ^ 32 ∧
-          OpSpec publics v[0] (limbs v[1] v[2]) (limbs v[3] v[4]) (limbs v[5] v[6]) v[7]
 
 end Zisk

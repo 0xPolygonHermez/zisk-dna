@@ -41,7 +41,7 @@ open PilLean.Utils
 
 open PilLean.Std
 
-/-! ## The columns `OFFSET` and `WIDTH` -/
+/-! ## The Columns `OFFSET` and `WIDTH` -/
 
 /-- `[l]:n`: the list `l`, `n` times. -/
 def rep (l : List ℕ) (n : ℕ) : List ℕ := (List.replicate n l).flatten
@@ -96,7 +96,7 @@ def OFFSET (i : ℕ) : ℕ := offsetCol.getD i 0
 /-- `WIDTH[i]`, 0 past the programs. -/
 def WIDTH (i : ℕ) : ℕ := widthCol.getD i 0
 
-/-! ## The lines -/
+/-! ## The Lines -/
 
 /-- The selectors of a line, before they are packed into `FLAGS`. -/
 structure MemAlignLine where
@@ -195,24 +195,24 @@ def DELTA_PC (i : ℕ) : ℤ := (memAlignLine i).deltaPc
 def DELTA_ADDR (i : ℕ) : ℕ := (memAlignLine i).deltaAddr
 
 /-- The selectors of every line are bits. -/
-theorem memAlignLine_bits : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).wr ≤ 1 ∧
+lemma memAlignLine_bits : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).wr ≤ 1 ∧
     (memAlignLine ℓ).reset ≤ 1 ∧ (memAlignLine ℓ).upToDown ≤ 1 ∧ (memAlignLine ℓ).downToUp ≤ 1 ∧
     (memAlignLine ℓ).nonAligned ≤ 1 := by
   decide +kernel
 
-/-! ## What the lines say -/
+/-! ## What the Lines Say -/
 
 /-- The programs take 188 lines, after the padding line 0. -/
-theorem psize_eq : psize = 188 := rfl
+lemma psize_eq : psize = 188 := rfl
 
 /-- `OFFSET` and `WIDTH` list a column for every line of the programs. -/
-theorem offsetCol_length : offsetCol.length = psize + 1 ∧ widthCol.length = psize + 1 := by
+lemma offsetCol_length : offsetCol.length = psize + 1 ∧ widthCol.length = psize + 1 := by
   decide +kernel
 
 /-- The entries of every line: a `PC` below the size of the ROM, a `DELTA_PC` within it, a
 `DELTA_ADDR` of 0 or 1, an offset below 8, a width of 0, 1, 2, 4 or 8, and its packed flags, below
 `2¹⁶`. -/
-theorem memAlignLine_bounds : ∀ i < MEM_ALIGN_ROM_SIZE,
+lemma memAlignLine_bounds : ∀ i < MEM_ALIGN_ROM_SIZE,
     PC i < MEM_ALIGN_ROM_SIZE ∧ -(MEM_ALIGN_ROM_SIZE : ℤ) < DELTA_PC i ∧
       DELTA_PC i < MEM_ALIGN_ROM_SIZE ∧ DELTA_ADDR i ≤ 1 ∧ OFFSET i < 8 ∧
       (WIDTH i = 0 ∨ WIDTH i = 1 ∨ WIDTH i = 2 ∨ WIDTH i = 4 ∨ WIDTH i = 8) ∧ FLAGS i < 2 ^ 16 := by
@@ -221,11 +221,11 @@ theorem memAlignLine_bounds : ∀ i < MEM_ALIGN_ROM_SIZE,
 /-- **A value line is not an aligned word.** On every line that gives the value of the access
 (`is_non_aligned_op`), the width is below 8, or the offset is not 0; and the bytes from the offset
 fit in two words. -/
-theorem memAlignLine_nonAligned : ∀ i < MEM_ALIGN_ROM_SIZE, (memAlignLine i).nonAligned = 1 →
+lemma memAlignLine_nonAligned : ∀ i < MEM_ALIGN_ROM_SIZE, (memAlignLine i).nonAligned = 1 →
     (WIDTH i < 8 ∨ OFFSET i ≠ 0) ∧ 0 < WIDTH i ∧ OFFSET i + WIDTH i ≤ 16 := by
   decide +kernel
 
-/-! ## How the lines chain
+/-! ## How the Lines Chain
 
 A program's first line has `PC = 0` and jumps by `DELTA_PC` to its own number; every other line has
 the number of the line before it as `PC`. So the line after line `ℓ`, whose `PC` is
@@ -234,19 +234,19 @@ the number of the line before it as `PC`. So the line after line `ℓ`, whose `P
 
 /-- A line with `PC = 0` starts a program (or is padding); any other line follows the line before
 it, its `PC`. -/
-theorem line_pc : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
+lemma line_pc : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
     (PC ℓ = 0 ∧ (memAlignLine ℓ).reset = 1) ∨ (PC ℓ + 1 = ℓ ∧ 1 ≤ PC ℓ) := by
   decide +kernel
 
 /-- After line `ℓ` comes a program's first line (`PC + DELTA_PC = 0`), or line `ℓ + 1`
 (`PC + DELTA_PC = ℓ`). -/
-theorem line_next : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (PC ℓ : ℤ) + DELTA_PC ℓ = 0 ∨
+lemma line_next : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (PC ℓ : ℤ) + DELTA_PC ℓ = 0 ∨
     ((PC ℓ : ℤ) + DELTA_PC ℓ = ℓ ∧ 1 ≤ ℓ ∧ ℓ + 1 < MEM_ALIGN_ROM_SIZE) := by
   decide +kernel
 
 /-- An aligned line (`sel_up_to_down` or `sel_down_to_up`) is a whole word: offset 0, width 8,
 not the value, one direction only. -/
-theorem line_aligned : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
+lemma line_aligned : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
     (memAlignLine ℓ).upToDown = 1 ∨ (memAlignLine ℓ).downToUp = 1 →
     OFFSET ℓ = 0 ∧ WIDTH ℓ = 8 ∧ (memAlignLine ℓ).nonAligned = 0 ∧
       (memAlignLine ℓ).upToDown + (memAlignLine ℓ).downToUp = 1 := by
@@ -254,19 +254,19 @@ theorem line_aligned : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
 
 /-- The value line: not aligned, its selectors one-hot at its offset, and `sel_w_lt8`, `sel_w_lt4`
 and `sel_w_lt2` on a read as the width says. -/
-theorem line_value : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).nonAligned = 1 →
+lemma line_value : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).nonAligned = 1 →
     (memAlignLine ℓ).upToDown = 0 ∧ (memAlignLine ℓ).downToUp = 0 ∧ (memAlignLine ℓ).reset = 0 ∧
       (∀ j < 8, selBit (memAlignLine ℓ) j = if j = OFFSET ℓ then 1 else 0) ∧
       0 < WIDTH ℓ ∧ (WIDTH ℓ < 8 ∨ OFFSET ℓ ≠ 0) := by
   decide +kernel
 
 /-- A line that is neither aligned nor the value is padding: no access. -/
-theorem line_none : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).nonAligned = 0 →
+lemma line_none : ∀ ℓ < MEM_ALIGN_ROM_SIZE, (memAlignLine ℓ).nonAligned = 0 →
     (memAlignLine ℓ).upToDown = 0 → (memAlignLine ℓ).downToUp = 0 →
     PC ℓ = 0 ∧ (PC ℓ : ℤ) + DELTA_PC ℓ = 0 := by
   decide +kernel
 
-/-! ## The programs, around their value line
+/-! ## The Programs, around Their Value Line
 
 The kind of a program shows on its value line `v`: whether it writes, and whether it ends there (one
 word) or goes on (two words). Each lemma gives the lines around `v`, for the access of width
@@ -281,7 +281,7 @@ instance (ℓ : ℕ) : Decidable (LineLast ℓ) := by unfold LineLast; infer_ins
 
 set_option synthInstance.maxSize 2048 in
 /-- **`RV`.** A read within one word: line `v - 1` reads it, passing on the bytes of the access. -/
-theorem line_rv : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
+lemma line_rv : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
     (memAlignLine v).wr = 0 → LineLast v →
     1 ≤ PC v ∧ DELTA_ADDR v = 0 ∧ OFFSET v + WIDTH v ≤ 8 ∧
       (WIDTH v = 1 ∨ WIDTH v = 2 ∨ WIDTH v = 4) ∧
@@ -294,7 +294,7 @@ theorem line_rv : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 �
 set_option synthInstance.maxSize 2048 in
 /-- **`RWV`.** A write within one word: line `v - 2` reads it, passing on the bytes the write
 keeps; line `v - 1` writes it, passing on the bytes it writes. -/
-theorem line_rwv : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
+lemma line_rwv : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
     (memAlignLine v).wr = 1 → LineLast v →
     2 ≤ v ∧ 1 ≤ PC v ∧ 1 ≤ PC (v - 1) ∧ DELTA_ADDR v = 0 ∧ DELTA_ADDR (v - 1) = 0 ∧
       OFFSET v + WIDTH v ≤ 8 ∧ (WIDTH v = 1 ∨ WIDTH v = 2 ∨ WIDTH v = 4) ∧
@@ -312,7 +312,7 @@ set_option synthInstance.maxSize 2048 in
 /-- **`RVR`.** A read across two words: line `v - 1` reads the first, passing on its bytes from the
 offset; line `v + 1` reads the second, at the next address, passing back its bytes below the end of
 the access. -/
-theorem line_rvr : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
+lemma line_rvr : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
     (memAlignLine v).wr = 0 → ¬ LineLast v →
     1 ≤ PC v ∧ v + 1 < MEM_ALIGN_ROM_SIZE ∧ DELTA_ADDR v = 0 ∧ 8 < OFFSET v + WIDTH v ∧
       OFFSET v < 8 ∧ WIDTH v ≤ 8 ∧
@@ -330,7 +330,7 @@ set_option synthInstance.maxSize 2048 in
 /-- **`RWVWR`.** A write across two words: lines `v - 2` and `v - 1` read and write the first,
 passing on the bytes below the offset and from it; lines `v + 1` and `v + 2` write and read the
 second, at the next address, passing back the bytes the access writes and those the write keeps. -/
-theorem line_rwvwr : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
+lemma line_rwvwr : ∀ v < MEM_ALIGN_ROM_SIZE, (memAlignLine v).nonAligned = 1 →
     (memAlignLine v).wr = 1 → ¬ LineLast v →
     2 ≤ v ∧ 1 ≤ PC v ∧ 1 ≤ PC (v - 1) ∧ v + 2 < MEM_ALIGN_ROM_SIZE ∧ DELTA_ADDR v = 0 ∧
       DELTA_ADDR (v - 1) = 0 ∧ 8 < OFFSET v + WIDTH v ∧ OFFSET v < 8 ∧ WIDTH v ≤ 8 ∧
@@ -361,7 +361,7 @@ def progOffs (v : ℕ) : List ℤ :=
 set_option synthInstance.maxSize 2048 in
 /-- **Every aligned line has a value line.** An aligned line is in the program of a value line
 within two lines of it, and the lines between follow each other. -/
-theorem line_owner : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
+lemma line_owner : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
     (memAlignLine ℓ).upToDown = 1 ∨ (memAlignLine ℓ).downToUp = 1 →
     ((memAlignLine (ℓ + 1)).nonAligned = 1 ∧ ¬ LineLast ℓ ∧ -1 ∈ progOffs (ℓ + 1)) ∨
     ((memAlignLine (ℓ + 2)).nonAligned = 1 ∧ ¬ LineLast ℓ ∧ ¬ LineLast (ℓ + 1) ∧
@@ -374,12 +374,12 @@ theorem line_owner : ∀ ℓ < MEM_ALIGN_ROM_SIZE,
 set_option synthInstance.maxSize 2048 in
 /-- **An aligned line has one value line.** Of two value lines at most four lines apart, no line
 is in both programs. -/
-theorem line_owner_unique : ∀ v < MEM_ALIGN_ROM_SIZE, ∀ d ∈ [1, 2, 3, 4],
+lemma line_owner_unique : ∀ v < MEM_ALIGN_ROM_SIZE, ∀ d ∈ [1, 2, 3, 4],
     (memAlignLine v).nonAligned = 1 → (memAlignLine (v + d)).nonAligned = 1 →
     ∀ δ ∈ progOffs v, ∀ δ' ∈ progOffs (v + d), (v : ℤ) + δ ≠ ((v + d : ℕ) : ℤ) + δ' := by
   decide +kernel
 
-/-! ## The layout, as ZisK's witness computes it
+/-! ## The Layout, as ZisK's Witness Computes It
 
 ZisK's witness generator (`mem_align_rom_sm.rs`) finds the first line of the program for an access
 by counting the lines before it: `memAlignFirstLine` transcribes it. The ROM agrees: that line
@@ -412,7 +412,7 @@ def valueLineOffset (k : ℕ) : ℕ := if k = 1 ∨ k = 3 then 2 else 1
 /-- **The layout of the ROM.** For every program and every offset and width it serves, the line
 ZisK's witness starts it on starts a program, and its value line serves that offset and width,
 writing if the program does. -/
-theorem memAlignLine_layout : ∀ k < 4, ∀ off < 8, ∀ w ∈ possibleWidths (decide (k < 2)) off,
+lemma memAlignLine_layout : ∀ k < 4, ∀ off < 8, ∀ w ∈ possibleWidths (decide (k < 2)) off,
     (memAlignLine (memAlignFirstLine k off w)).reset = 1 ∧
       (memAlignLine (memAlignFirstLine k off w + valueLineOffset k)).nonAligned = 1 ∧
       OFFSET (memAlignFirstLine k off w + valueLineOffset k) = off ∧
@@ -421,7 +421,7 @@ theorem memAlignLine_layout : ∀ k < 4, ∀ off < 8, ∀ w ∈ possibleWidths (
         if k = 1 ∨ k = 3 then 1 else 0 := by
   decide +kernel
 
-/-! ## The channel -/
+/-! ## The Channel -/
 
 variable {p : ℕ}
 
@@ -434,14 +434,14 @@ def memAlignRom : Channel (ZMod p) where
     v[1] = (DELTA_PC i : ZMod p) ∧ v[2] = (DELTA_ADDR i : ZMod p) ∧ v[3] = (OFFSET i : ZMod p) ∧
     v[4] = (WIDTH i : ZMod p) ∧ v[5] = (FLAGS i : ZMod p)
 
-/-! ## Looking up the ROM -/
+/-! ## Looking Up the ROM -/
 
 /-- `lookup_assumes(MEMORY_ALIGN_ROM_ID, [pc, delta_pc, delta_addr, offset, width, flags])` -/
 @[simp] def memAlignRomLookup (pc deltaPc deltaAddr offset width flags : Expr) : BusTerm :=
   lookupAssumes MEMORY_ALIGN_ROM_BUS_ID [pc, deltaPc, deltaAddr, offset, width, flags]
 
 /-- What a lookup lets its AIR assume: its message is a line of the ROM. -/
-theorem memAlignRomLookup_guarantees {channels : Channels (ZMod p)}
+lemma memAlignRomLookup_guarantees {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     {pc deltaPc deltaAddr offset width flags : Expr} {env : Env (ZMod p)} {i : ℕ}
     {publics : ℕ → ZMod p}
@@ -455,7 +455,7 @@ theorem memAlignRomLookup_guarantees {channels : Channels (ZMod p)}
     BusTerm.assumes_guarantees (t := memAlignRomLookup ..) h_rom rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
-theorem memAlignRomLookup_requirements {channels : Channels (ZMod p)}
+lemma memAlignRomLookup_requirements {channels : Channels (ZMod p)}
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw)
     (pc deltaPc deltaAddr offset width flags : Expr) (env : Env (ZMod p)) (i : ℕ)
     {publics : ℕ → ZMod p} :
@@ -463,7 +463,7 @@ theorem memAlignRomLookup_requirements {channels : Channels (ZMod p)}
       (channels MEMORY_ALIGN_ROM_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := memAlignRomLookup ..) h_rom rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- The ROM: line `i` on row `i`, each pushed with the multiplicity the prover chooses. -/
 def memAlignRomAir : Air where
@@ -481,11 +481,11 @@ def memAlignRomAir : Air where
 
 /-- The ROM is sound in every system that gives its bus the meaning `memAlignRom`: row `i` pushes
 line `i`, whatever its multiplicity. -/
-theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
+theorem memAlignRomAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) :
-    memAlignRomAir.Soundness channels [] fun _ _ => True := by
+    memAlignRomAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, memAlignRomAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_rom rfl rfl
@@ -494,16 +494,16 @@ theorem memAlignRomAir_soundness (channels : Channels (ZMod p))
     refine ⟨i, hi, ?_⟩
     simp [memAlignRom, BusTerm.msgOn, Air.env, r]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, memAlignRomAir] at hx
   · intros
     trivial
 
 /-- The ROM as a formal AIR of any system that gives its bus the meaning `memAlignRom`. -/
-def memAlignRomFormal (channels : Channels (ZMod p))
-    (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) : FormalAir (ZMod p) channels where
+def memAlignRomFormal (channels : Channels (ZMod p)) {commitment : Commitment}
+    (h_rom : channels MEMORY_ALIGN_ROM_BUS_ID = memAlignRom.toRaw) : FormalAir (ZMod p) channels commitment where
   air := memAlignRomAir
-  guaranteeBuses := []
-  soundness := memAlignRomAir_soundness channels h_rom
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    memAlignRomAir_soundness channels rank h_rom
 
 end Zisk

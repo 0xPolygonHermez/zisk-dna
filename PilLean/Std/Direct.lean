@@ -1,7 +1,7 @@
 import PilLean.IR.Air
 
 /-!
-# Direct updates
+# Direct Updates
 -/
 
 namespace PilLean.Std

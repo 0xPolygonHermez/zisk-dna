@@ -8,7 +8,7 @@ Everything in the repository builds up to one theorem. If the verifier accepts t
 
 {{decl Zisk.ziskSystem_run}}
 
-The hypotheses are few. The program must be valid ([[Zisk.Program.Valid]]: its instructions sit at distinct addresses and use only modelled operations). The field must be large enough for the row counts the prover uses: `M · 2³⁹ + 2⁴⁰ < p` for `M` rows per Mem instance.
+The hypotheses are few. The program must be valid ([[Zisk.Program.Valid]]: its instructions sit at distinct addresses and use only supported operations that are instructions). The field must be large enough for the row counts the prover uses: `M · 2³⁹ + 2⁴⁰ < p` for `M` rows per Mem instance.
 
 The theorem depends only on Lean's three standard axioms ([`propext`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=propext#doc), [`Classical.choice`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=Classical.choice#doc), [`Quot.sound`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=Quot.sound#doc)).
 
@@ -62,12 +62,12 @@ A proof in Lean removes the need to trust the proof, but not the statement. You 
 
 [The Statement, Unfolded](#statement) walks through each group and lists the exact definitions involved.
 
-## How the Proof is Put Together
+## How the Proof Is Put Together
 
 The proof follows the order in which the facts become available.
 
 1. **Each AIR is sound on its own.** For every AIR there is a theorem like [[Zisk.mainAir_soundness]]: whenever an instance satisfies its constraints, and what it assumes from other AIRs is true, what it proves to other AIRs is true. See [The Framework](#framework).
-2. **The AIRs compose.** The system is *ordered*: no AIR relies on a fact that it, or a later AIR, establishes. Under that condition local soundness becomes global ([[PilLean.FormalSystem.soundness]]), so in an accepted proof every bus carries true messages.
+2. **The AIRs compose.** The system *ranks* every message, and each AIR proves its facts only from facts of lower rank ([[Zisk.ziskRank]]): the tables at 0, the operations at 1, the multiplications and divisions, which use Binary's comparisons, at 2. Under that condition local soundness becomes global ([[PilLean.FormalSystem.soundness]]), so in an accepted proof every bus carries true messages.
 3. **Counting chains the segments.** Main and Mem run in segments. Counting messages on their continuation buses shows the segments form a single chain from the start ([[PilLean.chain_of_counts]], [[Zisk.ziskSystem_segments]]). See [Arguments on Lists](#arguments) and [The ZisK System](#system). <!-- On *counted* buses, such as memory and continuations, what is pushed is exactly what is pulled ([[PilLean.FormalSystem.matched]]). -->
 4. **Mem holds a valid log.** Mem's accesses, chained, form one memory log sorted by address and step ([[Zisk.ziskSystem_memLog]]). No address repeats a step ([[PilLean.steps_distinct]]). See [Memory](#memory).
 5. **The memory bus resolves.** Every access Main makes is a tree of MemAlign and MemAlignByte operations whose leaves are words Mem holds ([[Zisk.ziskSystem_resolve]]). Operations that feed only each other cannot write ([[PilLean.closed_no_store]]).
@@ -75,7 +75,7 @@ The proof follows the order in which the facts become available.
 
 The following graph shows how the main theorems depend on each other. An arrow from A to B means B's proof uses A, possibly through lemmas that are not shown.
 
-{{graph PilLean.FormalSystem.soundness PilLean.FormalSystem.matched Zisk.ziskSystem_ordered Zisk.mainAir_soundness Zisk.memAir_soundness Zisk.memAlignAir_soundness Zisk.memAlignByteAir_soundness PilLean.chain_of_counts Zisk.ziskSystem_segments PilLean.steps_distinct Zisk.ziskSystem_memLog PilLean.resolve Zisk.ziskSystem_resolve Zisk.load_tree Zisk.store_tree PilLean.reads_of_rows Zisk.run_of_rows Zisk.ziskSystem_run}}
+{{graph PilLean.FormalSystem.soundness PilLean.FormalSystem.matched Zisk.mainAir_soundness Zisk.memAir_soundness Zisk.memAlignAir_soundness Zisk.memAlignByteAir_soundness PilLean.chain_of_counts Zisk.ziskSystem_segments PilLean.steps_distinct Zisk.ziskSystem_memLog PilLean.resolve Zisk.ziskSystem_resolve Zisk.load_tree Zisk.store_tree PilLean.reads_of_rows Zisk.run_of_rows Zisk.ziskSystem_run}}
 
 <!-- ## What is Covered
 

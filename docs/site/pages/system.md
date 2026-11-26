@@ -1,6 +1,6 @@
 # The ZisK System
 
-The ZisK system assembles the pieces: it gives every bus a meaning, lists the AIRs in an order that the framework accepts, and adds the global terms. Each AIR is proved sound in its own file, for any channel assignment that gives its buses their meanings; the system fixes one assignment and checks it.
+The ZisK system assembles the pieces: it gives every bus a meaning, ranks every message, lists the AIRs, and adds the global terms. Each AIR is proved sound in its own file, for any channel assignment that gives its buses their meanings; the system fixes one assignment and checks it.
 
 ## The Buses
 
@@ -18,22 +18,24 @@ The ZisK system assembles the pieces: it gives every bus a meaning, lists the AI
 | Main continuation | 1000 | **counted** | Main, global start | Main, global end |
 | Mem continuation | 11 | **counted** | Mem, global start | Mem |
 
-The assignment is [[Zisk.channel]]. On the operation bus, a message promises something only for an operation that is modelled ([[Zisk.modelledOps]]) and whose operands are 32-bit limbs.
+The assignment is [[Zisk.channel]]. On the operation bus, a message promises something only for an operation that is supported ([[Zisk.supportedOps]]) and whose operands are 32-bit limbs.
 <!-- An AIR that might push an unmodelled operation has nothing to prove about it until that operation is modelled. -->
 
 {{decl Zisk.operation source}}
 
-## The AIRs, in Order
+## The AIRs and Their Ranks
 
-The framework needs an order in which no AIR relies on a fact that it, or a later AIR, establishes ([[Zisk.ziskSystem_ordered]]). Providers come first:
+The framework needs a rank on messages under which every AIR proves its facts from facts of lower rank only. The order of the AIRs in the list does not matter. The AIRs are:
 
-1. **Tables.** Five range tables, the dual byte table, the binary and binary extension tables, the arithmetic table and range table, and the ROM. They rely on nothing; every row they push is true by construction.
-2. **Operations.** [[Zisk.binaryAddAir]] (64-bit additions), [[Zisk.binaryAir]] (comparisons, bitwise operations, `SH*ADD`, min/max, and the 32-bit variants, byte by byte), [[Zisk.binaryExtensionAir]] (shifts, rotations, bit operations, sign extensions, counts) and [[Zisk.arithAir]] (multiplications and divisions in 16-bit chunks). Arith relies on Binary's comparisons to check a remainder against its divisor, so it comes after Binary; the order is per message, which lets it prove multiplications on the same bus.
+1. **Tables.** Five range tables, the dual byte table, the binary and binary extension tables, the arithmetic table and range table, and the ROM. They rely on nothing; every row they push is true by construction. The ROM's columns are cached: on instances that open the commitment of `prog` ([[Zisk.Program.romCommitment]]), it pushes rows of `prog` ([[Zisk.romAir_soundness]]). The verifier holds that commitment, so the system does not depend on the program ([[Zisk.ziskSystem_system]]).
+2. **Operations.** [[Zisk.binaryAddAir]] (64-bit additions), [[Zisk.binaryAir]] (comparisons, bitwise operations, `SH*ADD`, min/max, and the 32-bit variants, byte by byte), [[Zisk.binaryExtensionAir]] (shifts, rotations, bit operations, sign extensions, counts) and [[Zisk.arithAir]] (multiplications and divisions in 16-bit chunks). They prove operations from their tables and ranges. Arith also relies on Binary's comparisons to check a remainder against its divisor, on the same bus where it proves multiplications ([[Zisk.ArithRanks]]).
 3. **Mem**. The memory log, with `M` rows per instance.
 4. **Main**. The main processor, with `N` rows per instance. It relies on the operation bus and the ROM, and counts the memory and continuation buses.
 5. **MemAlignByte**, **MemAlign's ROM** and **MemAlign**. They are the relays of the memory bus.
 
-{{decl Zisk.ziskSystem_ordered}}
+The rank follows the providers: every message off the operation bus (tables, ROM, ranges) has rank 0, an operation rank 1, and a multiplication or division rank 2, above the comparisons Arith uses ([[Zisk.ziskRank]]). Mem, Main and the relays need nothing of the rank: what they push follows from their constraints, or is counted rather than predicated.
+
+{{decl Zisk.ziskRank}}
 
 ## What Each AIR Proves
 

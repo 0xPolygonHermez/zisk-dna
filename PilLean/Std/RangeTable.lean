@@ -4,11 +4,11 @@ import PilLean.Security.BusTerm
 import PilLean.Std.RangeCheck
 
 /-!
-# Range tables
+# Range Tables
 
 What a range bus means, and the generic table AIR that proves any range.
 
-```
+```pil
 airtemplate RangeTable(const int N, const int min, const int max) {
     col fixed RANGE = [min..max-1, max...];
     col witness mul;
@@ -38,17 +38,17 @@ def withRanges (other : ℕ → Channel (ZMod p)) (busId : ℕ) : Channel (ZMod 
   else other busId
 
 /-- `withRanges` gives the bus ID of `[min, max]` the range channel of `[min, max]`. -/
-@[simp] theorem withRanges_rangeBusId (other : ℕ → Channel (ZMod p)) (min max : ℕ) :
+@[simp] lemma withRanges_rangeBusId (other : ℕ → Channel (ZMod p)) (min max : ℕ) :
     withRanges other (rangeBusId min max) = rangeChannel min max := by
   simp [withRanges, le_rangeBusId]
 
 /-- `withRanges` gives a bus ID below `RANGE_BUS_ID_BASE` the channel `other` gives it. -/
-theorem withRanges_of_lt (other : ℕ → Channel (ZMod p)) {busId : ℕ}
+lemma withRanges_of_lt (other : ℕ → Channel (ZMod p)) {busId : ℕ}
     (h : busId < RANGE_BUS_ID_BASE) : withRanges other busId = other busId := by
   simp [withRanges, Nat.not_le.2 h]
 
 /-- What a range check lets its AIR assume: the checked value is in the range. -/
-theorem rangeCheck_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
+lemma rangeCheck_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     {e : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((rangeCheck e min max).eval env i).Guarantees (channels (rangeCheck e min max).busId)
@@ -57,7 +57,7 @@ theorem rangeCheck_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
   simpa [rangeChannel] using BusTerm.assumes_guarantees h_channel rfl (by simp) rfl g
 
 /-- A range check is a pull: it adds no requirement. -/
-theorem rangeCheck_requirements {min max : ℕ} {channels : Channels (ZMod p)}
+lemma rangeCheck_requirements {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (e : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((rangeCheck e min max).eval env i).Requirements (channels (rangeCheck e min max).busId)
@@ -65,7 +65,7 @@ theorem rangeCheck_requirements {min max : ℕ} {channels : Channels (ZMod p)}
   BusTerm.assumes_requirements h_channel rfl (by simp)
 
 /-- What a range check with a selector lets its AIR assume where the selector is 1. -/
-theorem rangeCheck_guarantees_sel {min max : ℕ} {channels : Channels (ZMod p)}
+lemma rangeCheck_guarantees_sel {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     {e sel : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (hsel : sel.eval env i = 1)
@@ -75,7 +75,7 @@ theorem rangeCheck_guarantees_sel {min max : ℕ} {channels : Channels (ZMod p)}
   simpa [rangeChannel] using BusTerm.assumes_guarantees h_channel rfl (by simpa using hsel) rfl g
 
 /-- A range check whose selector is 0 or 1 is a pull: it adds no requirement. -/
-theorem rangeCheck_requirements_sel {min max : ℕ} {channels : Channels (ZMod p)}
+lemma rangeCheck_requirements_sel {min max : ℕ} {channels : Channels (ZMod p)}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (e sel : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p}
     (hsel : sel.eval env i = 0 ∨ sel.eval env i = 1) :
@@ -87,7 +87,7 @@ theorem rangeCheck_requirements_sel {min max : ℕ} {channels : Channels (ZMod p
 def rangeValue (min max i : ℕ) : ℕ := min + Min.min i (max - min)
 
 /-- When `min ≤ max`, the value of `RANGE` on every row is in `[min, max]`. -/
-theorem rangeValue_mem {min max : ℕ} (h : min ≤ max) (i : ℕ) :
+lemma rangeValue_mem {min max : ℕ} (h : min ≤ max) (i : ℕ) :
     min ≤ rangeValue min max i ∧ rangeValue min max i ≤ max := by
   simp only [rangeValue]
   omega
@@ -102,11 +102,13 @@ def rangeTableAir (min max N : ℕ) : Air where
 
 /-- The table is sound in every system that gives its bus the range's meaning. -/
 theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
+    (rank : Rank (ZMod p))
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
     (h_le : min ≤ max) (hp : max < p) :
-    (rangeTableAir min max N).Soundness channels [] fun _ _ => True := by
+    (rangeTableAir min max N).Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · -- each row's push needs nothing: its value is in the range by construction
+    intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, rangeTableAir] at hx
     subst hx
     show Interaction.Requirements (channels (rangeBusId min max)) _ _
@@ -118,17 +120,17 @@ theorem rangeTableAir_soundness (min max N : ℕ) (channels : Channels (ZMod p))
     have hlt : rangeValue min max i < p := by omega
     simp [BusTerm.eval, Channel.toRaw, rangeChannel, Interaction.msgVector, Air.env, r,
       Nat.mod_eq_of_lt hlt, hmem]
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, rangeTableAir] at hx
   · intros
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the range's meaning. -/
-def rangeTableFormal (min max N : ℕ) (channels : Channels (ZMod p))
+def rangeTableFormal (min max N : ℕ) (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
-    (h_le : min ≤ max) (hp : max < p) : FormalAir (ZMod p) channels where
+    (h_le : min ≤ max) (hp : max < p) : FormalAir (ZMod p) channels commitment where
   air := rangeTableAir min max N
-  guaranteeBuses := []
-  soundness := rangeTableAir_soundness min max N channels h_channel h_le hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    rangeTableAir_soundness min max N channels rank h_channel h_le hp
 
 end PilLean.Std

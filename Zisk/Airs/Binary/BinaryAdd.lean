@@ -3,7 +3,7 @@ import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
 import PilLean.Security.Air
 import PilLean.Std.RangeTable
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import PilLean.Utils.ZMod
 
 /-!
@@ -84,7 +84,7 @@ def binaryAddAir : Air where
 
 /-- The arithmetic of one row: two limb additions with a carry chain, over 16-bit chunks, add
 modulo 2⁶⁴. -/
-theorem add64 {a0 a1 b0 b1 l0 h0 l1 h1 k0 k1 : ZMod p}
+lemma add64 {a0 a1 b0 b1 l0 h0 l1 h1 k0 k1 : ZMod p}
     (hk0 : k0 * (1 - k0) = 0) (hk1 : k1 * (1 - k1) = 0)
     (e0 : a0 + b0 = k0 * 2 ^ 32 + h0 * 2 ^ 16 + l0)
     (e1 : a1 + b1 + k0 = k1 * 2 ^ 32 + h1 * 2 ^ 16 + l1)
@@ -128,15 +128,25 @@ theorem add64 {a0 a1 b0 b1 l0 h0 l1 h1 k0 k1 : ZMod p}
   simp only [limbs, v0, v1]
   omega
 
+/-- What BinaryAdd needs of the rank: the 16-bit ranges below the operations. -/
+def BinaryAddRanks (rank : Rank (ZMod p)) : Prop :=
+  ∀ m m', rank (rangeBusId 0 (2 ^ 16 - 1)) m < rank OPERATION_BUS_ID m'
+
 /-- BinaryAdd is sound in every system that gives the operation bus and the 16-bit range bus
-their meanings. -/
-theorem binaryAddAir_soundness (channels : Channels (ZMod p))
+their meanings, for any rank that meets `BinaryAddRanks`. -/
+theorem binaryAddAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
-    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) :
-    binaryAddAir.Soundness channels [rangeBusId 0 (2 ^ 16 - 1)] fun _ _ => True := by
+    (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw)
+    (h_rank : BinaryAddRanks rank) :
+    binaryAddAir.Soundness channels rank fun _ _ => True := by
   open BinaryAdd in
   apply Air.soundness_of_rows
-  · intro publics inst hc hg i hi x hx
+  · intro publics inst hc i hi x hx hg
+    simp [Air.rowInteractions, Air.rowTerms, binaryAddAir, padding, proveAdd] at hx
+    rcases hx with rfl | rfl | rfl | rfl | rfl
+    -- the range checks are pulls, with no requirement
+    any_goals (exact rangeCheck_requirements h_range _ _ _)
+    -- the addition, from the range checks below it
     have r : rowAt (2 ^ 21) i 0 = i := rowAt_zero hi
     have r' : rowAt 2097152 i 0 = i := rowAt_zero hi
     -- the row's constraints
@@ -151,14 +161,10 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     have range (j : ℕ) (hj : j < 4) : (inst.witness (4 + j) i).val < 2 ^ 16 := by
       have g := rangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
         (t := rangeCheck (cChunks j) 0 (2 ^ 16 - 1))
-        (by interval_cases j <;> simp [Air.rowTerms, binaryAddAir]) (by simp) hi)
+        (by interval_cases j <;> simp [Air.rowTerms, binaryAddAir]) hi (h_rank _ _))
       simp [Air.env, cChunks, rowAt_zero hi] at g
       omega
-    simp [Air.rowInteractions, Air.rowTerms, binaryAddAir, padding, proveAdd] at hx
-    rcases hx with rfl | rfl | rfl | rfl | rfl
-    -- the range checks are pulls, with no requirement
-    any_goals (exact rangeCheck_requirements h_range _ _ _)
-    -- the addition: its requirement is the arithmetic of `add64`
+    -- its requirement is the arithmetic of `add64`
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
@@ -170,11 +176,11 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     norm_num at this ⊢
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd : OP_ADD ∈ aluOps := by simp [aluOps]
-    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
       ⟨?_, ?_, opPublic_of_ne (by simp [opcodes])⟩⟩
     · rw [this.2.2, (opResult_of_alu hadd).1]; simp [aluResult, opcodes]
     · rw [(opResult_of_alu hadd).2]; simp [cmpOps, opcodes]
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryAddAir, padding, proveAdd] at hx
     subst hx
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
@@ -184,27 +190,21 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p))
     intro _
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd := opResult_of_alu (op := OP_ADD) (a := 0) (b := 0) (by simp [aluOps])
-    exact (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+    exact (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
       ⟨by rw [hadd.1]; simp [aluResult, opcodes], by rw [hadd.2]; simp [cmpOps, opcodes],
         opPublic_of_ne (by simp [opcodes])⟩
   · intros
     trivial
 
-/-- BinaryAdd relies on the range bus only: it does not use the guarantee of its padding term.
-It adds requirements to the operation bus only: its range checks are pulls. -/
-def binaryAddFormal (channels : Channels (ZMod p))
+/-- BinaryAdd: it needs `BinaryAddRanks` of the rank. It never uses the guarantee of its padding
+term. -/
+def binaryAddFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_range : channels (rangeBusId 0 (2 ^ 16 - 1)) = (rangeChannel 0 (2 ^ 16 - 1)).toRaw) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := binaryAddAir
-  guaranteeBuses := [rangeBusId 0 (2 ^ 16 - 1)]
-  soundness := binaryAddAir_soundness channels h_op h_range
-  requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ i _
-    simp only [binaryAddAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl
-    any_goals (exact rangeCheck_requirements h_range _ _ _)
-    all_goals simp [BinaryAdd.proveAdd, BinaryAdd.padding] at hQ)
+  ranks := BinaryAddRanks
+  soundness rank h := Air.soundness_of_cached_nil rfl <|
+    binaryAddAir_soundness channels rank h_op h_range h
 
 end Zisk

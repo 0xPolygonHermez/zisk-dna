@@ -13,7 +13,7 @@ of bytes.
 namespace PilLean.Utils
 
 /-- Xor of two numbers split at bit `k`: the low and high parts are xored separately. -/
-theorem xor_split {k a b a' b' : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ k) :
+lemma xor_split {k a b a' b' : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ k) :
     (a + 2 ^ k * a') ^^^ (b + 2 ^ k * b') = (a ^^^ b) + 2 ^ k * (a' ^^^ b') := by
   have hk : 0 < 2 ^ k := Nat.two_pow_pos k
   have mod (x y : ℕ) (hx : x < 2 ^ k) : (x + 2 ^ k * y) % 2 ^ k = x := by
@@ -25,7 +25,7 @@ theorem xor_split {k a b a' b' : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ k) :
     div b b' hb]
 
 /-- And of two numbers split at bit `k`: the low and high parts are anded separately. -/
-theorem and_split {k a b a' b' : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ k) :
+lemma and_split {k a b a' b' : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ k) :
     (a + 2 ^ k * a') &&& (b + 2 ^ k * b') = (a &&& b) + 2 ^ k * (a' &&& b') := by
   have hk : 0 < 2 ^ k := Nat.two_pow_pos k
   have mod (x y : ℕ) (hx : x < 2 ^ k) : (x + 2 ^ k * y) % 2 ^ k = x := by
@@ -40,7 +40,7 @@ theorem and_split {k a b a' b' : ℕ} (ha : a < 2 ^ k) (hb : b < 2 ^ k) :
 
 /-- Comparing `a · M + x` with `b · M + y`, where `x, y < M`, is comparing `a` with `b`, and `x`
 with `y` when `a = b`. -/
-theorem lex_lt {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
+lemma lex_lt {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
     a * M + x < b * M + y ↔ a < b ∨ (a = b ∧ x < y) := by
   rcases lt_trichotomy a b with h | rfl | h
   · have := Nat.mul_le_mul_right M (Nat.succ_le_of_lt h)
@@ -56,7 +56,7 @@ theorem lex_lt {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
     · rintro (h' | ⟨h', _⟩) <;> omega
 
 /-- `a · M + x = b · M + y`, where `x, y < M`, exactly when `a = b` and `x = y`. -/
-theorem lex_eq {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
+lemma lex_eq {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
     a * M + x = b * M + y ↔ a = b ∧ x = y := by
   constructor
   · intro h
@@ -74,7 +74,7 @@ bytes differ. -/
 def neStep (a b cin : ℕ) : ℕ := if cin = 0 ∧ a = b then 0 else 1
 
 /-- A less-than step adds a higher digit to the comparison. -/
-theorem ltStep_lex {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
+lemma ltStep_lex {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
     ltStep a b (if x < y then 1 else 0) = if a * M + x < b * M + y then 1 else 0 := by
   simp only [lex_lt hx hy]
   unfold ltStep
@@ -84,7 +84,7 @@ theorem ltStep_lex {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
   · simp [h.ne', Nat.not_lt.2 h.le]
 
 /-- A not-equal step adds a higher digit to the comparison. -/
-theorem neStep_lex {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
+lemma neStep_lex {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
     neStep a b (if x = y then 0 else 1) = if a * M + x = b * M + y then 0 else 1 := by
   simp only [lex_eq hx hy]
   unfold neStep
@@ -93,11 +93,11 @@ theorem neStep_lex {M a b x y : ℕ} (hx : x < M) (hy : y < M) :
 /-! ## Complements -/
 
 /-- The bitwise complement of a byte is `255` minus it. -/
-theorem xor_255 {b : ℕ} (hb : b < 2 ^ 8) : b ^^^ 255 = 255 - b := by
+lemma xor_255 {b : ℕ} (hb : b < 2 ^ 8) : b ^^^ 255 = 255 - b := by
   have h : ∀ x : Fin 256, x.val ^^^ 255 = 255 - x.val := by decide +kernel
   exact h ⟨b, hb⟩
 
-/-! ## Comparing an absolute value: `|a| < b` for a negative `a`
+/-! ## Comparing an Absolute Value: `|a| < b` for a Negative `a`
 
 The table compares `-a`, the two's complement of `a`, with `b`, byte by byte. The negation
 `(~a) + 1` carries from the low byte up just as the comparison does, so both carries travel
@@ -114,7 +114,7 @@ def npState (M x y : ℕ) : ℕ :=
   (if (M - x) % M < y then 1 else 0) + 2 * (if x = 0 then 1 else 0)
 
 /-- A step of the chain adds a higher digit. -/
-theorem npStep_lex {M a b x y : ℕ} (ha : a < 2 ^ 8) (hb : b < 2 ^ 8) (hx : x < M) (hy : y < M) :
+lemma npStep_lex {M a b x y : ℕ} (ha : a < 2 ^ 8) (hb : b < 2 ^ 8) (hx : x < M) (hy : y < M) :
     npStep a b (npState M x y) = npState (2 ^ 8 * M) (a * M + x) (b * M + y) := by
   have hM : 0 < M := by omega
   have haM := Nat.mul_le_mul_right M (show a ≤ 255 by omega)
@@ -171,7 +171,7 @@ theorem npStep_lex {M a b x y : ℕ} (ha : a < 2 ^ 8) (hb : b < 2 ^ 8) (hx : x <
     rw [e4, e5, ltStep_lex (a := 255 - a) (b := b) (show M - x < M by omega) hy, e7, Nat.mul_zero,
       Nat.add_zero]
 
-/-! ## Signed comparison -/
+/-! ## Signed Comparison -/
 
 /-- A 64-bit number as a signed integer, in two's complement. -/
 def toSigned64 (n : ℕ) : ℤ := if n < 2 ^ 63 then n else n - 2 ^ 64
@@ -180,7 +180,7 @@ def toSigned64 (n : ℕ) : ℤ := if n < 2 ^ 63 then n else n - 2 ^ 64
 def toSignedW (w n : ℕ) : ℤ := if n < 2 ^ (w - 1) then n else n - 2 ^ w
 
 /-- On 64 bits, `toSignedW` is `toSigned64`. -/
-theorem toSignedW_64 : toSignedW 64 = toSigned64 := by
+lemma toSignedW_64 : toSignedW 64 = toSigned64 := by
   funext n; simp [toSignedW, toSigned64]
 
 /-- The sign bit of a byte. -/

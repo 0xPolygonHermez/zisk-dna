@@ -4,7 +4,7 @@ import Mathlib.Logic.Function.Iterate
 import Zisk.Correct
 
 /-!
-# Running a program
+# Running a Program
 
 Tools to prove what a concrete program outputs. The machine's program counter is a field element,
 so its run does not compute for a generic `p`. Over the naturals it does: `stepNat` is the same
@@ -42,7 +42,7 @@ def Program.atNat (prog : Program) (pc : ℕ) : Instr :=
     8⟩
 
 /-- With addresses below `p`, the instruction at `pc` is the one at the natural number `pc`. -/
-theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)
+lemma Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)
     {pc : ℕ} (hpc : pc < p) : prog.at (pc : ZMod p) = prog.atNat pc := by
   have h : (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) =
       (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) := by
@@ -55,7 +55,7 @@ theorem Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.add
   rw [h]
   rfl
 
-/-! ## The run over the naturals -/
+/-! ## The Run over the Naturals -/
 
 /-- A state of the machine over the naturals: the program counter, the last result, and the
 memory, as the values written to it at their byte addresses, with their widths, latest first. -/
@@ -81,7 +81,7 @@ def Instr.storeNat (ins : Instr) (a : ℕ) (l : List (ℕ × ℕ × ℕ)) (c : �
   else if ins.storeInd then (indAddr a ins.storeIndOffset, c, ins.indWidth) :: l else l
 
 /-- Storing over the naturals is storing. -/
-theorem Instr.memGet_storeNat (ins : Instr) (a : ℕ) (l : List (ℕ × ℕ × ℕ)) (c : ℕ) :
+lemma Instr.memGet_storeNat (ins : Instr) (a : ℕ) (l : List (ℕ × ℕ × ℕ)) (c : ℕ) :
     memGet (ins.storeNat a l c) = ins.store a (memGet l) c := by
   funext x
   unfold Instr.storeNat Instr.store
@@ -113,7 +113,7 @@ def boot : NState := ⟨BOOT_ADDR, 0, []⟩
 def toState (s : NState) : State p := ⟨(s.pc : ZMod p), s.c, memGet s.mem⟩
 
 /-- A step from a program counter below `p` to a non-negative one is the natural step. -/
-theorem step_toState {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p) {s : NState}
+lemma step_toState {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p) {s : NState}
     (hpc : s.pc < p) (hnext : 0 ≤ stepPcInt prog s) :
     State.step prog (toState (p := p) s) = toState (stepNat prog s) := by
   simp only [toState, State.step, prog.at_natCast haddr hpc, stepNat]
@@ -134,7 +134,7 @@ def InRange (prog : Program) (n : ℕ) : Prop :=
   ∀ k ≤ n, ((stepNat prog)^[k] boot).pc < 2 ^ 32 ∧ 0 ≤ stepPcInt prog ((stepNat prog)^[k] boot)
 
 /-- While it stays in range, the run is the natural run. -/
-theorem run_toState {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
+lemma run_toState {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
     {n : ℕ} (hrange : InRange prog n) :
     ∀ k ≤ n, (State.step prog)^[k] (State.boot : State p) = toState ((stepNat prog)^[k] boot) := by
   intro k
@@ -148,7 +148,7 @@ theorem run_toState {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.siz
 
 /-- A run that stays in range for `n` steps and then stops, at a state the next step does not
 move, is the natural run up to step `n`, and that state after it. -/
-theorem run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
+lemma run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
     {n : ℕ} (hrange : InRange prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot) (k : ℕ) :
     (State.step prog)^[k] (State.boot : State p) = toState ((stepNat prog)^[min k n] boot) := by
@@ -160,7 +160,7 @@ theorem run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, pr
     apply Function.iterate_fixed
     rw [step_toState (fun r hr => by have := haddr r hr; omega) (by omega) hnext, hfix]
 
-/-! ## What a program outputs -/
+/-! ## What a Program Outputs -/
 
 /-- The step from `s` writes `out i` to every index `i` it writes: if it runs a `PUBOUT`, its
 value is `out` of its index. -/
@@ -182,7 +182,8 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
     (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = out i := by
   intro i hi
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
@@ -198,11 +199,11 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
     (show ((stepNat prog)^[min k n] boot).pc < p by omega)] at he hop hA hB
   rw [← hB, hm he hop, hA]
 
-/-! ## Checking a program -/
+/-! ## Checking a Program -/
 
 /-- Whether an instruction is valid, as a boolean. -/
 def Instr.validB (ins : Instr) : Bool :=
-  (!ins.external || decide (ins.op ∈ modelledOps)) &&
+  (!ins.external || decide (ins.op ∈ instructionOps)) &&
     (ins.external || decide (ins.op = OP_FLAG ∨ ins.op = OP_COPYB)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
     decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
@@ -212,7 +213,7 @@ def Instr.validB (ins : Instr) : Bool :=
     decide (ins.bIndOffset.natAbs < 2 ^ 32) && decide (ins.storeIndOffset.natAbs < 2 ^ 32)
 
 /-- An instruction whose check passes is valid. -/
-theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
+lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
   simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩ := h
   refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun hi => ?_,
@@ -237,15 +238,17 @@ theorem Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid 
     · exact h
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- A program is valid if its addresses are distinct and below `p`, and its instructions are
-valid. -/
-theorem Program.valid_of_check {prog : Program} (hp : 2 ^ 32 < p)
+/-- A program is valid if its addresses are distinct and below `p`, its instructions are valid,
+and it has one. -/
+lemma Program.valid_of_check {prog : Program} (hp : 2 ^ 32 < p)
     (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
     (hnodup : ((List.range prog.size).map prog.addr).Nodup)
-    (hins : ∀ r < prog.size, (prog.instr r).validB = true) : prog.Valid p where
+    (hins : ∀ r < prog.size, (prog.instr r).validB = true) (hsize : 0 < prog.size) :
+    prog.Valid p where
   addr r hr s hs h :=
     List.inj_on_of_nodup_map hnodup (List.mem_range.2 hr) (List.mem_range.2 hs)
       (natCast_inj (by have := haddr r hr; omega) (by have := haddr s hs; omega) h)
   instr r hr := Instr.valid_of_validB (hins r hr)
+  size := hsize
 
 end Zisk

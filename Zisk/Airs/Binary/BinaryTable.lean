@@ -2,16 +2,15 @@ import Mathlib.Data.Nat.Bitwise
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
-import Zisk.Operations
+import Zisk.OperationBus
 import PilLean.Utils.Bytes
 import PilLean.Utils.ByteRuns
-import Zisk.OperationChannel
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.ClearExcept
 import PilLean.Utils.ZMod
 
 /-!
-# The binary table
+# The Binary Table
 
 The table of byte operations that the Binary AIR looks up, with rows `[POS_IND, OP, A, B, CIN, C, FLAGS]`.
 
@@ -182,7 +181,7 @@ def rowFlags (op : ℕ) (o : ByteOut) : ℕ :=
   o.cout + 16 * o.resultIsA + 32 * usesFirstByte op + 64 * o.cIsSigned
 
 /-- The bits of a byte reversed make a byte. -/
-theorem revByte_lt (x : ℕ) : revByte x < 256 := by
+lemma revByte_lt (x : ℕ) : revByte x < 256 := by
   unfold revByte
   have : ∀ j ∈ Finset.range 8, x / 2 ^ j % 2 * 2 ^ (7 - j) ≤ 1 * 2 ^ (7 - j) := fun j _ =>
     Nat.mul_le_mul_right _ (by omega)
@@ -191,13 +190,13 @@ theorem revByte_lt (x : ℕ) : revByte x < 256 := by
     _ < 256 := by decide
 
 /-- The steps of the comparison chains give at most their input carry, or 1. -/
-theorem step_bounds {x y c : ℕ} :
+lemma step_bounds {x y c : ℕ} :
     ltStep x y c ≤ max c 1 ∧ ltSignedStep x y c ≤ max c 1 ∧ neStep x y c ≤ 1 ∧ signBit x ≤ 1 := by
   unfold ltSignedStep ltStep neStep signBit
   refine ⟨?_, ?_, ?_, ?_⟩ <;> split_ifs <;> omega
 
 /-- The bound of a `MIN`/`MAX` row, from an input carry and `r` of at most 1. -/
-theorem minMaxOut_bound {op pos a b cin r : ℕ} (ha : a < 256) (hb : b < 256) (hcin : cin ≤ 1)
+lemma minMaxOut_bound {op pos a b cin r : ℕ} (ha : a < 256) (hb : b < 256) (hcin : cin ≤ 1)
     (hr : r ≤ 1) :
     (minMaxOut op pos a b cin r).c < 256 ∧ (minMaxOut op pos a b cin r).cout < 16 ∧
       (minMaxOut op pos a b cin r).resultIsA ≤ 1 ∧ (minMaxOut op pos a b cin r).cIsSigned ≤ 1 := by
@@ -207,7 +206,7 @@ theorem minMaxOut_bound {op pos a b cin r : ℕ} (ha : a < 256) (hb : b < 256) (
   split_ifs <;> simp only <;> refine ⟨?_, ?_, ?_, ?_⟩ <;> first | omega | (split_ifs <;> omega)
 
 /-- The bound of an `ADD` or `SHsADD` row. -/
-theorem shAddOut_bound {s : ℕ} {signed : Bool} {pos a b cin : ℕ} (hs : s ≤ 3) (ha : a < 256)
+lemma shAddOut_bound {s : ℕ} {signed : Bool} {pos a b cin : ℕ} (hs : s ≤ 3) (ha : a < 256)
     (hb : b < 256) (hcin : cin ≤ 8) :
     (shAddOut s signed pos a b cin).c < 256 ∧ (shAddOut s signed pos a b cin).cout < 16 ∧
       (shAddOut s signed pos a b cin).resultIsA ≤ 1 ∧
@@ -221,7 +220,7 @@ theorem shAddOut_bound {s : ℕ} {signed : Bool} {pos a b cin : ℕ} (hs : s ≤
   split_ifs <;> simp only <;> refine ⟨Nat.mod_lt _ (by norm_num), ?_, by norm_num, ?_⟩ <;> omega
 
 /-- The bound of a `SUB` row, from an input carry of at most 1. -/
-theorem subOut_bound {pos a b cin : ℕ} (ha : a < 256) (hb : b < 256) (hcin : cin ≤ 1) :
+lemma subOut_bound {pos a b cin : ℕ} (ha : a < 256) (hb : b < 256) (hcin : cin ≤ 1) :
     (subOut pos a b cin).c < 256 ∧ (subOut pos a b cin).cout < 16 ∧
       (subOut pos a b cin).resultIsA ≤ 1 ∧ (subOut pos a b cin).cIsSigned ≤ 1 := by
   have sb (x : ℕ) := (step_bounds (x := x) (y := 0) (c := 0)).2.2.2
@@ -231,7 +230,7 @@ theorem subOut_bound {pos a b cin : ℕ} (ha : a < 256) (hb : b < 256) (hcin : c
   split_ifs <;> simp only <;> refine ⟨hc, ?_, by norm_num, ?_⟩ <;> first | omega | exact sb _
 
 /-- The bound of an `UNAL8` row, from an input carry of at most 8. -/
-theorem unalOut_bound {pos a b cin : ℕ} (hcin : cin ≤ 8) :
+lemma unalOut_bound {pos a b cin : ℕ} (hcin : cin ≤ 8) :
     (unalOut pos a b cin).c < 256 ∧ (unalOut pos a b cin).cout < 16 ∧
       (unalOut pos a b cin).resultIsA ≤ 1 ∧ (unalOut pos a b cin).cIsSigned ≤ 1 := by
   unfold unalOut
@@ -239,7 +238,7 @@ theorem unalOut_bound {pos a b cin : ℕ} (hcin : cin ≤ 8) :
 
 /-- On bytes, and an input carry and `result_is_a` that the operation's rows allow, a row gives a
 byte, a carry below 16, and flags that are bits. -/
-theorem rowOut_bound {op pos a b cin r : ℕ} (hop : op ∈ tableOps) (ha : a < 256) (hb : b < 256)
+lemma rowOut_bound {op pos a b cin r : ℕ} (hop : op ∈ tableOps) (ha : a < 256) (hb : b < 256)
     (hcin : cin ≤ maxCin op) (hr : r ≤ maxR op pos cin) :
     (rowOut op pos a b cin r).c < 256 ∧ (rowOut op pos a b cin r).cout < 16 ∧
       (rowOut op pos a b cin r).resultIsA ≤ 1 ∧ (rowOut op pos a b cin r).cIsSigned ≤ 1 := by
@@ -297,14 +296,14 @@ def binaryTable : Channel (ZMod p) where
   arity := 7
   Predicate _ v := TableRow v[0].val v[1].val v[2].val v[3].val v[4].val v[5].val v[6].val
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `lookup_assumes(BINARY_TABLE_ID, [pos_ind, op, a, b, cin, c, flags])` -/
 @[simp] def binaryLookup (pos op a b cin c flags : Expr) : BusTerm :=
   lookupAssumes BINARY_TABLE_BUS_ID [pos, op, a, b, cin, c, flags]
 
 /-- What a lookup lets its AIR assume: the message is a row of the table. -/
-theorem binaryLookup_guarantees {channels : Channels (ZMod p)}
+lemma binaryLookup_guarantees {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw)
     {pos op x y cin z flags : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((binaryLookup pos op x y cin z flags).eval env i).Guarantees
@@ -315,14 +314,14 @@ theorem binaryLookup_guarantees {channels : Channels (ZMod p)}
     BusTerm.assumes_guarantees (t := binaryLookup ..) h_table rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
-theorem binaryLookup_requirements {channels : Channels (ZMod p)}
+lemma binaryLookup_requirements {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw)
     (pos op x y cin z flags : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((binaryLookup pos op x y cin z flags).eval env i).Requirements
       (channels BINARY_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := binaryLookup ..) h_table rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- Column `OP` on row `i`: one block of `2²³` rows per operation. -/
 def tableOp (i : ℕ) : ℕ := tableOps.getD (i / 2 ^ 23) OP_MINU
@@ -361,25 +360,25 @@ def binaryTableAir : Air where
     .fixed 4 0, .fixed 5 0, .fixed 6 0] (.witness 0 0)]
 
 /-- Every operation of the table is below `2¹⁰`, and uses the first byte or not. -/
-theorem tableOps_facts {op : ℕ} (h : op ∈ tableOps) : op < 2 ^ 10 ∧ usesFirstByte op ≤ 1 := by
+lemma tableOps_facts {op : ℕ} (h : op ∈ tableOps) : op < 2 ^ 10 ∧ usesFirstByte op ≤ 1 := by
   refine ⟨?_, by unfold usesFirstByte; split_ifs <;> omega⟩
   simp only [tableOps, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
     h | h | h | h | h | h <;> subst h <;> decide
 
 /-- An input carry of the table is at most 8. -/
-theorem le_eight_of_maxCin {op cin : ℕ} (h : cin ≤ maxCin op) : cin ≤ 8 := by
+lemma le_eight_of_maxCin {op cin : ℕ} (h : cin ≤ maxCin op) : cin ≤ 8 := by
   unfold maxCin at h; split_ifs at h <;> omega
 
 /-- The table is sound in every system that gives its bus the meaning `binaryTable`: row `i`
 pushes `[POS_IND, OP, A, B, CIN, C, FLAGS]`, a row of the table by construction, whatever its
 multiplicity. The columns are natural numbers read back from the field, which needs every value
 below `p`: they are below `2¹⁰`, so `2¹⁰ < p` suffices. -/
-theorem binaryTableAir_soundness (channels : Channels (ZMod p))
+theorem binaryTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 10 < p) :
-    binaryTableAir.Soundness channels [] fun _ _ => True := by
+    binaryTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, binaryTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -417,17 +416,17 @@ theorem binaryTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show (tableOut i).c < p by unfold tableOut; omega),
       Nat.mod_eq_of_lt (show rowFlags (tableOp i) (tableOut i) < p by omega)]
     exact ⟨hOp, hPos, hCin, hA, hB, tableR i, hR, rfl, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryTableAir] at hx
   · intros
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the meaning `binaryTable`. -/
-def binaryTableFormal (channels : Channels (ZMod p))
+def binaryTableFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 10 < p) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := binaryTableAir
-  guaranteeBuses := []
-  soundness := binaryTableAir_soundness channels h_table hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    binaryTableAir_soundness channels rank h_table hp
 
 end Zisk

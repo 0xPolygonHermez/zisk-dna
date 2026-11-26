@@ -4,7 +4,7 @@ import PilLean.Arguments.Memory
 import Zisk.System
 
 /-!
-# The segments form chains
+# The Segments Form Chains
 
 What the continuation buses carry no predicate for, counting proves. The Main instances of an
 accepted proof are its segments `0, …, n - 1`, one each, each starting where the one before ended,
@@ -25,25 +25,7 @@ open Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-- How many times `m` is among the images of `l`: how many of its elements `f` maps to `m`. -/
-theorem count_map_eq_countP {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
-    (f : α → β) (m : β) : (l.map f).count m = l.countP fun a => f a = m := by
-  rw [List.count_eq_countP, List.countP_map]
-  apply List.countP_congr
-  intro x _
-  simp
-
-/-- How many times `m` is among the images of the elements of `l` that `c` does not drop. -/
-theorem count_flatMap_ite {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
-    (c : α → Prop) [DecidablePred c] (f : α → β) (m : β) :
-    (l.flatMap fun a => if c a then [] else [f a]).count m =
-      l.countP fun a => decide (c a) = false ∧ f a = m := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    by_cases h : c a <;> simp [h, ih, List.count_cons, List.countP_cons]
-
-/-! ## Main's segments -/
+/-! ## Main's Segments -/
 
 /-- `[k, 0, pc, c0, c1]`: segment `k` starts at `pc`, with result `(c0, c1)`. -/
 def segStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
@@ -54,10 +36,10 @@ def segEndMsg (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) := #[0, 1, b.1, 
 
 /-- What a Main instance of an accepted proof establishes: its spec and its constraints, with the
 proof's public inputs. -/
-theorem ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+lemma ziskSystem_main (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (mainIndex N M hM prog hprog)) :
     MainSpec N prog publics inst ∧ (mainAir N).ConstraintsHold publics inst :=
   ⟨ziskSystem_main_spec accepts inst hinst, accepts.1 _ inst hinst⟩
@@ -69,7 +51,8 @@ before ended; and only the last one, `n - 1`, is the last, and ends at `END_PC_A
 theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n, 0 < n ∧
       (∀ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val < n) ∧
       (∀ k < n, ∃ inst ∈ w.instances (mainIndex N M hM prog hprog), (inst.airval 1).val = k) ∧
@@ -98,7 +81,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
     simpa [isLastSegment] using eval_bool hc (x := isLastSegment) (by simp [mainAir]) hN
   have hK : MAX_STEPS / N < p := by
     have := Nat.div_le_self MAX_STEPS N
-    simp only [MAX_STEPS, MAIN_STEP_BITS] at this ⊢
+    simp only [MAX_STEPS, MAX_STEP_BITS] at this ⊢
     omega
   have one_ne := one_ne_neg_one (p := p) (by omega)
   -- by the ledgers, the global start and every segment's end are pushed on the continuation bus,
@@ -211,7 +194,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
   · have := hfin inst hinst (by simpa using hl)
     simpa [Prod.ext_iff] using this
 
-/-! ## Mem's segments -/
+/-! ## Mem's Segments -/
 
 /-- `[k, is_first, addr, step, value]`: Mem segment `k` starts with `b`, whether it is the first
 and where the log stands. -/
@@ -220,9 +203,9 @@ def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) :
 
 /-- What a Mem instance of an accepted proof establishes: its range bounds, the bound on the step
 it hands on, and its constraints; `ziskSystem_mem_bounds` also gives its region. -/
-theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+lemma ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     {inst : Instance (ZMod p)} (hinst : inst ∈ w.instances (memIndex N M hM prog hprog)) :
     MemBounds M inst ∧ MemLastStep M inst ∧ (memAir M).ConstraintsHold publics inst :=
   ⟨(ziskSystem_mem_bounds accepts inst hinst).1, (ziskSystem_mem_bounds accepts inst hinst).2.2,
@@ -233,7 +216,8 @@ theorem ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.V
 starts where the one before ended. -/
 theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ n, 0 < n ∧
       (∀ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val < n) ∧
       (∀ k < n, ∃ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val = k) ∧
@@ -368,10 +352,10 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
 `M · 2³⁹ + 2⁴⁰ < p`, if the selected rows of its Mem instances have addresses below `2³²`, which the
 region checks give, then in the order of the Mem segments no address repeats a step: Mem holds at
 most one access per address and step. -/
-theorem ziskSystem_memClock (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+lemma ziskSystem_memClock (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     (haddr : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       Mem.addrVal inst i < 2 ^ 32) :
     ((w.instances (memIndex N M hM prog hprog)).flatMap (Mem.entries M)).Pairwise
@@ -466,7 +450,7 @@ at its address, or 0. -/
 theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hpM : M * 2 ^ 38 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w)
+    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment)
     (haddr : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       Mem.addrVal inst i < 2 ^ 32)
     (hwrite : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →

@@ -8,8 +8,8 @@ import PilLean.Semantics.Interaction
 import PilLean.Semantics.Air
 import PilLean.Semantics.System
 
--- Security: channels (guarantees and requirements), soundness of one AIR, and of an ordered
--- system of AIRs
+-- Security: channels (guarantees and requirements), ranks, soundness of one AIR, and of a system
+-- of AIRs
 import PilLean.Security.Channel
 import PilLean.Security.Air
 import PilLean.Security.System
@@ -30,11 +30,12 @@ import PilLean.Std.RangeCheck
 import PilLean.Std.RangeTable
 import PilLean.Std.Fixed
 
--- Utils: arithmetic in `ZMod p` and on bytes
+-- Utils: arithmetic in `ZMod p` and on bytes, and flat maps of lists
 import PilLean.Utils.ZMod
 import PilLean.Utils.Bytes
 import PilLean.Utils.ByteRuns
 import PilLean.Utils.Windows
+import PilLean.Utils.List
 
 -- The trust base: the framework's theorems depend only on Lean's standard axioms
 import PilLean.Axioms

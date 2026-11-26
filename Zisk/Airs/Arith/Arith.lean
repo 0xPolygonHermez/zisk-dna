@@ -5,7 +5,7 @@ import Mathlib.Tactic.Ring
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Utils.ZMod
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.Airs.Arith.ArithTable
 import Zisk.Airs.Arith.ArithRangeTable
 import Zisk.Airs.Arith.ArithDiv
@@ -19,7 +19,7 @@ The multiplications `MULU`, `MULUH`, `MULSUH`, `MUL`, `MULH` and `MUL_W`, and th
 numbers, is in `ArithMul.lean` for multiplications and `ArithDiv.lean` for divisions; this file
 reads a row's columns and its buses into them.
 
-## Why it is sound
+## Why It Is Sound
 
 Each row proves `op(a, b) = c` on the operation bus. Read as integers, the eight chunk equations,
 weighted by `2¹⁶ᵏ` and summed, cancel the carries (`arith_identity`). Each equation holds on the
@@ -41,12 +41,13 @@ A division of `c` by `b` uses the same columns the other way round: `a` is the q
 remainder, and what is left is `|c| = |a| · |b| + |d|`, on magnitudes (`div64_form`, `div32_form`).
 That `|d| < |b|` is not checked here: Arith pulls the comparison from Binary on the operation bus
 (`LTU`, `LT_ABS_NP`, `LT_ABS_PN` or `GT`, as the signs say), and relies on Binary's guarantee for
-those messages only (`FormalAir.guaranteeMsgs`). Then the quotient and the remainder are those of
+them; the system ranks those comparisons below the multiplications and divisions (`ArithRanks`).
+Then the quotient and the remainder are those of
 the division of the magnitudes, signed as a truncated division is (`div_result64`,
 `div_result32`). A division by zero, and the overflow `-2⁶³ / -1`, have flags of their own, which
 force the operands and the result.
 
-## An example: `MULH(-2, 3)`
+## An Example: `MULH(-2, 3)`
 
 The high 64 bits of the signed product `-2 · 3 = -6` are all ones: `-1`. The row holds, in chunks
 written high to low,
@@ -98,7 +99,7 @@ variable {p : ℕ}
 
 namespace Arith
 
-/-! ## The equations on integers -/
+/-! ## The Equations on Integers -/
 
 /-- `fab`: `1` if `a` and `b` have the same sign, `-1` otherwise. -/
 def fabZ (na nb : ℤ) : ℤ := (1 - 2 * na) * (1 - 2 * nb)
@@ -146,13 +147,13 @@ def arithCarried (na nb np nr m32 dv : ℤ) (a b c d k : ℕ → ℤ) (P : ℕ �
 def chunks4 (x : ℕ → ℤ) : ℤ := x 0 + 2 ^ 16 * x 1 + 2 ^ 32 * x 2 + 2 ^ 48 * x 3
 
 /-- An integer that is 0 in the field and below `2³⁶ < p` in absolute value is 0. -/
-theorem lift_zero (hp : 2 ^ 36 < p) {X : ℤ} (h : (X : ZMod p) = 0) (h1 : -2 ^ 36 < X)
+lemma lift_zero (hp : 2 ^ 36 < p) {X : ℤ} (h : (X : ZMod p) = 0) (h1 : -2 ^ 36 < X)
     (h2 : X < 2 ^ 36) : X = 0 := by
   rw [ZMod.intCast_zmod_eq_zero_iff_dvd] at h
   exact Int.eq_zero_of_abs_lt_dvd h (by rw [abs_lt]; constructor <;> omega)
 
 /-- The product of two 16-bit chunks is below `2³²`. -/
-theorem prod_bound {x y : ℤ} (hx : 0 ≤ x ∧ x < 2 ^ 16) (hy : 0 ≤ y ∧ y < 2 ^ 16) :
+lemma prod_bound {x y : ℤ} (hx : 0 ≤ x ∧ x < 2 ^ 16) (hy : 0 ≤ y ∧ y < 2 ^ 16) :
     0 ≤ x * y ∧ x * y < 2 ^ 32 := by
   constructor
   · exact mul_nonneg hx.1 hy.1
@@ -176,7 +177,7 @@ with 16-bit chunks, carries of at most `262142` in absolute value and boolean fl
 on the integers, since none reaches `p > 2³⁶`; weighted by `2¹⁶ᵏ` and summed, the carries cancel,
 and what is left is `arithSum = 0`. A multiplication has no remainder sign, and a 32-bit one no
 signs at all, as the table says. `P i j` is the partial product `a i * b j`. -/
-theorem arith_identity (hp : 2 ^ 36 < p) {na nb np nr m32 dv : ℤ} {a b c d k : ℕ → ℤ}
+lemma arith_identity (hp : 2 ^ 36 < p) {na nb np nr m32 dv : ℤ} {a b c d k : ℕ → ℤ}
     {P : ℕ → ℕ → ℤ}
     (hna : na = 0 ∨ na = 1) (hnb : nb = 0 ∨ nb = 1) (hnp : np = 0 ∨ np = 1)
     (hnr : nr = 0 ∨ nr = 1) (hm32 : m32 = 0 ∨ m32 = 1) (hdv : dv = 0 ∨ dv = 1)
@@ -253,7 +254,7 @@ theorem arith_identity (hp : 2 ^ 36 < p) {na nb np nr m32 dv : ℤ} {a b c d k :
 /-- **A multiplication row.** With `div = 0` and no remainder sign, the sum of the equations is
 `|a| · |b| = (1 - 2 np) · (c + 2⁶⁴ d) + 2¹²⁸ np`, written out. For a 32-bit multiplication, whose
 signs are all 0, it is `a · b = c + 2⁶⁴ d`. -/
-theorem mul_form {na nb np m32 : ℤ} {a b c d : ℕ → ℤ} (hm32 : m32 = 0 ∨ m32 = 1)
+lemma mul_form {na nb np m32 : ℤ} {a b c d : ℕ → ℤ} (hm32 : m32 = 0 ∨ m32 = 1)
     (hm : m32 = 1 → na = 0 ∧ nb = 0 ∧ np = 0) (h : arithSum na nb np 0 m32 0 a b c d = 0) :
     (1 - 2 * na) * (1 - 2 * nb) * chunks4 a * chunks4 b +
         2 ^ 64 * (nb * (1 - 2 * na) * chunks4 a + na * (1 - 2 * nb) * chunks4 b) +
@@ -268,7 +269,7 @@ theorem mul_form {na nb np m32 : ℤ} {a b c d : ℕ → ℤ} (hm32 : m32 = 0 �
 /-- **A 64-bit division row.** With `div = 1` and `m32 = 0`, the sum of the equations says that
 the dividend `c` is the quotient `a` times the divisor `b` plus the remainder `d`, on magnitudes,
 written out as `div_result64` takes it. -/
-theorem div64_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (h : arithSum na nb np nr 0 1 a b c d = 0) :
+lemma div64_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (h : arithSum na nb np nr 0 1 a b c d = 0) :
     (1 - 2 * na) * (1 - 2 * nb) * chunks4 a * chunks4 b +
         2 ^ 64 * (nb * (1 - 2 * na) * chunks4 a + na * (1 - 2 * nb) * chunks4 b) +
         2 ^ 128 * (na * nb) - (1 - 2 * np) * chunks4 c + (1 - 2 * nr) * chunks4 d +
@@ -278,7 +279,7 @@ theorem div64_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (h : arithSum na 
 
 /-- **A 32-bit division row.** With `div = 1` and `m32 = 1`, and the high halves of `a`, `b`, `c`
 and `d` 0, the sum of the equations is what `div_result32` takes, on the low halves. -/
-theorem div32_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (ha2 : a 2 = 0) (ha3 : a 3 = 0)
+lemma div32_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (ha2 : a 2 = 0) (ha3 : a 3 = 0)
     (hb2 : b 2 = 0) (hb3 : b 3 = 0) (hc2 : c 2 = 0) (hc3 : c 3 = 0) (hd2 : d 2 = 0)
     (hd3 : d 3 = 0) (h : arithSum na nb np nr 1 1 a b c d = 0) :
     (1 - 2 * na) * (1 - 2 * nb) * (a 0 + 2 ^ 16 * a 1) * (b 0 + 2 ^ 16 * b 1) +
@@ -290,7 +291,7 @@ theorem div32_form {na nb np nr : ℤ} {a b c d : ℕ → ℤ} (ha2 : a 2 = 0) (
   linear_combination h
 
 
-/-! ## What the table says -/
+/-! ## What the Table Says -/
 
 
 /-- Bit `k` of the packed flags: `m32` (0), `div` (1), `na` (2), `nb` (3), `np` (4), `nr` (5),
@@ -373,7 +374,7 @@ instance (op flags rab rcd : ℕ) : Decidable (RowSpec op flags rab rcd) := by
   unfold RowSpec; infer_instance
 
 /-- Every row of the table says what `RowSpec` says, checked row by row. -/
-theorem rowSpec_of_mem {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) :
+lemma rowSpec_of_mem {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) :
     RowSpec r.1 r.2.1 r.2.2.1 r.2.2.2 := by
   revert r
   decide +kernel
@@ -609,14 +610,13 @@ namespace Arith
 def ltMsgs (bus : ℕ) (msg : Array (ZMod p)) : Prop :=
   bus = OPERATION_BUS_ID → ∃ x, msg[0]? = some x ∧ x.val ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT]
 
-/-- The messages of the operation bus Arith adds requirements to: its multiplications and
-divisions. -/
+/-- The messages of the operation bus Arith proves: its multiplications and divisions. -/
 def arithMsgs (_ : ℕ) (msg : Array (ZMod p)) : Prop :=
   ∃ x, msg[0]? = some x ∧ x.val ∈ mulOps ++ divOps
 
-/-- No message of the operation bus is both one Arith relies on and one it adds requirements to:
-a comparison is neither a multiplication nor a division. -/
-theorem ltMsgs_disjoint {msg : Array (ZMod p)} :
+/-- No message of the operation bus is both one Arith relies on and one it proves: a comparison
+is neither a multiplication nor a division. -/
+lemma ltMsgs_disjoint {msg : Array (ZMod p)} :
     ¬ (ltMsgs OPERATION_BUS_ID msg ∧ arithMsgs OPERATION_BUS_ID msg) := by
   rintro ⟨h1, ⟨y, hy, hyv⟩⟩
   obtain ⟨x, hx, hxv⟩ := h1 rfl
@@ -627,37 +627,37 @@ theorem ltMsgs_disjoint {msg : Array (ZMod p)} :
 
 variable [Fact p.Prime]
 
-/-! ### Reading a row -/
+/-! ### Reading a Row -/
 
 /-- A field element is the image of its value. -/
-theorem eq_val (x : ZMod p) : x = (x.val : ZMod p) := (ZMod.natCast_zmod_val x).symm
+lemma eq_val (x : ZMod p) : x = (x.val : ZMod p) := (ZMod.natCast_zmod_val x).symm
 
 /-- A boolean column is 0 or 1, as a number. -/
-theorem val_bool {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := by
+lemma val_bool {x : ZMod p} (h : x = 0 ∨ x = 1) : x.val ≤ 1 := by
   rcases h with h | h <;> simp [h, ZMod.val_one]
 
 /-- A flag, as an integer, is 0 or 1. -/
-theorem int_bool {n : ℕ} (h : n ≤ 1) : (n : ℤ) = 0 ∨ (n : ℤ) = 1 := by omega
+lemma int_bool {n : ℕ} (h : n ≤ 1) : (n : ℤ) = 0 ∨ (n : ℤ) = 1 := by omega
 
 /-- A chunk, as an integer, is 16-bit. -/
-theorem int_chunk {n : ℕ} (h : n < 2 ^ 16) : 0 ≤ (n : ℤ) ∧ (n : ℤ) < 2 ^ 16 := by omega
+lemma int_chunk {n : ℕ} (h : n < 2 ^ 16) : 0 ≤ (n : ℤ) ∧ (n : ℤ) < 2 ^ 16 := by omega
 
 /-- A check at a sign slot, `POS` for `n = 0` and `NEG` for `n = 1`, gives the sign: `n = 1`
 exactly when the top bit of the chunk is set. -/
-theorem sign_of_slot {s n v : ℕ} (hn : n ≤ 1) (hs : slotRange s = 1 + n)
+lemma sign_of_slot {s n v : ℕ} (hn : n ≤ 1) (hs : slotRange s = 1 + n)
     (h : InArithRange (slotRange s) v) : n = 1 ↔ 2 ^ 15 ≤ v := by
   rw [hs] at h
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hn with rfl | rfl <;> simp [InArithRange] at h <;> omega
 
 /-- Two 16-bit chunks make a 32-bit value, with no wrap-around. -/
-theorem val_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
+lemma val_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
     (hhi : hi.val < 2 ^ 16) : (lo + hi * 65536).val = lo.val + 2 ^ 16 * hi.val := by
   have := (Fact.out : 2 ^ 36 < p)
   rw [mul_comm, show (65536 : ZMod p) = 2 ^ 16 by norm_num]
   exact val_lo_hi (B := 2 ^ 16) (by omega) hlo hhi
 
 /-- Two 16-bit chunks that make 0 are 0. -/
-theorem zero_of_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
+lemma zero_of_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 16)
     (hhi : hi.val < 2 ^ 16) (h : lo + hi * 65536 = 0) : lo.val = 0 ∧ hi.val = 0 := by
   have e := val_limb16 hlo hhi
   rw [h, ZMod.val_zero] at e
@@ -665,7 +665,7 @@ theorem zero_of_limb16 [Fact (2 ^ 36 < p)] {lo hi : ZMod p} (hlo : lo.val < 2 ^ 
 
 /-- The high limb of a remainder check, `hi + m32 · n · (2³² - 1)`: the limb, sign-extended if the
 value is 32-bit and negative. -/
-theorem val_limbExt [Fact (2 ^ 36 < p)] {lo hi m n : ZMod p} (hlo : lo.val < 2 ^ 16)
+lemma val_limbExt [Fact (2 ^ 36 < p)] {lo hi m n : ZMod p} (hlo : lo.val < 2 ^ 16)
     (hhi : hi.val < 2 ^ 16) (hm : m = 0 ∨ m = 1) (hn : n = 0 ∨ n = 1) :
     (lo + hi * 65536 + m * n * 4294967295).val =
       lo.val + 2 ^ 16 * hi.val + m.val * n.val * (2 ^ 32 - 1) := by
@@ -677,7 +677,7 @@ theorem val_limbExt [Fact (2 ^ 36 < p)] {lo hi m n : ZMod p} (hlo : lo.val < 2 ^
   rcases hm with rfl | rfl <;> rcases hn with rfl | rfl <;> simp [ZMod.val_one] <;> omega
 
 /-- Four 16-bit chunks whose sum is 0 are 0. -/
-theorem zero_of_sum4 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
+lemma zero_of_sum4 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
     (h0 : x0.val < 2 ^ 16) (h1 : x1.val < 2 ^ 16) (h2 : x2.val < 2 ^ 16) (h3 : x3.val < 2 ^ 16)
     (h : x0 + x1 + x2 + x3 = 0) : x0.val = 0 ∧ x1.val = 0 ∧ x2.val = 0 ∧ x3.val = 0 := by
   have hp := (Fact.out : 2 ^ 36 < p)
@@ -687,7 +687,7 @@ theorem zero_of_sum4 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 : ZMod p}
   omega
 
 /-- Eight 16-bit chunks whose sum is 0 are 0. -/
-theorem zero_of_sum8 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
+lemma zero_of_sum8 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
     (h0 : x0.val < 2 ^ 16) (h1 : x1.val < 2 ^ 16) (h2 : x2.val < 2 ^ 16) (h3 : x3.val < 2 ^ 16)
     (h4 : x4.val < 2 ^ 16) (h5 : x5.val < 2 ^ 16) (h6 : x6.val < 2 ^ 16) (h7 : x7.val < 2 ^ 16)
     (h : x0 + x1 + x2 + x3 + (x4 + x5 + x6 + x7) = 0) :
@@ -702,7 +702,7 @@ theorem zero_of_sum8 [Fact (2 ^ 36 < p)] {x0 x1 x2 x3 x4 x5 x6 x7 : ZMod p}
   omega
 
 /-- `bus_res0`: the low limb of `c`, `a` or `d`, as `main_mul` and `main_div` say. -/
-theorem val_res0 [Fact (2 ^ 36 < p)] {mm md a0 a1 c0 c1 d0 d1 : ZMod p} (hmm : mm = 0 ∨ mm = 1)
+lemma val_res0 [Fact (2 ^ 36 < p)] {mm md a0 a1 c0 c1 d0 d1 : ZMod p} (hmm : mm = 0 ∨ mm = 1)
     (hmd : md = 0 ∨ md = 1) (hmmd : mm * md = 0) (ha0 : a0.val < 2 ^ 16) (ha1 : a1.val < 2 ^ 16)
     (hc0 : c0.val < 2 ^ 16) (hc1 : c1.val < 2 ^ 16) (hd0 : d0.val < 2 ^ 16)
     (hd1 : d1.val < 2 ^ 16) :
@@ -717,7 +717,7 @@ theorem val_res0 [Fact (2 ^ 36 < p)] {mm md a0 a1 c0 c1 d0 d1 : ZMod p} (hmm : m
 
 /-- `bus_res1`: all ones or all zeros for a sign-extended 32-bit result, the high limb of `c`, `a`
 or `d` otherwise. -/
-theorem val_res1 [Fact (2 ^ 36 < p)] {sext m32 mm md a2 a3 c2 c3 d2 d3 : ZMod p}
+lemma val_res1 [Fact (2 ^ 36 < p)] {sext m32 mm md a2 a3 c2 c3 d2 d3 : ZMod p}
     (hs : sext = 0 ∨ sext = 1) (hm32 : m32 = 0 ∨ m32 = 1) (hmm : mm = 0 ∨ mm = 1)
     (hmd : md = 0 ∨ md = 1) (hmmd : mm * md = 0) (hsx : m32.val = 0 → sext.val = 0)
     (ha2 : a2.val < 2 ^ 16) (ha3 : a3.val < 2 ^ 16) (hc2 : c2.val < 2 ^ 16)
@@ -741,7 +741,7 @@ theorem val_res1 [Fact (2 ^ 36 < p)] {sext m32 mm md a2 a3 c2 c3 d2 d3 : ZMod p}
       norm_num
 
 /-- `bus_a0`, `bus_a1`: a limb of `c` for a division, of `a` otherwise. -/
-theorem val_busA [Fact (2 ^ 36 < p)] {dv a0 a1 c0 c1 : ZMod p} (hdv : dv = 0 ∨ dv = 1)
+lemma val_busA [Fact (2 ^ 36 < p)] {dv a0 a1 c0 c1 : ZMod p} (hdv : dv = 0 ∨ dv = 1)
     (ha0 : a0.val < 2 ^ 16) (ha1 : a1.val < 2 ^ 16) (hc0 : c0.val < 2 ^ 16)
     (hc1 : c1.val < 2 ^ 16) :
     (dv * (c0 + c1 * 65536) + (1 - dv) * (a0 + a1 * 65536)).val =
@@ -751,27 +751,27 @@ theorem val_busA [Fact (2 ^ 36 < p)] {dv a0 a1 c0 c1 : ZMod p} (hdv : dv = 0 ∨
   · simp [ZMod.val_one, val_limb16 hc0 hc1]
 
 /-- Two 16-bit chunks make a 32-bit limb. -/
-theorem limb_lt {x y : ℕ} (hx : x < 2 ^ 16) (hy : y < 2 ^ 16) : x + 2 ^ 16 * y < 4294967296 := by
+lemma limb_lt {x y : ℕ} (hx : x < 2 ^ 16) (hy : y < 2 ^ 16) : x + 2 ^ 16 * y < 4294967296 := by
   omega
 
 /-- `bus_res1` is a 32-bit limb. -/
-theorem res1_lt {s m x : ℕ} (hs : s ≤ 1) (hm : m ≤ 1) (hsx : m = 0 → s = 0) (hx : x < 2 ^ 32) :
+lemma res1_lt {s m x : ℕ} (hs : s ≤ 1) (hm : m ≤ 1) (hsx : m = 0 → s = 0) (hx : x < 2 ^ 32) :
     s * (2 ^ 32 - 1) + (1 - m) * x < 4294967296 := by
   rcases Nat.le_one_iff_eq_zero_or_eq_one.1 hm with rfl | rfl <;> simp <;> omega
 
 /-- The comparison of a remainder check, on boolean signs: `cmpOp`. -/
-theorem ltOp_eval {nr nb : ZMod p} (hnr : nr = 0 ∨ nr = 1) (hnb : nb = 0 ∨ nb = 1) :
+lemma ltOp_eval {nr nb : ZMod p} (hnr : nr = 0 ∨ nr = 1) (hnb : nb = 0 ∨ nb = 1) :
     (1 - nr) * (1 - nb) * ((OP_LTU : ℕ) : ZMod p) + nr * (1 - nb) * ((OP_LT_ABS_NP : ℕ) : ZMod p) +
         (1 - nr) * nb * ((OP_LT_ABS_PN : ℕ) : ZMod p) + nr * nb * ((OP_GT : ℕ) : ZMod p) =
       ((cmpOp nr.val nb.val : ℕ) : ZMod p) := by
   rcases hnr with rfl | rfl <;> rcases hnb with rfl | rfl <;> simp [cmpOp, ZMod.val_one]
 
 /-- The comparison of a remainder check is one of those Arith relies on. -/
-theorem cmpOp_ltMsgs {nr nb : ℕ} : cmpOp nr nb ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT] := by
+lemma cmpOp_ltMsgs {nr nb : ℕ} : cmpOp nr nb ∈ [OP_LTU, OP_LT_ABS_NP, OP_LT_ABS_PN, OP_GT] := by
   unfold cmpOp; split_ifs <;> simp
 
 /-- An operation of Arith is not `PUBOUT`. -/
-theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBOUT := by
+lemma arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBOUT := by
   simp only [mulOps, divOps, List.cons_append, List.nil_append, List.mem_cons,
     List.not_mem_nil, or_false] at h
   rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -782,7 +782,7 @@ theorem arithOp_ne_pubout {o : ℕ} (h : o ∈ mulOps ++ divOps) : o ≠ OP_PUBO
 set_option linter.unusedTactic false in
 /-- The constraint on `eq[k]` is the cast of its integer form, on the values of the columns, once
 `fab`, `na_fb` and `nb_fa` are what their constraints make them. -/
-theorem carried_eval {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
+lemma carried_eval {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {i : ℕ}
     (hi : i < arithAir.N) {κ : ℕ → ℤ}
     (hκ : ∀ j < 7, (κ j : ZMod p) = inst.witness j i)
     (hfab : inst.witness 28 i = 1 - 2 * inst.witness 23 i - 2 * inst.witness 24 i +
@@ -817,7 +817,7 @@ variable [Fact p.Prime]
 namespace Arith
 
 /-- A field element equal to a number below `p` has that number as its value. -/
-theorem val_of_eq {x : ZMod p} {n : ℕ} (hn : n < p) (h : x = (n : ZMod p)) : x.val = n := by
+lemma val_of_eq {x : ZMod p} {n : ℕ} (hn : n < p) (h : x = (n : ZMod p)) : x.val = n := by
   rw [h]; exact val_natCast_of_lt hn
 
 end Arith
@@ -826,11 +826,11 @@ open Arith in
 /-- The remainder check of a division row, by the guarantee of Binary's comparison: if the high
 limbs it compares, sign-extended for a negative 32-bit value, are 32-bit, then `|d| < |b|`, as the
 comparison its signs choose says. -/
-theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
+lemma ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
-    {inst : Instance (ZMod p)}
-    (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-      OPERATION_BUS_ID] publics inst ltMsgs)
+    {inst : Instance (ZMod p)} {sel : Interaction (ZMod p) → Prop}
+    (hg : arithAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = OPERATION_BUS_ID → ltMsgs y.busId y.msg → sel y)
     {i : ℕ} (hi : i < arithAir.N)
     (bNr : inst.witness 38 i = 0 ∨ inst.witness 38 i = 1)
     (bNb : inst.witness 24 i = 0 ∨ inst.witness 24 i = 1)
@@ -866,9 +866,10 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   -- the guarantee of the comparison: the selector is 1, and its op code one Arith relies on
   have g := BusTerm.assumes_guarantees (t := ltCheck) h_op rfl
     (by simp [ltCheck, Arith.div, divByZero, r, hdiv, hdz]) rfl
-    (Air.guarantees_of_rowTerm_msg hg (t := ltCheck)
-      (List.mem_filter.2 ⟨by simp [arithAir], by simp [ltCheck]⟩) (by simp [ltCheck]) hi
-      (fun _ => ⟨ltOp.eval (arithAir.env publics inst) i, by simp [ltCheck, BusTerm.eval],
+    (Air.guarantees_of_rowTerm hg (t := ltCheck)
+      (List.mem_filter.2 ⟨by simp [arithAir], by simp [ltCheck]⟩) hi
+      (hsel _ rfl fun _ =>
+        ⟨ltOp.eval (arithAir.env publics inst) i, by simp [ltCheck, BusTerm.eval],
         by rw [hopE, val_natCast_of_lt hlt]; exact hcmp⟩))
   simp only [operation] at g
   simp [ltCheck, nr, nb, Arith.d, Arith.b, m32, r, hopE] at g
@@ -876,8 +877,8 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   rw [val_limb16 hd0 hd1, val_limbExt hd2 hd3 bM32 bNr, val_limb16 hb0 hb1,
     val_limbExt hb2 hb3 bM32 bNb] at g
   -- a modelled operation on 32-bit limbs, so its result is 1
-  have hmod : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val ∈ modelledOps :=
-    mem_modelledOps_of_alu cmpOp_mem
+  have hmod : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val ∈ supportedOps :=
+    mem_supportedOps_of_alu cmpOp_mem
   obtain ⟨-, gs⟩ := g (by simpa [Nat.mod_eq_of_lt hlt] using hmod) (limb_lt hd0 hd1) hdhi
     (limb_lt hb0 hb1) hbhi
   rw [opSpec_iff (by omega) hmod] at gs
@@ -888,7 +889,7 @@ theorem ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
 open Arith in
 /-- The push of a row meets its requirement once its result limbs are 32-bit and make what its
 operation, one of Arith's, computes on its operands, with its flag. -/
-theorem proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
+lemma proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)} {i : ℕ}
     (hi : i < arithAir.N) (hop : (inst.witness 34 i).val ∈ mulOps ++ divOps)
@@ -923,35 +924,35 @@ theorem proveOp_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
 namespace Arith
 
 /-- A flag whose value is 1 is 1. -/
-theorem one_of_val {x : ZMod p} (h : x.val = 1) : x = 1 := by
+lemma one_of_val {x : ZMod p} (h : x.val = 1) : x = 1 := by
   rw [eq_val x, h, Nat.cast_one]
 
 /-- A flag whose value is 0 is 0. -/
-theorem zero_of_val {x : ZMod p} (h : x.val = 0) : x = 0 := by
+lemma zero_of_val {x : ZMod p} (h : x.val = 0) : x = 0 := by
   rw [eq_val x, h, Nat.cast_zero]
 
 /-- Four 16-bit chunks, as two 32-bit limbs. -/
-theorem chunksN_limbs (x : ℕ → ℕ) :
+lemma chunksN_limbs (x : ℕ → ℕ) :
     chunksN x = x 0 + 2 ^ 16 * x 1 + 2 ^ 32 * (x 2 + 2 ^ 16 * x 3) := by
   unfold chunksN; ring
 
 /-- Four 16-bit chunks make a 64-bit value. -/
-theorem chunksN_lt {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16)
+lemma chunksN_lt {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16)
     (h3 : x 3 < 2 ^ 16) : chunksN x < 2 ^ 64 := by
   unfold chunksN; omega
 
 /-- The sign of a 64-bit value is the top bit of its highest chunk. -/
-theorem top64 {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16) :
+lemma top64 {x : ℕ → ℕ} (h0 : x 0 < 2 ^ 16) (h1 : x 1 < 2 ^ 16) (h2 : x 2 < 2 ^ 16) :
     2 ^ 15 ≤ x 3 ↔ 2 ^ 63 ≤ chunksN x := by
   unfold chunksN; omega
 
 /-- The sign of a 32-bit value is the top bit of its high chunk. -/
-theorem top32 {lo hi : ℕ} (h : lo < 2 ^ 16) : 2 ^ 15 ≤ hi ↔ 2 ^ 31 ≤ lo + 2 ^ 16 * hi := by
+lemma top32 {lo hi : ℕ} (h : lo < 2 ^ 16) : 2 ^ 15 ≤ hi ↔ 2 ^ 31 ≤ lo + 2 ^ 16 * hi := by
   omega
 
 omit [Fact p.Prime] in
 /-- The messages of the buses other than the operation bus are all relied on. -/
-theorem ltMsgs_of_ne {bus : ℕ} (h : bus ≠ OPERATION_BUS_ID) (msg : Array (ZMod p)) :
+lemma ltMsgs_of_ne {bus : ℕ} (h : bus ≠ OPERATION_BUS_ID) (msg : Array (ZMod p)) :
     ltMsgs bus msg :=
   fun h' => absurd h' h
 
@@ -967,9 +968,10 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)}
-    (hc : arithAir.ConstraintsHold publics inst)
-    (hg : arithAir.Guarantees channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID,
-      OPERATION_BUS_ID] publics inst ltMsgs)
+    (hc : arithAir.ConstraintsHold publics inst) {sel : Interaction (ZMod p) → Prop}
+    (hg : arithAir.Guarantees channels publics inst sel)
+    (hsel : ∀ y, y.busId = ARITH_TABLE_BUS_ID ∨ y.busId = ARITH_RANGE_TABLE_BUS_ID ∨
+      (y.busId = OPERATION_BUS_ID ∧ ltMsgs y.busId y.msg) → sel y)
     {i : ℕ} (hi : i < arithAir.N) :
     (proveOp.eval (arithAir.env publics inst) i).Requirements
         (channels OPERATION_BUS_ID) publics := by
@@ -1025,13 +1027,11 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     Expr.eval_add, Expr.eval_sub, Expr.eval_mul, Expr.eval_one, Expr.eval_ofNat, Expr.eval_witness,
     Air.env_witness, Air.env_N, r, sub_eq_zero, Nat.reduceAdd] at hres1
   -- the guarantees of the row: its lookup is a row of the table, and its range checks hold
-  have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm_msg hg (t := lookupTable)
-    (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩) (by simp [lookupTable]) hi
-    (ltMsgs_of_ne (by decide) _))
+  have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm hg (t := lookupTable)
+    (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩) hi (hsel _ (.inl rfl)))
   have rg (rid v : Expr) (ht : arithRangeCheck rid v ∈ arithAir.busTerms) :=
-    arithRangeCheck_guarantees h_range (Air.guarantees_of_rowTerm_msg hg
-      (t := arithRangeCheck rid v) (List.mem_filter.2 ⟨ht, by simp⟩) (by simp) hi
-      (ltMsgs_of_ne (by simp [OPERATION_BUS_ID, ARITH_RANGE_TABLE_BUS_ID]) _))
+    arithRangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
+      (t := arithRangeCheck rid v) (List.mem_filter.2 ⟨ht, by simp⟩) hi (hsel _ (.inr (.inl rfl))))
   have r16 (v : Expr) (ht : arithRangeCheck (.const ARITH_RANGE_16_BITS) v ∈ arithAir.busTerms) :
       (v.eval (arithAir.env publics inst) i).val < 2 ^ 16 :=
     (InArithRange.of_slot (s := 3) (by omega) (by norm_num) (by simp [ARITH_RANGE_16_BITS])
@@ -1418,7 +1418,8 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
       have hlt : (inst.witness 41 i).val = 0 → aluResult 64 (cmpOp (inst.witness 38 i).val
           (inst.witness 24 i).val) (chunksN fun j => (inst.witness (19 + j) i).val)
           (chunksN fun j => (inst.witness (11 + j) i).val) = 1 := fun h => by
-        have := ltCheck_holds h_op hg hi bNr bNb bM32 oDiv (zero_of_val h) ib0 hb1 ib2 hb3
+        have := ltCheck_holds h_op hg (fun y hb hm => hsel y (.inr (.inr ⟨hb, hm⟩))) hi bNr bNb bM32
+          oDiv (zero_of_val h) ib0 hb1 ib2 hb3
           id0 hd1 id2 hd3 (by rw [hm0, zero_mul, zero_mul, add_zero]; exact limb_lt id2 hd3)
           (by rw [hm0, zero_mul, zero_mul, add_zero]; exact limb_lt ib2 hb3)
         simp only [hm0, zero_mul, add_zero] at this
@@ -1546,7 +1547,8 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
               2 ^ 32 * ((inst.witness 38 i).val * (2 ^ 32 - 1)))
             ((inst.witness 11 i).val + 2 ^ 16 * (inst.witness 12 i).val +
               2 ^ 32 * ((inst.witness 24 i).val * (2 ^ 32 - 1))) = 1 := fun h => by
-        have := ltCheck_holds h_op hg hi bNr bNb bM32 oDiv (zero_of_val h) ib0 hb1 ib2 hb3
+        have := ltCheck_holds h_op hg (fun y hb hm => hsel y (.inr (.inr ⟨hb, hm⟩))) hi bNr bNb bM32
+          oDiv (zero_of_val h) ib0 hb1 ib2 hb3
           id0 hd1 id2 hd3 (by rw [zd2, zd3, hm1]; clear * - vNr; omega)
           (by rw [zb2, zb3, hm1]; clear * - vNb; omega)
         simpa only [hm1, zd2, zd3, zb2, zb3, one_mul, mul_zero, zero_add] using this
@@ -1573,7 +1575,7 @@ theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
 namespace Arith
 
 /-- Every row of the table is a multiplication or a division. -/
-theorem op_mem_of_row {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) : r.1 ∈ mulOps ++ divOps := by
+lemma op_mem_of_row {r : ℕ × ℕ × ℕ × ℕ} (h : r ∈ arithTableRows) : r.1 ∈ mulOps ++ divOps := by
   revert r
   decide +kernel
 
@@ -1581,7 +1583,7 @@ end Arith
 
 open Arith in
 /-- The remainder check is a pull: its selector, `div · (1 - div_by_zero)`, is 0 or 1. -/
-theorem ltCheck_requirements {channels : Channels (ZMod p)}
+lemma ltCheck_requirements {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw) {publics : ℕ → ZMod p}
     {inst : Instance (ZMod p)}
     (hc : arithAir.ConstraintsHold publics inst) {i : ℕ} (hi : i < arithAir.N) :
@@ -1600,19 +1602,27 @@ theorem ltCheck_requirements {channels : Channels (ZMod p)}
   rcases bDiv with h | h <;> rcases bDz with h' | h' <;> simp [h, h']
 
 open Arith in
+/-- What Arith needs of the rank: its table and its range table below the operations, and the
+comparisons of its remainder checks below its multiplications and divisions. -/
+def ArithRanks (rank : Rank (ZMod p)) : Prop :=
+  (∀ m m', rank ARITH_TABLE_BUS_ID m < rank OPERATION_BUS_ID m') ∧
+    (∀ m m', rank ARITH_RANGE_TABLE_BUS_ID m < rank OPERATION_BUS_ID m') ∧
+    ∀ m m', ltMsgs OPERATION_BUS_ID m → arithMsgs OPERATION_BUS_ID m' →
+      rank OPERATION_BUS_ID m < rank OPERATION_BUS_ID m'
+
+open Arith in
 /-- Arith is sound in every system that gives the operation bus, the arithmetic table and the
 arithmetic range table their meanings: every multiplication and division it proves is the one
 ZisK's emulator computes. It relies on the table, the range table and Binary's comparisons of its
 remainder checks. Its lookups are pulls, and its padding is `0 * 0 = 0`. -/
 theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
-    (h_op : channels OPERATION_BUS_ID = operation.toRaw)
+    (rank : Rank (ZMod p)) (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
-    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
-    arithAir.Soundness channels [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, OPERATION_BUS_ID]
-      (fun _ _ => True) ltMsgs := by
+    (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) (h_rank : ArithRanks rank) :
+    arithAir.Soundness channels rank fun _ _ => True := by
   have hp := (Fact.out : 2 ^ 36 < p)
   apply Air.soundness_of_rows
-  · intro _ inst hc hg i hi x hx
+  · intro publics inst hc i hi x hx hg
     obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hx
     simp only [Air.rowTerms, List.mem_filter, decide_eq_true_eq] at ht
     obtain ⟨ht, hs⟩ := ht
@@ -1622,13 +1632,26 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · simp [padding] at hs
-    · exact arithAir_row h_op h_table h_range hc hg hi
+    · -- the push: by the table, below it, its op code is a multiplication or a division
+      have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
+      have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm hg
+        (t := lookupTable) (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩) hi
+        (h_rank.1 _ _))
+      simp only [Arith.op, Expr.eval_witness, Air.env_witness, Air.env_N, r] at gt
+      have hm : arithMsgs OPERATION_BUS_ID (proveOp.eval (arithAir.env publics inst) i).msg :=
+        ⟨inst.witness 34 i, by simp [proveOp, BusTerm.eval, Arith.op, r], op_mem_of_row gt⟩
+      -- so the lookups, the range checks and the comparisons are all below it
+      refine arithAir_row h_op h_table h_range hc hg (fun y hy => ?_) hi
+      rcases hy with hy | hy | ⟨hy, hl⟩ <;> rw [hy]
+      · exact h_rank.1 _ _
+      · exact h_rank.2.1 _ _
+      · exact h_rank.2.2 _ _ (hy ▸ hl) hm
     · exact ltCheck_requirements h_op hc hi
     all_goals first
       | exact arithRangeCheck_requirements h_range _ _ _ _
       | exact arithTableLookup_requirements h_table _ _ _ _ _ _
   · -- the padding: it pulls `padding_size` copies of `0 * 0 = 0`, which is true
-    intro _ inst _ _ x hx
+    intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, arithAir, padding, proveOp, ltCheck,
       carryChecks, chunkChecks, lookupTable] at hx
     subst hx
@@ -1637,71 +1660,21 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     intro _
-    exact (opSpec_iff (by omega) (by simp [modelledOps, mulOps])).2
+    exact (opSpec_iff (by omega) (by simp [supportedOps, mulOps])).2
       ⟨by rw [(opResult_of_mul (by simp [mulOps])).1]; simp [mulResult, opcodes],
         by rw [(opResult_of_mul (by simp [mulOps])).2]; simp, opPublic_of_ne (by simp [opcodes])⟩
   · intros
     trivial
 
-open Arith in
-/-- Arith relies on the arithmetic table, its range table and the comparisons of its remainder
-checks, which Binary proves on the operation bus. It adds requirements to the operation bus only,
-and there to its own operations, the multiplications and divisions, only: by the table, it pushes
-no other. -/
-def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
+/-- Arith: it needs `ArithRanks` of the rank. -/
+def arithFormal [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
     (h_range : channels ARITH_RANGE_TABLE_BUS_ID = arithRange.toRaw) :
-    FormalAir (ZMod p) channels where
+    FormalAir (ZMod p) channels commitment where
   air := arithAir
-  guaranteeBuses := [ARITH_TABLE_BUS_ID, ARITH_RANGE_TABLE_BUS_ID, OPERATION_BUS_ID]
-  guaranteeMsgs := ltMsgs
-  soundness := arithAir_soundness channels h_op h_table h_range
-  requirementBuses := [OPERATION_BUS_ID]
-  requirementBuses_complete := Air.requirements_of_terms (by
-    intro t ht hQ _ inst _ i _
-    simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
-      chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
-      or_assoc] at ht
-    rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · simp [padding] at hQ
-    · simp [proveOp] at hQ
-    · simp [ltCheck] at hQ
-    all_goals first
-      | exact arithRangeCheck_requirements h_range _ _ _ _
-      | exact arithTableLookup_requirements h_table _ _ _ _ _ _)
-  requirementMsgs := arithMsgs
-  groundBuses := [ARITH_TABLE_BUS_ID]
-  requirementMsgs_complete := by
-    have hp := (Fact.out : 2 ^ 36 < p)
-    intro _ inst hc hg m hm _ hmsg
-    obtain ⟨t, ht, ⟨hs, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hm
-    · simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
-        chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
-        or_assoc] at ht
-      rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · simp [padding] at hs
-      · -- the push: its op code is one of Arith's, by the table
-        have r : rowAt arithAir.N i 0 = i := rowAt_zero hi
-        have gt := arithTableLookup_guarantees h_table (Air.guarantees_of_rowTerm hg
-          (t := lookupTable) (List.mem_filter.2 ⟨by simp [arithAir], by simp [lookupTable]⟩)
-          (by simp [lookupTable]) hi)
-        simp only [Arith.op, Expr.eval_witness, Air.env_witness, Air.env_N, r] at gt
-        exact absurd ⟨inst.witness 34 i, by simp [proveOp, BusTerm.eval, Arith.op, r],
-          op_mem_of_row gt⟩ hmsg
-      · exact ltCheck_requirements h_op hc hi
-      all_goals first
-        | exact arithRangeCheck_requirements h_range _ _ _ _
-        | exact arithTableLookup_requirements h_table _ _ _ _ _ _
-    · -- the padding: an `MULU`
-      simp only [arithAir, List.cons_append, List.mem_cons, List.mem_append, carryChecks,
-        chunkChecks, List.mem_map, List.mem_range, List.not_mem_nil, or_false, false_or,
-        or_assoc] at ht
-      rcases ht with rfl | rfl | rfl | ⟨j, -, rfl⟩ | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · exact absurd ⟨(OP_MULU : ZMod p), by simp [padding, BusTerm.eval],
-          by rw [val_natCast_of_lt (by simp [opcodes]; omega)]; simp [mulOps]⟩ hmsg
-      all_goals simp [proveOp, ltCheck, lookupTable] at hs
+  ranks := ArithRanks
+  soundness rank h := Air.soundness_of_cached_nil rfl <|
+    arithAir_soundness channels rank h_op h_table h_range h
+
 end Zisk

@@ -1,9 +1,9 @@
 import Mathlib.Algebra.BigOperators.Fin
 import Zisk.Segments
-import Zisk.MemoryRelays
+import Zisk.Airs.Mem.Relays
 
 /-!
-# The memory bus
+# The Memory Bus
 
 Main assumes its loads and stores on the memory bus; Mem proves its log there; MemAlignByte and
 MemAlign relay: each of their ops proves one access and assumes the words it reads and writes. The
@@ -30,7 +30,7 @@ def msgAccess (m : Array (ZMod p)) : MemAccess (ZMod p × ZMod p) :=
   ⟨decide (m[0]! = (MEMORY_STORE_OP : ZMod p)), m[1]!.val, m[2]!.val, (m[4]!, m[5]!)⟩
 
 /-- An access whose address and step are below `p` is read back from its message. -/
-theorem msgAccess_accessMsg {x : MemAccess (ZMod p × ZMod p)} (ha : x.addr < p) (hs : x.step < p) :
+lemma msgAccess_accessMsg {x : MemAccess (ZMod p × ZMod p)} (ha : x.addr < p) (hs : x.step < p) :
     msgAccess (accessMsg x) = x := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have h12 : (MEMORY_LOAD_OP : ZMod p) ≠ MEMORY_STORE_OP := fun h => by
@@ -40,7 +40,7 @@ theorem msgAccess_accessMsg {x : MemAccess (ZMod p × ZMod p)} (ha : x.addr < p)
   obtain ⟨wr, a, s, v0, v1⟩ := x
   cases wr <;> simp_all [msgAccess, accessMsg, Nat.mod_eq_of_lt]
 
-/-! ## The whole system -/
+/-! ## The Whole System -/
 
 section
 variable {N M : ℕ} {hM : 0 < M} {prog : Program} {hprog : prog.Valid p} {publics : ℕ → ZMod p}
@@ -74,7 +74,8 @@ push, up to order, and fewer than `p` messages. This is System Soundness on a co
 ledgers, Mem pushes its accesses, Main pulls its own, the relays push their accesses and pull their
 words, and nothing else is on the bus. -/
 theorem ziskSystem_memMsgPerm
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     (mainMsgs w ++ relayPulls w publics).Perm (memMsgs w ++ relayPushes w publics) ∧
       (mainMsgs w ++ relayPulls w publics).length < p := by
   -- no global term is on the memory bus
@@ -174,11 +175,11 @@ theorem ziskSystem_memMsgPerm
 /-- **The ops of an accepted proof.** The byte ops of MemAlignByte and the accesses of MemAlign,
 each meaning what it says, push and pull, up to order, what the relays push and pull. -/
 theorem ziskSystem_ops
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ O : List (MemOp p), (∀ o ∈ O, o.Valid) ∧ (relayPushes w publics).Perm (O.map MemOp.push) ∧
       (relayPulls w publics).Perm (O.flatMap MemOp.pulls) := by
-  have sound := (ziskSystem (p := p) N M hM prog hprog).soundness
-    (ziskSystem_ordered N M hM prog hprog) publics w accepts
+  have sound := (ziskSystem (p := p) N M hM prog hprog).soundness publics w accepts
   -- MemAlignByte's byte ops, instance by instance
   obtain ⟨Ob, hOb, hb1, hb2⟩ : ∃ O : List (ByteOp p), (∀ op ∈ O, op.Valid) ∧
       (w.instances (memAlignByteIndex N M hM prog hprog)).flatMap
@@ -241,7 +242,8 @@ theorem ziskSystem_ops
 messages Mem pushes (`T`); those, with some others `G`, are Mem's messages, up to order; and none
 of the others is a write: they are reads of ops that only feed each other. -/
 theorem ziskSystem_resolve
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ T : List (Array (ZMod p) × List (Array (ZMod p))), ∃ G : List (Array (ZMod p)),
       (T.map Prod.fst).Perm (mainMsgs w) ∧ (∀ x ∈ T, Tree x.1 x.2) ∧
       (memMsgs w).Perm (T.flatMap Prod.snd ++ G) ∧
@@ -296,7 +298,8 @@ theorem ziskSystem_resolve
 /-- **Mem's messages are word accesses.** Each is a load or a store of 8 bytes at a byte address
 `8 n` with `n < 2²⁹`, by Mem's region checks. -/
 theorem ziskSystem_memLeaf (hpM : M * 2 ^ 38 + 2 ^ 34 < p)
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∀ ℓ ∈ memMsgs w, LeafMsg ℓ ∧ ∃ x : MemAccess (ZMod p × ZMod p),
       x.addr < 2 ^ 29 ∧ ℓ = accessMsg (toBytes x) ∧
       ∃ inst ∈ w.instances (memIndex N M hM prog hprog), x ∈ Mem.accesses M inst := by
@@ -315,7 +318,8 @@ theorem ziskSystem_memLeaf (hpM : M * 2 ^ 38 + 2 ^ 34 < p)
 /-- **No two of Mem's messages share an address and a step**, by the clock of its log, with
 `M · 2³⁹ + 2⁴⁰ < p`. -/
 theorem ziskSystem_memKeys (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
-    (accepts : (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w) :
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ((memMsgs w).map leafKey).Nodup := by
   have hp34 : M * 2 ^ 38 + 2 ^ 34 < p :=
     Nat.lt_of_le_of_lt (Nat.add_le_add (Nat.mul_le_mul_left _ (by norm_num)) (by norm_num)) hpM

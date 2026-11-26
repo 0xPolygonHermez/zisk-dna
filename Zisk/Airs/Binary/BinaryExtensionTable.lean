@@ -2,10 +2,10 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import PilLean.Utils.ZMod
-import Zisk.OperationChannel
+import Zisk.OperationBus
 
 /-!
-# The binary extension table
+# The Binary Extension Table
 
 The table of byte operations that Binary Extension looks up, with rows
 `[OP, OFFSET_AND_FLAGS, A, B, C0, C1]`: on the byte `A` at position `offset` of its operand and the
@@ -166,14 +166,14 @@ def binaryExtensionTable : Channel (ZMod p) where
   arity := 6
   Predicate _ v := ExtRow v[0].val v[1].val v[2].val v[3].val v[4].val v[5].val
 
-/-! ## Looking up the table -/
+/-! ## Looking Up the Table -/
 
 /-- `lookup_assumes(BINARY_EXTENSION_TABLE_ID, [op, offset_and_flags, a, b, c0, c1])` -/
 @[simp] def extLookup (op oaf a b c0 c1 : Expr) : BusTerm :=
   lookupAssumes BINARY_EXTENSION_TABLE_BUS_ID [op, oaf, a, b, c0, c1]
 
 /-- What a lookup lets its AIR assume: the message is a row of the table. -/
-theorem extLookup_guarantees {channels : Channels (ZMod p)}
+lemma extLookup_guarantees {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     {op oaf a b c0 c1 : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
     (g : ((extLookup op oaf a b c0 c1).eval env i).Guarantees
@@ -184,14 +184,14 @@ theorem extLookup_guarantees {channels : Channels (ZMod p)}
     BusTerm.assumes_guarantees (t := extLookup ..) h_table rfl (by simp) rfl g
 
 /-- A lookup is a pull: it adds no requirement. -/
-theorem extLookup_requirements {channels : Channels (ZMod p)}
+lemma extLookup_requirements {channels : Channels (ZMod p)}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (op oaf a b c0 c1 : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
     ((extLookup op oaf a b c0 c1).eval env i).Requirements
       (channels BINARY_EXTENSION_TABLE_BUS_ID) publics :=
   BusTerm.assumes_requirements (t := extLookup ..) h_table rfl (by simp)
 
-/-! ## The table -/
+/-! ## The Table -/
 
 /-- Column `OP` on row `i`: one block of `2¹⁷` rows per operation. -/
 def extTableOp (i : ℕ) : ℕ := extOps.getD (i / 2 ^ 17) OP_SLL
@@ -233,25 +233,25 @@ def binaryExtensionTableAir : Air where
     .fixed 3 0, .fixed 4 0, .fixed 5 0] (.witness 0 0)]
 
 /-- Every operation of the table is below `2⁷`. -/
-theorem extOps_lt {op : ℕ} (h : op ∈ extOps) : op < 2 ^ 7 := by
+lemma extOps_lt {op : ℕ} (h : op ∈ extOps) : op < 2 ^ 7 := by
   simp only [extOps, List.mem_cons, List.not_mem_nil, or_false] at h
   rcases h with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
     h | h | h | h | h | h | h | h <;> subst h <;> decide
 
 /-- The family of an operation is at most 8. -/
-theorem extFlags_le (op : ℕ) : extFlags op ≤ 8 := by
+lemma extFlags_le (op : ℕ) : extFlags op ≤ 8 := by
   unfold extFlags; split_ifs <;> omega
 
 /-- The table is sound in every system that gives its bus the meaning `binaryExtensionTable`: row
 `i` pushes `[OP, OFFSET_AND_FLAGS, A, B, C0, C1]`, a row of the table by construction, whatever its
 multiplicity. The columns are natural numbers read back from the field, which needs every value
 below `p`: they are below `2³²`, so `2³² < p` suffices. -/
-theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p))
+theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
     (hp : 2 ^ 32 < p) :
-    binaryExtensionTableAir.Soundness channels [] fun _ _ => True := by
+    binaryExtensionTableAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i hi x hx
+  · intro _ inst _ i hi x hx _
     simp [Air.rowInteractions, Air.rowTerms, binaryExtensionTableAir] at hx
     subst hx
     apply BusTerm.proves_requirements h_table rfl rfl
@@ -283,18 +283,18 @@ theorem binaryExtensionTableAir_soundness (channels : Channels (ZMod p))
       Nat.mod_eq_of_lt (show extTableC0 i < p by omega),
       Nat.mod_eq_of_lt (show extTableC1 i < p by omega)]
     exact ⟨hOp, hA, extTableOff i, hOff, extTableX i, hX, rfl, rfl, rfl, rfl⟩
-  · intro _ inst _ _ x hx
+  · intro _ inst _ x hx _
     simp [Air.instanceInteractions, Air.instanceTerms, binaryExtensionTableAir] at hx
   · intros
     trivial
 
 /-- The table as a formal AIR of any system that gives its bus the meaning
 `binaryExtensionTable`. -/
-def binaryExtensionTableFormal (channels : Channels (ZMod p))
+def binaryExtensionTableFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_table : channels BINARY_EXTENSION_TABLE_BUS_ID = binaryExtensionTable.toRaw)
-    (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels where
+    (hp : 2 ^ 32 < p) : FormalAir (ZMod p) channels commitment where
   air := binaryExtensionTableAir
-  guaranteeBuses := []
-  soundness := binaryExtensionTableAir_soundness channels h_table hp
+  soundness rank _ := Air.soundness_of_cached_nil rfl <|
+    binaryExtensionTableAir_soundness channels rank h_table hp
 
 end Zisk

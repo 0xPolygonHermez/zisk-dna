@@ -68,7 +68,7 @@ MemAlign has no deviation from ZisK in its constraints. In particular its word a
 
 ## Ops as Relays: Trees
 
-MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pushed by another op instead. [[PilLean.resolve]] turns each access Main pulls into a finite tree of ops whose leaves are messages Mem pushes ([[Zisk.Tree]]). What such a tree means is in `Zisk/MemoryRelays.lean`:
+MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pushed by another op instead. [[PilLean.resolve]] turns each access Main pulls into a finite tree of ops whose leaves are messages Mem pushes ([[Zisk.Tree]]). What such a tree means is in `Zisk/Airs/Mem/Relays.lean`:
 
 - **A load is a tree of reads at its step.** Every byte it returns is a byte of a leaf read, at the same address ([[Zisk.load_tree]]).
 - **A store is a leaf, or one or two writes.** Its leaves are reads at its step (and maybe the next) and writes one or two steps later, holding what the store writes ([[Zisk.store_tree]], [[Zisk.Written]]). A write lands two steps later when the word an op writes is itself unaligned and another op writes it in turn.

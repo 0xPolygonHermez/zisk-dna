@@ -7,7 +7,7 @@ import PilLean.Std.Direct
 
 A provider whose unused rows are padding, and the once-per-instance term that cancels them.
 
-```
+```pil
 airtemplate Square(const int N = 2**4) {
     col witness x, y;
     y === x * x;
@@ -24,8 +24,8 @@ instance, the AIR assumes `padding_size` copies of `[0, 0]`, which cancel the pa
 
 That term is an `assumes`, but its multiplicity is `-padding_size`, chosen by the prover. Unless it
 is exactly `-1` the term is a push in disguise, and it must establish the bus's meaning for
-`[0, 0]`, for any multiplicity. It does, since `0 = 0²`. And the AIR never uses the term's
-guarantee: it relies on no bus (`squareFormal`).
+`[0, 0]`, for any multiplicity. It does, since `0 = 0²`, without any guarantee: so Square is sound
+for any rank (`squareFormal`).
 -/
 
 namespace Examples.Padding
@@ -73,12 +73,12 @@ def squareChannel : Channel F where
 open Square in
 /-- Square is sound in every system that gives its bus the meaning `squareChannel`, whatever
 `padding_size` the prover chose. -/
-theorem squareAir_soundness (channels : Channels F)
+theorem squareAir_soundness (channels : Channels F) (rank : Rank F)
     (h_sq : channels SQUARE_BUS_ID = squareChannel.toRaw) :
-    squareAir.Soundness channels [] fun _ _ => True := by
+    squareAir.Soundness channels rank fun _ _ => True := by
   apply Air.soundness_of_rows
   · -- each row proves `[x, y]`, and its constraint gives `y = x²`
-    intro _ inst hc _ r hr z hz
+    intro _ inst hc r hr z hz _
     simp [Air.rowInteractions, Air.rowTerms, squareAir, proveSquare, padding] at hz
     subst hz
     have e : rowAt 16 r 0 = r := rowAt_zero hr
@@ -90,7 +90,7 @@ theorem squareAir_soundness (channels : Channels F)
     simpa [BusTerm.eval, Channel.toRaw, squareChannel, Interaction.msgVector, Expr.eval, Air.env,
       squareAir, x, y, e] using h
   · -- the padding term carries `[0, 0]`, and `0 = 0²` whatever its multiplicity
-    intro _ inst _ _ z hz
+    intro _ inst _ z hz _
     simp [Air.instanceInteractions, Air.instanceTerms, squareAir, proveSquare, padding] at hz
     subst hz
     show Interaction.Requirements (channels SQUARE_BUS_ID) _ _
@@ -102,11 +102,11 @@ theorem squareAir_soundness (channels : Channels F)
 
 variable [DecidableEq F]
 
-/-- Square relies on no bus: it never uses the guarantee of its padding term. -/
+/-- Square as a formal AIR. It needs nothing of the rank: its pushes need no guarantee, and it
+never uses the guarantee of its padding term. -/
 def squareFormal (channels : Channels F) (h_sq : channels SQUARE_BUS_ID = squareChannel.toRaw) :
     FormalAir F channels where
   air := squareAir
-  guaranteeBuses := []
-  soundness := squareAir_soundness channels h_sq
+  soundness rank _ := squareAir_soundness channels rank h_sq
 
 end Examples.Padding

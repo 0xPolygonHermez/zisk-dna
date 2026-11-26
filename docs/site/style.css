@@ -18,6 +18,10 @@
   --kw: #7a3db8;
   --num: #a2531a;
   --comment: #7a8292;
+  --comment-code: #2f6db3;
+  --pil-decl: #c4473a;
+  --pil-id: #a65d00;
+  --pil-num: #3f7d3f;
   --shadow: 0 10px 40px rgb(20 26 40 / 0.18);
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -44,6 +48,10 @@
     --kw: #c39bf2;
     --num: #e7a46f;
     --comment: #7d8697;
+    --comment-code: #7fb4ee;
+    --pil-decl: #f28b74;
+    --pil-id: #f2a65a;
+    --pil-num: #b5d99c;
     --shadow: 0 10px 40px rgb(0 0 0 / 0.5);
     color-scheme: dark;
   }
@@ -66,6 +74,10 @@
   --kw: #c39bf2;
   --num: #e7a46f;
   --comment: #7d8697;
+  --comment-code: #7fb4ee;
+  --pil-decl: #f28b74;
+  --pil-id: #f2a65a;
+  --pil-num: #b5d99c;
   --shadow: 0 10px 40px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
@@ -274,6 +286,10 @@ a.ref {
 }
 a.ref:hover { text-decoration: none; border-bottom-style: solid; }
 a.ref.broken { color: var(--missing); border-bottom-color: var(--missing); }
+/* a code span of a docstring that names a declaration or a module */
+a.code-ref { cursor: pointer; text-decoration: none; }
+a.code-ref code { color: var(--accent); border-bottom: 1px dotted color-mix(in srgb, var(--accent) 60%, transparent); }
+a.code-ref:hover code { border-bottom-style: solid; }
 
 /* Declaration cards */
 .decl {
@@ -304,6 +320,11 @@ a.ref.broken { color: var(--missing); border-bottom-color: var(--missing); }
   color: var(--muted);
 }
 .kind.theorem { background: var(--proved-soft); color: var(--proved); }
+/* a lemma: a lighter green than a theorem */
+.kind.lemma {
+  background: color-mix(in srgb, var(--proved-soft) 55%, var(--surface));
+  color: color-mix(in srgb, var(--proved) 65%, var(--surface));
+}
 .kind.def, .kind.structure, .kind.inductive, .kind.instance { background: var(--accent-soft); color: var(--accent); }
 .decl-doc { padding: 4px 14px 0; font-size: 14.5px; }
 .decl-doc p { margin: 6px 0; }
@@ -338,11 +359,16 @@ a.ref.broken { color: var(--missing); border-bottom-color: var(--missing); }
 .decl-panel .chips a.ref { font-size: 12px; }
 .decl .src-link { font-size: 12px; }
 
-/* Lean tokens */
+/* Lean and PIL tokens */
 .tk-kw { color: var(--kw); font-weight: 500; }
 .tk-num { color: var(--num); }
 .tk-str { color: var(--proved); }
 .tk-cm { color: var(--comment); font-style: italic; }
+.tk-cm-code { color: var(--comment-code); }
+.pil-decl { color: var(--pil-decl); }
+.pil-id { color: var(--pil-id); }
+.pil-num { color: var(--pil-num); }
+.pil-cm { color: var(--comment); }
 .tk-id { color: var(--fg); border-bottom: 1px dotted color-mix(in srgb, var(--muted) 70%, transparent); cursor: pointer; }
 .tk-id:hover { color: var(--accent); border-bottom-color: var(--accent); text-decoration: none; }
 .tk-ext { color: inherit; }
@@ -424,7 +450,33 @@ details.group-list .chips a.ref { font-size: 12.5px; }
   font: 14px var(--font-body);
 }
 .filters label { color: var(--muted); font-size: 13px; display: flex; gap: 4px; align-items: center; }
+/* the kinds the Explorer shows: one chip each, in the colors of their labels */
+.kind-filter { display: flex; gap: 6px; }
+.kind-filter .chip {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 500 12.5px var(--font-body);
+  cursor: pointer;
+}
+.kind-filter .chip[aria-pressed="true"].theorem { background: var(--proved-soft); color: var(--proved); border-color: transparent; }
+.kind-filter .chip[aria-pressed="true"].lemma {
+  background: color-mix(in srgb, var(--proved-soft) 55%, var(--surface));
+  color: color-mix(in srgb, var(--proved) 65%, var(--surface));
+  border-color: transparent;
+}
+.kind-filter .chip[aria-pressed="true"].def { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.kind-filter .chip[aria-pressed="false"] { text-decoration: line-through; }
 .mod-doc { padding: 4px 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.mod-doc :is(h1, h2, h3) { scroll-margin-top: calc(var(--top-h) + 12px); }
+/* the sections of the open module, under it in the module tree */
+.mod-toc { margin: 2px 0 6px 10px; padding-left: 8px; border-left: 2px solid var(--accent-soft); }
+.mod-tree .mod-toc a { font-family: var(--font-body); font-size: 12.5px; color: var(--muted); padding: 1px 6px; cursor: pointer; }
+.mod-tree .mod-toc a:hover { color: var(--accent); }
+.mod-tree .mod-toc a.l3 { padding-left: 18px; font-size: 12px; }
 .row-decl {
   display: grid;
   grid-template-columns: 82px minmax(0, 1fr);
@@ -482,6 +534,26 @@ details.group-list .chips a.ref { font-size: 12.5px; }
 .fig .label { fill: var(--muted); font-size: 11.5px; }
 .fig .title { font-weight: 600; }
 
+
+/* The theme button of the top bar: a moon in the light theme, a sun in the dark one */
+.theme-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--fg);
+  cursor: pointer;
+}
+.theme-btn:hover { border-color: var(--accent); color: var(--accent); }
+.theme-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.theme-btn .sun, .theme-btn[data-shows="dark"] .moon { display: none; }
+.theme-btn[data-shows="dark"] .sun { display: block; }
 
 /* The help panel of the top bar */
 .help-btn {

@@ -33,8 +33,8 @@ Within `PilLean`: `IR` → `Semantics` → `Security` → `Std`.
 - `IR/`: AIRs as data. No field: constants are integers. Nothing about proofs.
 - `Semantics/`: what the verifier checks: evaluation, interactions, balance, `System.Accepts`.
   It never mentions channels.
-- `Security/`: what a proof adds: channels (`Channel.lean`), soundness of one AIR (`Air.lean`)
-  and of an ordered system (`System.lean`).
+- `Security/`: what a proof adds: channels (`Channel.lean`), ranks and soundness of one AIR
+  (`Air.lean`), and soundness of a system (`System.lean`).
 - `Std/`: the PIL std library helpers, and the range table with its proof. `Utils/`: arithmetic
   lemmas.
 - `Arguments/`: proof arguments that need no AIR and no field, on lists only: chains of segments by
@@ -43,7 +43,9 @@ Within `PilLean`: `IR` → `Semantics` → `Security` → `Std`.
 
 `Zisk/` is the goal: ZisK's buses, AIRs and system (namespace `Zisk`). Its AIRs follow ZisK's PIL,
 quoted in each file's docstring, and may deviate from it where a variant is more efficient or
-easier to verify: say so in the docstring, and why.
+easier to verify: say so in the docstring, and why. `Zisk/ISA/` is the machine the proof is about:
+op codes, what operations compute, programs, and the machine's step. It knows nothing of AIRs or
+channels; whatever is about the machine goes there, whatever is about an AIR stays with the AIR.
 
 `Examples/` are small and self-contained, one feature of the framework each (namespace
 `Examples.<Name>`). They double as tests of the framework.
@@ -60,15 +62,17 @@ Use these words consistently, in code and docstrings.
   `mult = -1`; any other non-zero multiplicity is a push.
 - A `Channel` has one `Predicate`. Its `toRaw` gives a pull the predicate as a *guarantee* and
   obliges a push to establish it as a *requirement* (`RawChannel.Guarantees`, `Requirements`).
-- In a `FormalAir`: `guaranteeBuses` is R_k, the buses whose guarantees the proof uses;
-  `requirementBuses` is Q_k, the buses where its requirements may depend on guarantees. Both can
-  be narrowed to some messages of a bus (`guaranteeMsgs`, `requirementMsgs`), for instance to some
-  op codes. No AIR has a message in both: `FormalSystem.Ordered` forbids it.
+- A *rank* (`Rank`) numbers every message. `Air.Soundness` is for a rank: a push may use only
+  the guarantees of the AIR's own interactions of strictly lower rank; the spec may use them all.
+  The rank belongs to the system (`FormalSystem.rank`). An AIR states what it needs of it in
+  `FormalAir.ranks`, as a named `…Ranks` definition (`BinaryRanks`, `ArithRanks`), and the system
+  proves it (`FormalSystem.ranked`). The order of the AIRs in a system does not matter.
 - A *counted* bus has multiplicities `0`, `1` and `-1` only, and its meaning comes from counting,
   not from a predicate (`Channel.counted`). An AIR counts it by declaring its *ledger* there
-  (`countedBuses`, `pushes`, `pulls`, `ledger`); every other AIR that uses the bus must count it
-  too (`FormalSystem.counted`). System Soundness gives that on every counted bus the messages
-  pushed are the messages pulled, up to order (`FormalSystem.matched`).
+  (`FormalAir.ledger`: its `buses`, `pushes` and `pulls`, and the proof `holds`); every other AIR
+  that uses the bus must count it too (`FormalSystem.counted`). System Soundness gives that on
+  every counted bus the messages pushed are the messages pulled, up to order
+  (`FormalSystem.matched`).
 
 ## Adding an AIR
 
@@ -79,14 +83,14 @@ Use these words consistently, in code and docstrings.
 3. Prove `<name>Air_soundness` for *every* channel assignment that gives its buses their meaning
    (hypotheses like `h_op : channels OPERATION_BUS_ID = operation.toRaw`). Use
    `Air.soundness_of_rows` when the argument is per row.
-4. Wrap it in a `FormalAir` with the smallest R_k and Q_k the proof allows. Leaving a bus out of
-   Q_k means proving `requirementBuses_complete`: its requirements hold from the constraints alone.
-   Leaving messages of a bus out of Q_k means proving `requirementMsgs_complete`: their
-   requirements hold from the constraints and the guarantees of *grounded* buses (`groundBuses`),
-   those whose providers rely on nothing, like the tables.
+   Prove it for every rank, assuming only what the pushes need: that the guarantees they use
+   have lower rank than the messages they push. An AIR whose pushes follow from its constraints
+   alone needs nothing.
+4. Wrap it in a `FormalAir`, with that assumption as `ranks` (a `…Ranks` definition), or nothing.
    On every counted bus it uses, give its ledger: what an instance pushes and pulls there.
 5. Add it to its system (`Zisk/System.lean`, `Examples/<Name>/System.lean`), then repair the
-   `…_ordered` theorem and the `arity` field. Providers come before the AIRs that rely on them.
+   `ranked` and `arity` fields; if the AIR needs something new of the rank, adjust the rank
+   (`ziskRank`).
 
 ## Style
 
@@ -94,5 +98,9 @@ Use these words consistently, in code and docstrings.
   how it is proved. Module docstrings explain the idea of the file.
 - Inside long proofs, short `--` comments name the steps (`-- the range guarantees of the four
   chunks`). Match the comment density of the surrounding code.
+- `theorem` is for the results a reader should know: the soundness of each AIR (`…_soundness`),
+  the framework's main theorems, the arguments on lists, the system-level results, and anything
+  the website or the README cites. Everything else, helpers and intermediate steps, is a `lemma`.
+  When a page starts citing a lemma, make it a theorem.
 - Use `omit [Fact p.Prime] … in` for instance variables a declaration does not use.
 - `autoImplicit` is off: declare every variable.

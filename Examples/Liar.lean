@@ -8,9 +8,9 @@ import PilLean.Std.Lookup
 /-!
 # The Liar AIR
 
-Why systems must be ordered: local soundness and balance alone prove nothing.
+Why facts must be proved from smaller facts: local soundness and balance alone prove nothing.
 
-```
+```pil
 airtemplate Liar(const int N = 1) {
     col witness x, mul;
     lookup_assumes(LIAR_ID, [x]);
@@ -24,17 +24,19 @@ airtemplate Consumer(const int N = 1) {
 ```
 
 Every row of the Liar pulls `[x]` and pushes it back with a multiplicity `mul` that the prover
-picks. Its push must establish the bus's meaning, and its pull gives it exactly that, so it is
-locally sound for any meaning (`liarAir_soundness`). The Consumer only pulls `[y]`, and is locally
-sound too: what it pulls has the bus's meaning (`consumerAir_soundness`).
+picks. Its push must establish the bus's meaning, and its pull gives it exactly that: if all its
+guarantees hold, so do all its requirements (`liarAir_locally_sound`). The Consumer only pulls
+`[y]`, and is sound for any rank: what it pulls has the bus's meaning (`consumerAir_soundness`).
 
 But the meaning is never produced, only passed around in a circle and amplified. With the meaning
 "x is prime", `x = y = 4` and `mul = 2`, the bus balances (`-1 - 1 + 2 = 0`) and the verifier
-accepts, yet 4 is not prime: the Consumer's spec is false (`consumer_believes_four_is_prime`), so
-the system is not sound (`liarSystem_not_sound`).
+accepts (`witness_accepts`), yet 4 is not prime: the Consumer's spec is false
+(`consumer_believes_four_is_prime`).
 
-The framework rules this out: the Liar relies on its bus and adds requirements to it, which
-`FormalSystem.Ordered` does not allow (`liarSystem_not_ordered`).
+The framework rules this out. A push may only be justified by guarantees of strictly lower rank,
+and the Liar's push of `[x]` needs the guarantee of its own pull of `[x]`: the same message, so the
+same rank. The Liar is sound for no rank (`liarAir_not_sound`), and no formal system can contain
+it.
 -/
 
 namespace Examples.Liar
@@ -75,97 +77,54 @@ def liarChannel (P : (ℕ → F) → F → Prop) : Channel F where
   arity := 1
   Predicate publics v := P publics v[0]
 
-/-- The Liar is locally sound whatever its bus means, and whatever multiplicity its push has: its
-push needs `P x`, which its pull gives it. -/
-theorem liarAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels F)
+/-- The Liar is locally sound in the naive sense, whatever its bus means and whatever
+multiplicity its push has: if all its guarantees hold, so do all its requirements, since its push
+needs `P x`, which its pull gives it. -/
+theorem liarAir_locally_sound (P : (ℕ → F) → F → Prop) (channels : Channels F)
     (h : channels LIAR_BUS_ID = (liarChannel P).toRaw) :
-    liarAir.Soundness channels [LIAR_BUS_ID] fun _ _ => True := by
-  apply Air.soundness_of_rows
-  · intro _ inst _ hg i hi y hy
-    -- the guarantee of the pull on the row
+    ∀ (publics : ℕ → F) (inst : Instance F), liarAir.ConstraintsHold publics inst →
+      liarAir.Guarantees channels publics inst → liarAir.Requirements channels publics inst := by
+  intro publics inst _ hg x hx
+  obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hx
+  · -- the guarantee of the pull on the row
     have g := BusTerm.assumes_guarantees h rfl (by simp [pull]) rfl
-      (Air.guarantees_of_rowTerm hg (t := pull) (by simp [Air.rowTerms, liarAir, pull])
-        (by simp [pull]) hi)
-    simp [Air.rowInteractions, Air.rowTerms, liarAir, pull, push] at hy
-    rcases hy with rfl | rfl
+      (Air.guarantees_of_rowTerm hg (t := pull) (by simp [Air.rowTerms, liarAir, pull]) hi trivial)
+    simp only [liarAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl
     · -- the pull: multiplicity `-1`, no requirement
-      exact BusTerm.assumes_requirements h rfl (by simp)
+      exact BusTerm.assumes_requirements h rfl (by simp [pull])
     · -- the push: its requirement is the pull's guarantee, on the same message
       exact BusTerm.proves_requirements h rfl rfl fun _ => g
-  · intro _ inst _ _ y hy
-    simp [Air.instanceInteractions, Air.instanceTerms, liarAir, pull, push] at hy
-  · intros
-    trivial
+  · simp only [liarAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl <;> simp [pull, push] at hs
 
 /-- What a Consumer instance establishes: what it pulled has the bus's meaning. -/
 def ConsumerSpec (P : (ℕ → F) → F → Prop) (publics : ℕ → F) (inst : Instance F) : Prop :=
   ∀ r < consumerAir.N, P publics (inst.witness 0 r)
 
-/-- The Consumer is locally sound whatever the bus means: it only pulls, and its spec is the
+/-- The Consumer is sound whatever the bus means, for any rank: it only pulls, and its spec is the
 guarantee of its pull. -/
-theorem consumerAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels F)
+theorem consumerAir_soundness (P : (ℕ → F) → F → Prop) (channels : Channels F) (rank : Rank F)
     (h : channels LIAR_BUS_ID = (liarChannel P).toRaw) :
-    consumerAir.Soundness channels [LIAR_BUS_ID] (ConsumerSpec P) := by
+    consumerAir.Soundness channels rank (ConsumerSpec P) := by
   apply Air.soundness_of_rows
-  · intro _ inst _ _ i _ y hy
+  · intro _ inst _ i _ y hy _
     simp [Air.rowInteractions, Air.rowTerms, consumerAir, pullY] at hy
     subst hy
     exact BusTerm.assumes_requirements h rfl (by simp)
-  · intro _ inst _ _ y hy
+  · intro _ inst _ y hy _
     simp [Air.instanceInteractions, Air.instanceTerms, consumerAir, pullY] at hy
   · intro _ inst _ hg r hr
     have g := BusTerm.assumes_guarantees h rfl (by simp [pullY]) rfl
-      (Air.guarantees_of_rowTerm hg (t := pullY) (by simp [Air.rowTerms, consumerAir, pullY])
-        (by simp [pullY]) hr)
+      (Air.guarantees_of_rowTerm hg (t := pullY) (by simp [Air.rowTerms, consumerAir, pullY]) hr
+        trivial)
     simpa [liarChannel, pullY, Air.eval_witness_cur _ _ hr] using g
 
-variable [DecidableEq F]
+/-- The Liar and the Consumer, as the verifier sees them. -/
+def liarSystem : System where
+  airs := [liarAir, consumerAir]
 
-/-- The Liar as a formal AIR: it relies on its bus, and adds requirements to it. -/
-def liarFormal (P : (ℕ → F) → F → Prop) : FormalAir F fun _ => (liarChannel P).toRaw where
-  air := liarAir
-  guaranteeBuses := [LIAR_BUS_ID]
-  soundness := liarAir_soundness P _ rfl
-
-/-- The Consumer as a formal AIR: it relies on the bus, and adds no requirement. -/
-def consumerFormal (P : (ℕ → F) → F → Prop) : FormalAir F fun _ => (liarChannel P).toRaw where
-  air := consumerAir
-  Spec := ConsumerSpec P
-  guaranteeBuses := [LIAR_BUS_ID]
-  soundness := consumerAir_soundness P _ rfl
-  requirementBuses := []
-  requirementBuses_complete :=
-    Air.requirements_of_terms (channels := fun _ => (liarChannel P).toRaw) (air := consumerAir)
-      (Q := []) (by
-      intro t ht _ _ inst _ r _
-      simp only [consumerAir, List.mem_singleton] at ht
-      subst ht
-      exact BusTerm.assumes_requirements (channels := fun _ => (liarChannel P).toRaw) (t := pullY)
-        (c := liarChannel P) rfl rfl (by simp [pullY]))
-
-/-- The system of the Liar and the Consumer, with every bus meaning `P`. -/
-def liarSystem (P : (ℕ → F) → F → Prop) : FormalSystem F where
-  channels := fun _ => (liarChannel P).toRaw
-  airs := [liarFormal P, consumerFormal P]
-  arity := by
-    intro a ha
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
-    rcases ha with rfl | rfl <;> intro t ht <;>
-      simp [liarFormal, consumerFormal, liarAir, consumerAir, pull, push, pullY] at ht <;>
-      rcases ht with rfl | rfl <;> rfl
-  normal _ := inferInstanceAs (Channel.toRaw _).Normal
-
-/-- The system is not ordered: the Liar relies on its bus and may add requirements to it. -/
-theorem liarSystem_not_ordered (P : (ℕ → F) → F → Prop) : ¬ (liarSystem P).Ordered := by
-  intro h
-  have := h.order ⟨0, by simp [FormalSystem.system, liarSystem]⟩
-    ⟨0, by simp [FormalSystem.system, liarSystem]⟩
-    LIAR_BUS_ID (by simp [FormalSystem.formal, liarSystem, liarFormal])
-    (by simp [FormalSystem.formal, liarSystem, liarFormal, Air.buses, liarAir, pull, push])
-    #[] trivial trivial
-  exact lt_irrefl _ this
-
-/-! ## A false fact the verifier accepts -/
+/-! ## A False Fact the Verifier Accepts -/
 
 instance : Fact (Nat.Prime 5) := ⟨Nat.prime_five⟩
 
@@ -176,38 +135,39 @@ abbrev isPrime : (ℕ → ZMod 5) → ZMod 5 → Prop := fun _ x => Nat.Prime x.
 def liarInst : Instance (ZMod 5) where
   witness c _ := if c = 0 then 4 else 2
   airval _ := 0
+  cached _ _ := 0
 
 /-- The Consumer's instance: `y = 4`. -/
 def consumerInst : Instance (ZMod 5) where
   witness _ _ := 4
   airval _ := 0
+  cached _ _ := 0
 
 /-- The witness: one instance of each AIR. -/
-def witness : (liarSystem isPrime).system.Witness (ZMod 5) where
+def witness : liarSystem.Witness (ZMod 5) where
   instances k := if k.val = 0 then [liarInst] else [consumerInst]
 
 /-- Everything on the bus: the Liar's pull and push of `[4]`, then the Consumer's pull. -/
-theorem witness_interactions :
+lemma witness_interactions :
     witness.interactions (fun _ => 0) =
       [⟨LIAR_BUS_ID, -1 * 1, #[4]⟩, ⟨LIAR_BUS_ID, 1 * 2, #[4]⟩, ⟨LIAR_BUS_ID, -1 * 1, #[4]⟩] := by
   simp [System.Witness.interactions, System.Witness.airInteractions, System.globalInteractions,
-    witness, liarSystem, FormalSystem.system, liarFormal, consumerFormal, Air.interactions,
+    witness, liarSystem, Air.interactions,
     Air.rowInteractions, Air.instanceInteractions, Air.rowTerms, Air.instanceTerms, liarAir,
     consumerAir, pull, push, pullY, BusTerm.eval, BusKind.sign, Air.env, liarInst, consumerInst,
     List.finRange]
 
 /-- The verifier accepts it: neither AIR has constraints, and on `[4]` the multiplicities add up
 to `-1 + 2 - 1 = 0`. -/
-theorem witness_accepts : (liarSystem isPrime).system.Accepts (fun _ => 0) witness := by
-  refine ⟨?_, ?_⟩
+theorem witness_accepts : liarSystem.Accepts (fun _ => 0) witness := by
+  refine ⟨?_, ?_, ?_⟩
   · -- neither AIR has constraints
     intro k inst _ c hc
     have hk := k.2
-    simp only [FormalSystem.system, liarSystem, List.length_map, List.length_cons,
-      List.length_nil] at hk
+    simp only [liarSystem, List.length_cons, List.length_nil] at hk
     obtain ⟨k, _⟩ := k
     interval_cases k <;>
-      simp [FormalSystem.system, liarSystem, liarFormal, consumerFormal, liarAir, consumerAir] at hc
+      simp [liarSystem, liarAir, consumerAir] at hc
   · intro bus
     rw [witness_interactions]
     refine ⟨Or.inl ?_, fun msg => ?_⟩
@@ -216,24 +176,48 @@ theorem witness_accepts : (liarSystem isPrime).system.Accepts (fun _ => 0) witne
     · by_cases hb : LIAR_BUS_ID = bus <;> by_cases hm : #[(4 : ZMod 5)] = msg <;>
         simp [balanceOf, hb, hm]
       decide
-
-/-- The Consumer is the second AIR. -/
-def consumerIndex : Fin (liarSystem isPrime).system.airs.length :=
-  ⟨1, by simp [FormalSystem.system, liarSystem]⟩
+  · -- neither AIR has cached columns
+    intro k inst _
+    have hk := k.2
+    simp only [liarSystem, List.length_cons, List.length_nil] at hk
+    obtain ⟨k, _⟩ := k
+    interval_cases k <;> exact Air.opens_of_nil rfl _ _
 
 /-- In the accepted witness, the Consumer believes that 4 is prime. -/
-theorem consumer_believes_four_is_prime : ¬ ConsumerSpec isPrime (fun _ => 0) consumerInst := by
+theorem consumer_believes_four_is_prime :
+    ¬ ConsumerSpec isPrime (fun _ => 0) consumerInst := by
   intro h
   have := h 0 (by simp [consumerAir])
   exact absurd this (by decide)
 
-/-- The system is not sound: the verifier accepts a witness in which the Consumer's spec is
-false. -/
-theorem liarSystem_not_sound :
-    ¬ (liarSystem isPrime).system.Soundness (liarSystem isPrime).channels
-      fun k => ((liarSystem isPrime).formal k).Spec := by
+/-- The Liar is sound for no rank. Its push of `[4]`, with multiplicity 2, needs no guarantee of
+lower rank, since its only other interaction is its pull of the same message; so soundness would
+make 4 prime. -/
+theorem liarAir_not_sound (rank : Rank (ZMod 5)) :
+    ¬ liarAir.Soundness (fun _ => (liarChannel isPrime).toRaw) rank fun _ _ => True := by
   intro sound
-  exact consumer_believes_four_is_prime
-    ((sound _ witness witness_accepts).2.1 consumerIndex consumerInst (by simp [witness, consumerIndex]))
+  have hx : push.eval (liarAir.env (fun _ => 0) liarInst) 0 ∈
+      liarAir.interactions (fun _ => 0) liarInst :=
+    liarAir.mem_interactions_of_row liarInst (by decide)
+      (List.mem_map.2 ⟨push, by simp [Air.rowTerms, liarAir, push], rfl⟩)
+  have req := (sound (fun _ => 0) liarInst (by simp [Air.ConstraintsHold, liarAir])
+    (Air.opens_of_nil rfl _ _)).1 _
+      hx (by
+    -- the only interactions are the pull and the push of `[4]`, of the same rank
+    intro y hy hlt
+    obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hy
+    · have hi0 : i = 0 := by simp [liarAir] at hi; omega
+      subst hi0
+      simp only [liarAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with rfl | rfl <;> simp [BusTerm.eval, pull, push] at hlt
+    · simp only [liarAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with rfl | rfl <;> simp [pull, push] at hs)
+  -- its requirement: 4 is prime
+  have := req (by simp [Interaction.SameSize, BusTerm.eval, push, Channel.toRaw, liarChannel])
+    (by simp [BusTerm.eval, BusKind.sign, push, Air.env, liarInst]; decide)
+    (by simp [BusTerm.eval, BusKind.sign, push, Air.env, liarInst]; decide)
+  simp [Channel.toRaw, liarChannel, Interaction.msgVector, BusTerm.eval, push, Air.env,
+    liarInst] at this
+  exact absurd this (by decide)
 
 end Examples.Liar
