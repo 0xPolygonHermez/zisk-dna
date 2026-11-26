@@ -2,7 +2,7 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import PilLean.Utils.ZMod
-import Zisk.OperationChannel
+import Zisk.OperationBus
 
 /-!
 # The Binary Extension Table

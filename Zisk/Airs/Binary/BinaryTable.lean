@@ -2,10 +2,9 @@ import Mathlib.Data.Nat.Bitwise
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
-import Zisk.Operations
+import Zisk.OperationBus
 import PilLean.Utils.Bytes
 import PilLean.Utils.ByteRuns
-import Zisk.OperationChannel
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.ClearExcept
 import PilLean.Utils.ZMod

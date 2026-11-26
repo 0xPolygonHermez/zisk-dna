@@ -1,7 +1,7 @@
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.RangeTable
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.Airs.Binary.BinaryExtensionTable
 import Zisk.Airs.Binary.BinaryExtensionOps
 import Mathlib.Tactic.IntervalCases

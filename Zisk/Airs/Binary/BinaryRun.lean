@@ -1,6 +1,6 @@
 import Mathlib.Tactic.IntervalCases
 import PilLean.Utils.ByteRuns
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.Airs.Binary.BinaryTable
 
 /-!

@@ -2,7 +2,7 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import PilLean.Utils.ZMod
-import Zisk.Operations
+import Zisk.OperationBus
 
 /-!
 # The Arithmetic Table

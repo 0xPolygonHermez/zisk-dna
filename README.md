@@ -75,7 +75,7 @@ Three Lean libraries, built together by `lake build`:
 Zisk/            ZisK, the goal
   ISA/           the machine the proof is about
   Buses.lean     the bus IDs
-  Operations.lean, OperationChannel.lean: the operation bus and its meaning
+  OperationBus.lean  writing on the operation bus, and what its messages mean
   Airs/          the AIRs, one file each, with their PIL in pil/ folders
   System.lean    the system and its soundness
   Segments.lean  the Main and Mem segments form chains

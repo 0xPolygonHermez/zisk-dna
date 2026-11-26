@@ -8,7 +8,7 @@ import PilLean.Std.Fixed
 import PilLean.Arguments.Memory
 import PilLean.Arguments.Clock
 import PilLean.Utils.ZMod
-import Zisk.Operations
+import Zisk.OperationBus
 
 /-!
 # Mem

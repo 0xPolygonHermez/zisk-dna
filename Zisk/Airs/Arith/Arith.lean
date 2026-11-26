@@ -5,7 +5,7 @@ import Mathlib.Tactic.Ring
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Utils.ZMod
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.Airs.Arith.ArithTable
 import Zisk.Airs.Arith.ArithRangeTable
 import Zisk.Airs.Arith.ArithDiv

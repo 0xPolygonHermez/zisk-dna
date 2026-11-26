@@ -1,7 +1,7 @@
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
-import Zisk.OperationChannel
+import Zisk.OperationBus
 
 /-!
 # Multiplication, on Numbers

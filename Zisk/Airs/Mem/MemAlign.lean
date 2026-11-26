@@ -6,7 +6,7 @@ import PilLean.Std.Fixed
 import PilLean.Utils.ZMod
 import PilLean.Utils.ByteRuns
 import Zisk.Airs.Mem.Mem
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.Airs.Mem.MemAlignRom
 import Zisk.Airs.DualRange
 

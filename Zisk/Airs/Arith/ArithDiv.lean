@@ -3,7 +3,7 @@ import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Linarith
-import Zisk.OperationChannel
+import Zisk.OperationBus
 
 /-!
 # Division, on Magnitudes

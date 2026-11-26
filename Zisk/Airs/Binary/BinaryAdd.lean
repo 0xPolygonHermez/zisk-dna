@@ -3,7 +3,7 @@ import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.Ring
 import PilLean.Security.Air
 import PilLean.Std.RangeTable
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import PilLean.Utils.ZMod
 
 /-!

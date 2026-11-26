@@ -1,5 +1,5 @@
 import Mathlib.Data.Nat.Notation
-import Zisk.OpcodesAttr
+import Zisk.ISA.OpcodesAttr
 
 /-!
 # Op Codes

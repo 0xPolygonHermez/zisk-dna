@@ -5,7 +5,7 @@ import PilLean.Security.BusTerm
 import PilLean.Std.RangeTable
 import PilLean.Std.Permutation
 import PilLean.Std.Fixed
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.Airs.Rom
 import Zisk.ISA.Machine
 import Zisk.Airs.Mem.Mem

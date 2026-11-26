@@ -2,7 +2,7 @@ import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.Ring
 import Mathlib.Tactic.LinearCombination
 import PilLean.Security.Air
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import PilLean.Utils.Bytes
 import Zisk.Airs.Binary.BinaryRun
 

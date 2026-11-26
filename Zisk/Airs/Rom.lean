@@ -2,7 +2,7 @@ import Mathlib.Tactic.IntervalCases
 import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
-import Zisk.OperationChannel
+import Zisk.OperationBus
 import Zisk.ISA.Program
 import PilLean.Utils.ZMod
 
