@@ -7,7 +7,7 @@ What ZisK proves about some example programs.
 
 Each program ends by writing the other public outputs, 1 to 31, as 0, and jumping to
 `END_PC_ADDR`, where it stays, with `c = 0`. A program keeps what it needs across instructions in
-memory, as ZisK keeps its registers: the loop keeps its counter and its sum there.
+memory, as ZisK keeps its registers: the loop keeps its counter and its sum in the RAM.
 -/
 
 namespace Zisk.Programs
@@ -166,25 +166,26 @@ theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
 
 /-! ## A Loop -/
 
-/-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`, at the
-byte addresses 0 and 8, written to output 0.
+/-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`, in the
+first two words of the RAM, written to output 0.
 
 ```
-0x1000: mem[0] = COPYB(10);                     goto 0x1010         ; i = 10
-0x1010: mem[8] = COPYB(0)                                           ; s = 0
-0x1014: mem[8] = ADD(mem[8], mem[0])                                ; s = s + i
-0x1018: mem[0] = ADD(mem[0], 2^64 - 1)                              ; i = i - 1
-0x101c: c = EQ(mem[0], 0);                      if flag goto 0x2000 else goto 0x1014
-0x2000: PUBOUT(0, mem[8])
+0x1000: mem[RAM_ADDR] = COPYB(10);                          goto 0x1010     ; i = 10
+0x1010: mem[RAM_ADDR + 8] = COPYB(0)                                        ; s = 0
+0x1014: mem[RAM_ADDR + 8] = ADD(mem[RAM_ADDR + 8], mem[RAM_ADDR])           ; s = s + i
+0x1018: mem[RAM_ADDR] = ADD(mem[RAM_ADDR], 2^64 - 1)                        ; i = i - 1
+0x101c: c = EQ(mem[RAM_ADDR], 0);               if flag goto 0x2000 else goto 0x1014
+0x2000: PUBOUT(0, mem[RAM_ADDR + 8])
 ```
 -/
 def loopProg : Program := Program.ofList <|
-  [(BOOT_ADDR, instr OP_COPYB false .c (.imm 10) 0 0x10 (store := some 0)),
-    (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some 8)),
-    (0x1014, instr OP_ADD true (.mem 8) (.mem 0) 0 4 (store := some 8)),
-    (0x1018, instr OP_ADD true (.mem 0) (.imm (2 ^ 64 - 1)) 0 4 (store := some 0)),
-    (0x101c, instr OP_EQ true (.mem 0) (.imm 0) (0x2000 - 0x101c) (0x1014 - 0x101c)),
-    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem 8) 0 4)] ++ epilogue
+  [(BOOT_ADDR, instr OP_COPYB false .c (.imm 10) 0 0x10 (store := some RAM_ADDR)),
+    (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some (RAM_ADDR + 8))),
+    (0x1014, instr OP_ADD true (.mem (RAM_ADDR + 8)) (.mem RAM_ADDR) 0 4
+      (store := some (RAM_ADDR + 8))),
+    (0x1018, instr OP_ADD true (.mem RAM_ADDR) (.imm (2 ^ 64 - 1)) 0 4 (store := some RAM_ADDR)),
+    (0x101c, instr OP_EQ true (.mem RAM_ADDR) (.imm 0) (0x2000 - 0x101c) (0x1014 - 0x101c)),
+    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem (RAM_ADDR + 8)) 0 4)] ++ epilogue
 
 omit [Fact p.Prime] in
 /-- `loopProg` is a valid program Main can run. -/

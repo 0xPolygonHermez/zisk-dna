@@ -4,7 +4,7 @@ Main reads and writes memory through the memory bus. Mem holds the memory as a l
 
 ## Mem: The Memory as a Log
 
-[[Zisk.memAir]] is a cut-down version of ZisK's `mem.pil`: one mutable region of 64-bit words, at word addresses from 0 to `2²⁹ - 1`. Its rows are the accesses of the run, sorted by address and then by step. Each read returns the value of the access before it at the same address, or 0 at an address's first access. On the memory bus it pushes each access at the byte address of its word, `addr · 8`, with width 8.
+[[Zisk.memAir]] is a cut-down version of ZisK's `mem.pil`: one mutable region of 64-bit words, ZisK's RAM: byte addresses from `0xA000_0000`, 512 MB, so word addresses from `0x1400_0000` to `0x17FF_FFFF`. Its rows are the accesses of the run, sorted by address and then by step. Each read returns the value of the access before it at the same address, or 0 at an address's first access. On the memory bus it pushes each access at the byte address of its word, `addr · 8`, with width 8.
 
 Mem runs in segments, like Main. A segment pulls where the log stands when it starts and pushes where it stands when it ends, on its continuation bus. One instance establishes that its rows follow on from where the log stood ([[Zisk.Mem.memAir_segment]]), and chained, the segments form one log ([[Zisk.ziskSystem_memLog]]).
 
@@ -13,7 +13,7 @@ Mem runs in segments, like Main. A segment pulls where the log stands when it st
 Three checks keep the log honest. They are ZisK's, with ZisK's parameters:
 
 - **Increments.** Each row's increment of address or step is a 22-bit and a 16-bit chunk, range-checked, so it is below `2³⁸` ([[Zisk.MemBounds]]).
-- **Region.** Each segment starts at a word address below `2³²` and ends at most at the region's last word ([[Zisk.MemRegion]]). Addresses only go up within a segment, so every address is in the region.
+- **Region.** Each segment starts at most `2³²` words above the region's first word and ends at most at its last word ([[Zisk.MemRegion]]). Addresses only go up within a segment, so every address is in the region.
 - **Last step.** The step a segment hands on to the next is below `2³⁸` ([[Zisk.MemLastStep]]). With [[PilLean.steps_distinct]] this keeps any address from repeating a step.
 
 Mem's soundness theorem states all three as its spec ([[Zisk.memAir_soundness]]).

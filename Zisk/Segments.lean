@@ -196,10 +196,10 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
 
 /-! ## Mem's Segments -/
 
-/-- `[k, is_first, addr, step, value]`: Mem segment `k` starts with `b`, whether it is the first
-and where the log stands. -/
+/-- `[base_address, k, is_first, addr, step, value]`: Mem segment `k` of the RAM starts with `b`,
+whether it is the first and where the log stands. -/
 def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
-  #[(k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
+  #[(BASE_ADDRESS : ZMod p), (k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
 
 /-- What a Mem instance of an accepted proof establishes: its range bounds, the bound on the step
 it hands on, and its constraints; `ziskSystem_mem_bounds` also gives its region. -/
@@ -212,8 +212,8 @@ lemma ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Val
     accepts.1 _ inst hinst⟩
 
 /-- The Mem segments of an accepted proof form one chain: its Mem instances are numbered
-`0, …, n - 1`, one each; segment 0 is the first, and starts from the empty log; and each other
-starts where the one before ended. -/
+`0, …, n - 1`, one each; segment 0 is the first, and starts from the empty log, at the RAM's first
+word; and each other starts where the one before ended. -/
 theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts :
@@ -224,8 +224,8 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
       (∀ k, (w.instances (memIndex N M hM prog hprog)).countP (fun inst => (inst.airval 0).val = k)
         ≤ 1) ∧
       (∀ inst ∈ w.instances (memIndex N M hM prog hprog), (inst.airval 0).val = 0 →
-        inst.airval 1 = 1 ∧ inst.airval 5 = 0 ∧ inst.airval 6 = 0 ∧ inst.airval 3 = 0 ∧
-          inst.airval 4 = 0) ∧
+        inst.airval 1 = 1 ∧ inst.airval 5 = (INTERNAL_BASE_ADDR : ZMod p) ∧ inst.airval 6 = 0 ∧
+          inst.airval 3 = 0 ∧ inst.airval 4 = 0) ∧
       (∀ i ∈ w.instances (memIndex N M hM prog hprog), ∀ j ∈ w.instances (memIndex N M hM prog hprog),
         (j.airval 0).val = (i.airval 0).val + 1 →
         j.airval 1 = 0 ∧ j.airval 5 = i.airval 9 ∧ j.airval 6 = i.airval 10 ∧
@@ -252,12 +252,12 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   have epush : w.pushed publics MEMORY_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
         MEMORY_CONTINUATION_BUS_ID publics) =
-      memStartMsg 0 (1, 0, 0, 0, 0) :: L.flatMap fun inst =>
+      memStartMsg 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) :: L.flatMap fun inst =>
         if inst.airval 2 =
           1 then [] else [(Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg] := by
     have hg : pushesOn MEMORY_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
-        [memStartMsg 0 (1, 0, 0, 0, 0)] := by
+        [memStartMsg 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0)] := by
       simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
         Mem.memoryStart, publicOutputTerm, memStartMsg, System.globalEnv,
@@ -294,7 +294,7 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
     rfl
   -- on the memory continuation bus, every message is pushed as many times as it is pulled
   have hcount : ∀ m : Array (ZMod p),
-      (if memStartMsg 0 (1, 0, 0, 0, 0) = m then 1 else 0) +
+      (if memStartMsg 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) = m then 1 else 0) +
           L.countP (fun inst => decide (inst.airval 2 = 1) = false ∧
             (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg = m) =
         L.countP (fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg = m) := by
@@ -317,7 +317,7 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
   have hinj : ∀ k ≤ p - 1, ∀ k' ≤ p - 1, ∀ b b' : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p,
       memStartMsg k b = memStartMsg k' b' → k = k' ∧ b = b' := by
     intro k hk k' hk' b b' h
-    simp only [memStartMsg, Array.mk.injEq, List.cons.injEq, and_true] at h
+    simp only [memStartMsg, Array.mk.injEq, List.cons.injEq, and_true, true_and] at h
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
     exact ⟨natCast_inj (by omega) (by omega) h1,
       Prod.ext h2 (Prod.ext h3 (Prod.ext h4 (Prod.ext h5 h6)))⟩
@@ -343,7 +343,7 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
     memStartMsg
     (fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg)
     (fun inst => (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg)
-    (1, 0, 0, 0, 0) hseg hlen hinj hwrap hpull hpush hcount
+    (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) hseg hlen hinj hwrap hpull hpush hcount
   refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_⟩
   · simpa [Prod.ext_iff] using h0 inst hinst hs
   · simpa [Prod.ext_iff] using (hlink i hi j hj hs).2

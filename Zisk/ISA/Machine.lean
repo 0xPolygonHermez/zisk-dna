@@ -26,6 +26,8 @@ open PilLean.Utils
 section
 variable {p : ℕ}
 
+/-! ## Where the Run Starts and Ends -/
+
 /-- The address of the first instruction. -/
 def BOOT_ADDR : ℕ := 0x1000
 
@@ -37,6 +39,31 @@ def MAX_STEP_BITS : ℕ := 36
 
 /-- The most steps a run can take. -/
 def MAX_STEPS : ℕ := 2 ^ MAX_STEP_BITS
+
+/-! ## The Memory Map
+
+ZisK's memory has three regions, each held by a memory machine of its own: the input data, which the program
+only reads; the ROM, which holds its instructions and its read-only data; and the RAM, which it
+reads and writes. Each is held by a memory machine of its own, and an access outside them has no
+machine to prove it. -/
+
+/-- The first byte of the input data. -/
+def INPUT_ADDR : ℕ := 0x1000_0000
+
+/-- The bytes of the input data: 2 GB. -/
+def MAX_INPUT_SIZE : ℕ := 0x8000_0000
+
+/-- The first byte of the ROM: its first instruction. -/
+def ROM_ADDR : ℕ := 0x9000_0000
+
+/-- The bytes of the ROM: 128 MB. -/
+def ROM_SIZE : ℕ := 0x0800_0000
+
+/-- The first byte of the RAM. -/
+def RAM_ADDR : ℕ := 0xA000_0000
+
+/-- The bytes of the RAM: 512 MB. -/
+def RAM_SIZE : ℕ := 0x2000_0000
 
 /-- The state of the machine. -/
 @[ext] structure State (p : ℕ) where
@@ -130,6 +157,8 @@ lemma load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {
   congr 2
   simp [bytesN, storeN, Nat.mod_eq_of_lt hc]
 
+/-! ## A Step -/
+
 /-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
 def State.boot : State p := ⟨(BOOT_ADDR : ZMod p), 0, fun _ => 0⟩
 
@@ -172,6 +201,8 @@ def State.step (prog : Program) (s : State p) : State p :=
   let b := ins.srcB a s.c s.mem
   let c := ins.result a b
   ⟨nextPc ins s.pc c (ins.flag a b), c, ins.store a s.mem c⟩
+
+/-! ## Public Outputs -/
 
 /-- The step from `s` writes only the public outputs the public inputs hold: if it runs a
 `PUBOUT`, its index is below `NUM_PUBLIC_OUTPUTS` and its value is that public output. -/

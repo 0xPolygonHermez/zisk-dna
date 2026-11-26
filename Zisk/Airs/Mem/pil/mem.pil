@@ -1,5 +1,6 @@
-airtemplate Mem(const int N, const int RC = 2, const int bytes = 8, const int base_address = 0,
-                const int size_mb = 4096) {
+// RAM: Mem(N: 2**22, base_address: 0xA000_0000, size_mb: 512) in ZisK's zisk.pil.
+airtemplate Mem(const int N, const int RC = 2, const int bytes = 8,
+                const int base_address = 0xA000_0000, const int size_mb = 512) {
     const expr SEGMENT_L1 = get_L1();
     const expr SEGMENT_LAST = SEGMENT_L1';
 
@@ -50,7 +51,7 @@ airtemplate Mem(const int N, const int RC = 2, const int bytes = 8, const int ba
     // We assume the previous segment's last memory access is available for the continuation
     airval segment_previous_value[RC];
     airval segment_previous_addr, segment_previous_step;
-    direct_update_assumes(MEMORY_CONTINUATION_ID, [segment_number, is_first_segment,
+    direct_update_assumes(MEMORY_CONTINUATION_ID, [base_address, segment_number, is_first_segment,
         segment_previous_addr, segment_previous_step, ...segment_previous_value]);
 
     // We prove the last access of the current segment is available for the continuation
@@ -77,11 +78,12 @@ airtemplate Mem(const int N, const int RC = 2, const int bytes = 8, const int ba
     range_check(last_step_chunks[0], 0, 2**22 - 1);
     range_check(last_step_chunks[1], 0, 2**16 - 1);
 
-    direct_update_proves(MEMORY_CONTINUATION_ID, [segment_number + 1, 0,
+    direct_update_proves(MEMORY_CONTINUATION_ID, [base_address, segment_number + 1, 0,
         segment_last_addr, segment_last_step, ...segment_last_value], sel: 1 - is_last_segment);
 
     // Open the cycle of segments, once. The log starts empty, at the region's first word.
-    direct_global_update_proves(MEMORY_CONTINUATION_ID, [0, 1, internal_base_address, 0, 0, 0]);
+    direct_global_update_proves(MEMORY_CONTINUATION_ID,
+        [base_address, 0, 1, internal_base_address, 0, 0, 0]);
 
 
     // REGION

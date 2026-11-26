@@ -9,6 +9,7 @@ import PilLean.Arguments.Memory
 import PilLean.Arguments.Clock
 import PilLean.Utils.ZMod
 import Zisk.OperationBus
+import Zisk.ISA.Machine
 
 /-!
 # Mem
@@ -23,15 +24,14 @@ Where it deviates from ZisK:
 
 1. Our model is narrower, so some fields carry no information
 
-  - No `base_address` in the continuation messages, and word addresses from 0. We have
-    one region. `base_address` exists in ZisK to keep several regions apart on the same bus.
-    It comes back when we add regions.
-  - The region checks (`distance_base`, `distance_end`) are ZisK's for its large region (`large_mem`,
-    two 16-bit chunks each), with its parameters `bytes = 8`, `base_address = 0` and
-    `size_mb = 4096`, so word addresses from 0 to `2²⁹ - 1` (`internal_addrs`): each segment
-    starts below `2³²` and ends at most at the last word. As the addresses only go up within a
-    segment, by at most
-    `2³⁸` per row, every address of a segment is in the region when its rows' increments cannot wrap
+  - One region, ZisK's RAM: `base_address = 0xA000_0000` and `size_mb = 512`,
+    so word addresses from `0x1400_0000` to `0x17FF_FFFF`. The
+    continuation messages carry `base_address` to keep the regions' chains apart,
+    and the chain starts at the region's first word.
+  - The region checks (`distance_base`, `distance_end`) are ZisK's for a large region (`large_mem`,
+    two 16-bit chunks each): each segment starts at most `2³²` words above the region's first word
+    and ends at most at its last. As the addresses only go up within a segment, by at most `2³⁸`
+    per row, every address of a segment is in the region when its rows' increments cannot wrap
     around the field: `M · 2³⁸ + 2³⁴ < p` for `M` rows per instance (`Mem.addr_le`). This is
     ZisK's own argument, which bounds `N ≤ 2²⁴`. Our PIL asserts the same bound; the proof takes
     the weaker `M · 2³⁸ + 2³⁴ < p` as a hypothesis, which `N ≤ 2²⁴` gives over Goldilocks.
@@ -93,10 +93,10 @@ def MAX_MEM_STEPS_PER_MAIN_STEP : ℕ := 4
 def MEM_BYTES : ℕ := 8
 
 /-- `base_address`: the byte address the region starts at. -/
-def BASE_ADDRESS : ℕ := 0
+def BASE_ADDRESS : ℕ := RAM_ADDR
 
-/-- `size_mb`: the size of the region, in MB. -/
-def SIZE_MB : ℕ := 4096
+/-- `size_mb`: the size of the region, in MB -/
+def SIZE_MB : ℕ := RAM_SIZE / (1024 * 1024)
 
 /-- `internal_base_address = base_address / bytes`: the first word address of the region. -/
 def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES
@@ -105,8 +105,8 @@ def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES
 region. -/
 def INTERNAL_END_ADDR : ℕ := (BASE_ADDRESS + SIZE_MB * 1024 * 1024 - 1) / MEM_BYTES
 
-/-- The region is the `2²⁹` words from 0, the `2³²` bytes from 0. -/
-lemma internal_addrs : INTERNAL_BASE_ADDR = 0 ∧ INTERNAL_END_ADDR = 2 ^ 29 - 1 := by
+/-- The region is the RAM: the `2²⁶` words from `0x1400_0000`, the bytes from `0xA000_0000`. -/
+lemma internal_addrs : INTERNAL_BASE_ADDR = 0x1400_0000 ∧ INTERNAL_END_ADDR = 0x17FF_FFFF := by
   decide
 
 namespace Mem
@@ -252,26 +252,28 @@ def proveAccess : BusTerm :=
   permutationProves MEMORY_BUS_ID [memOp, .mul addr (.const 8), step, .const 8, value 0, value 1]
     isAccess
 
-/-- `direct_update_assumes(MEMORY_CONTINUATION_ID, [segment_number, is_first_segment,
+/-- `direct_update_assumes(MEMORY_CONTINUATION_ID, [base_address, segment_number, is_first_segment,
 segment_previous_addr, segment_previous_step, ...segment_previous_value])` -/
 def pullStart : BusTerm :=
   directUpdateAssumes MEMORY_CONTINUATION_BUS_ID
-    [segmentNumber, isFirst, segmentPreviousAddr, segmentPreviousStep, segmentPreviousValue 0,
-      segmentPreviousValue 1]
+    [.const BASE_ADDRESS, segmentNumber, isFirst, segmentPreviousAddr, segmentPreviousStep,
+      segmentPreviousValue 0, segmentPreviousValue 1]
 
-/-- `direct_update_proves(MEMORY_CONTINUATION_ID, [segment_number + 1, 0, segment_last_addr,
-segment_last_step, ...segment_last_value], sel: 1 - is_last_segment)` -/
+/-- `direct_update_proves(MEMORY_CONTINUATION_ID, [base_address, segment_number + 1, 0,
+segment_last_addr, segment_last_step, ...segment_last_value], sel: 1 - is_last_segment)` -/
 def pushEnd : BusTerm :=
   directUpdateProves MEMORY_CONTINUATION_BUS_ID
-    [.add segmentNumber (.const 1), .const 0, segmentLastAddr, segmentLastStep, segmentLastValue 0,
-      segmentLastValue 1]
+    [.const BASE_ADDRESS, .add segmentNumber (.const 1), .const 0, segmentLastAddr,
+      segmentLastStep, segmentLastValue 0, segmentLastValue 1]
     (.sub (.const 1) isLast)
 
-/-- `direct_global_update_proves(MEMORY_CONTINUATION_ID, [0, 1, 0, 0, 0, 0])`: the log starts
-empty, in segment 0, the first; a global term of the system. -/
+/-- `direct_global_update_proves(MEMORY_CONTINUATION_ID, [base_address, 0, 1,
+internal_base_address, 0, 0, 0])`: the log starts empty, at the region's first word, in segment 0,
+the first; a global term of the system. -/
 def memoryStart : BusTerm :=
   { kind := .proves, busId := MEMORY_CONTINUATION_BUS_ID,
-    msg := [.const 0, .const 1, .const 0, .const 0, .const 0, .const 0] }
+    msg := [.const BASE_ADDRESS, .const 0, .const 1, .const INTERNAL_BASE_ADDR, .const 0, .const 0,
+      .const 0] }
 
 /-! Helpers for Main -/
 
@@ -333,7 +335,7 @@ def memory : Channel (ZMod p) := Channel.counted "memory" 6
 /-- Mem's continuation bus, `[segment_number, is_first_segment, addr, step, value[0], value[1]]`,
 carries no predicate: that the segments form one log comes from counting its messages
 (`Zisk.Segments`). -/
-def memoryContinuation : Channel (ZMod p) := Channel.counted "memory continuation" 6
+def memoryContinuation : Channel (ZMod p) := Channel.counted "memory continuation" 7
 
 /-! ## Soundness -/
 
@@ -343,10 +345,10 @@ open Mem in
 def MemBounds (N : ℕ) (inst : Instance (ZMod p)) : Prop :=
   ∀ i < N, (inst.witness 7 i).val < 2 ^ 22 ∧ (inst.witness 8 i).val < 2 ^ 16
 
-/-- What the region checks of a Mem instance with rows give: the segment starts at a word address
-below `2³²`, and ends at most `2³²` words below the region's last word, `INTERNAL_END_ADDR`. -/
+/-- What the region checks of a Mem instance with rows give. -/
 def MemRegion (N : ℕ) (inst : Instance (ZMod p)) : Prop :=
-  0 < N → ∃ b e : ℕ, b < 2 ^ 32 ∧ e < 2 ^ 32 ∧ inst.airval 5 = (b : ZMod p) ∧
+  0 < N → ∃ b e : ℕ, b < 2 ^ 32 ∧ e < 2 ^ 32 ∧
+    inst.airval 5 = ((INTERNAL_BASE_ADDR + b : ℕ) : ZMod p) ∧
     (INTERNAL_END_ADDR : ZMod p) - inst.airval 9 = (e : ZMod p)
 
 /-- What the last-step check of a Mem instance with rows gives: the step it hands on to the next
@@ -410,16 +412,18 @@ theorem memAir_soundness [NeZero p] (N : ℕ) (channels : Channels (ZMod p))
       have re := hc regionEnd (by simp [memAir]) 0 h0
       simp only [regionBase, regionEnd, segmentPreviousAddr, segmentLastAddr, distanceBase,
         distanceEnd, Expr.eval_sub', Expr.eval_add', Expr.eval_mul', Expr.eval_const,
-        Expr.eval_airval, Air.env_airval, Nat.reduceAdd, internal_addrs.1, Nat.cast_zero,
-        Int.cast_zero, sub_zero, sub_eq_zero] at rb re
+        Expr.eval_airval, Air.env_airval, Nat.reduceAdd, Int.cast_natCast, sub_eq_zero] at rb re
       -- a sum of two 16-bit chunks is a 32-bit number
       have sum (a b : ZMod p) (ha : a.val ≤ 2 ^ 16 - 1) (hb : b.val ≤ 2 ^ 16 - 1) :
           a + ((65536 : ℤ) : ZMod p) * b = ((a.val + 65536 * b.val : ℕ) : ZMod p) := by
         rw [Nat.cast_add, Nat.cast_mul, ZMod.natCast_zmod_val, ZMod.natCast_zmod_val]
         norm_num
       rw [sum _ _ b0.2 b1.2] at rb
-      rw [sum _ _ e0.2 e1.2, Int.cast_natCast] at re
-      exact ⟨_, _, by omega, by omega, rb, re⟩
+      rw [sum _ _ e0.2 e1.2] at re
+      refine ⟨(inst.airval 11).val + 65536 * (inst.airval 12).val,
+        (inst.airval 13).val + 65536 * (inst.airval 14).val, by omega, by omega, ?_, re⟩
+      rw [Nat.cast_add, ← rb]
+      ring
     · -- the two chunks of the last step, on the first row
       have h0 : 0 < (memAir N).N := hN
       have c0 := rangeCheck_guarantees h22 (range (rangeCheck (lastStepChunk 0) 0 (2 ^ 22 - 1))
@@ -443,8 +447,8 @@ variable [Fact p.Prime]
 
 What one Mem instance establishes about the log, given where it stands when the segment starts: its
 selected rows follow on from there (`memAir_segment`), and it passes on where the log stands after
-them. Where the log stands is the last access so far, or the start, which Mem carries as address,
-step and value 0 (`Mem.Carries`).
+them. Where the log stands is the last access so far, or the start, which Mem carries as the
+region's first word, step 0 and value 0 (`Mem.Carries`).
 -/
 
 namespace Mem
@@ -465,9 +469,10 @@ def accesses (N : ℕ) (inst : Instance (ZMod p)) : List (MemAccess (ZMod p × Z
   ((List.range N).filter fun i => inst.witness 6 i = 1).map (access inst)
 
 /-- Mem carries where the log stands, `x`, as the address, step and value `a`, `s`, `v0`, `v1`:
-the start as 0, and an access as its own, which are below `2³²` and `2³⁹`. -/
+the start as the region's first word, step 0 and value 0, and an access as its own, which are
+below `2³²` and `2³⁹`. -/
 def Carries : Option (MemAccess (ZMod p × ZMod p)) → ZMod p → ZMod p → ZMod p → ZMod p → Prop
-  | none, a, s, v0, v1 => a = 0 ∧ s = 0 ∧ v0 = 0 ∧ v1 = 0
+  | none, a, s, v0, v1 => a = (INTERNAL_BASE_ADDR : ZMod p) ∧ s = 0 ∧ v0 = 0 ∧ v1 = 0
   | some x, a, s, v0, v1 =>
     x.addr < 2 ^ 32 ∧ x.step < 2 ^ 39 ∧ a = x.addr ∧ s = x.step ∧ (v0, v1) = x.value
 
@@ -1187,23 +1192,22 @@ lemma addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
   simp only [lastAddrEq, segmentLastAddr, addr, hLN, Expr.eval_sub', Expr.eval_mul',
     Expr.eval_const, Expr.eval_airval, Air.env_airval, Int.cast_zero, sub_zero, one_mul,
     sub_eq_zero, Air.eval_witness_cur _ _ hl] at la
-  -- so start + s + distance_end = 2²⁹ - 1, as numbers
+  -- so the region's first word + start + s + distance_end = its last word, as numbers
   rw [← la, e, eB] at eE
-  have key : B + s + E = INTERNAL_END_ADDR := by
-    have hs' : s ≤ N * 2 ^ 38 := by
-      calc s ≤ (N - 1 + 1) * 2 ^ 38 := hs
-        _ = N * 2 ^ 38 := by rw [Nat.sub_add_cancel hN]
-    refine natCast_inj (p := p) (by omega) (by rw [internal_addrs.2]; omega) ?_
-    push_cast
-    linear_combination -eE
-  intro i hi
-  obtain ⟨s', hs', e'⟩ := hall i (by omega)
   have hs' : s ≤ N * 2 ^ 38 := by
     calc s ≤ (N - 1 + 1) * 2 ^ 38 := hs
       _ = N * 2 ^ 38 := by rw [Nat.sub_add_cancel hN]
-  have : addrVal inst i = B + s' := by
-    rw [addrVal, e', eB, ← Nat.cast_add, ZMod.val_natCast_of_lt (by omega)]
-  rw [internal_addrs.2] at key
+  have key : INTERNAL_BASE_ADDR + B + s + E = INTERNAL_END_ADDR := by
+    refine natCast_inj (p := p) (by rw [internal_addrs.1]; omega)
+      (by rw [internal_addrs.2]; omega) ?_
+    push_cast at eE ⊢
+    linear_combination -eE
+  intro i hi
+  obtain ⟨s', hs'', e'⟩ := hall i (by omega)
+  have : addrVal inst i = INTERNAL_BASE_ADDR + B + s' := by
+    rw [addrVal, e', eB, ← Nat.cast_add, ZMod.val_natCast_of_lt (by rw [internal_addrs.1]; omega)]
+  rw [internal_addrs.1, internal_addrs.2] at key
+  rw [internal_addrs.1] at this
   omega
 
 end Mem

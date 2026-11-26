@@ -361,8 +361,8 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
 - Modelled: a simplified Main (one instruction per row, no registers), the program ROM, the
   operations of Binary, BinaryAdd, BinaryExtension and Arith with their tables, memory through
   Mem, MemAlign and MemAlignByte with their tables, and continuations for Main and Mem.
-- Not modelled yet: Main's registers and lanes, ZisK's memory regions (RAM, `InputData`,
-  `RomData`), the precompiles, and custom columns. The AIRs are copied by hand from their PIL:
+- Not modelled yet: Main's registers and lanes, ZisK's other memory regions (`InputData`,
+  `RomData`; the RAM is modelled), and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,
   the commitments and Fiat–Shamir are not modelled either.
 

@@ -7,12 +7,12 @@
 | Area | In ZisK | In our model |
 |---|---|---|
 | Main | Several instructions per row (`lanes_x_row: 4`), registers (`a_src_reg`, `store_reg`, …), `store_pc`, `m32`, `is_precompiled` | One instruction per row; operands from immediates, memory or the previous result |
-| Memory regions | RAM at `0xA000_0000` with `dual_mem` and lanes, `InputData` (free input), `RomData` | One region from address 0, 4 GB, no dual mode or lanes |
+| Memory regions | RAM at `0xA000_0000` with `dual_mem` and lanes, `InputData` (free input), `RomData` | The RAM only, at `0xA000_0000`, 512 MB, no dual mode or lanes |
 | Mem details | Reads can share a step with the access before them | Every access needs a strictly later step |
 | Variants | Read-only and write-only `MemAlignByte`, “Large” instances, `BinaryAddHi`, the lanes of `Binary` and `BinaryAdd`, `FrequentOps` virtual tables | Not modelled |
 | Precompiles | `BigIntAdd`, `ArithEq` and `ArithEq384` (256-bit arithmetic, secp256k1, BN254), `TwistedEdwards`, `Keccakf`, `Sha256f`, `Poseidon` and `Poseidon2`, `Blake2` and `Blake3`, the DMA family, `JumpDest` (EVM) | None |
 
-Of these, the memory regions matter most: a proof about a real program needs `InputData` and `RomData` as well as RAM, and we model only one mutable region from address 0. `InputData` holds the program's input, which the prover supplies, so the model must say what the run may assume about it, and the theorem must say what the outputs are for that input. `RomData` holds the program's read-only data, so the model must tie its contents to the program, as the ROM does for the instructions.
+Of these, the memory regions matter most: a proof about a real program needs `InputData` and `RomData` as well as RAM, and we model only the RAM. `InputData` holds the program's input, which the prover supplies, so the model must say what the run may assume about it, and the theorem must say what the outputs are for that input. `RomData` holds the program's read-only data, so the model must tie its contents to the program, as the ROM does for the instructions.
 
 ## Gaps in the Framework
 
