@@ -623,7 +623,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     ((State.step prog)^[m * N] (State.boot : State p)).c = 0 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have hp2 : 2 < p := by omega
-  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAIN_STEP_BITS] using hT
+  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAX_STEP_BITS] using hT
   have hdiv (t : ℕ) (ht : t < m * N) : t / N < m :=
     Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht)
   have hrow (s j : ℕ) (hs : s < m) (hj : j < N) : s * N + j < m * N ∧
@@ -1025,7 +1025,7 @@ theorem mainMsgs_nodup (hp40 : 2 ^ 40 < p) {N m : ℕ} (hT : m * N ≤ MAX_STEPS
     {L order : List (Instance (ZMod p))} (hperm : L.Perm order)
     (hmap : order.map (fun inst => (inst.airval 1).val) = List.range m) :
     (L.flatMap (Main.msgs N)).Nodup := by
-  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAIN_STEP_BITS] using hT
+  have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAX_STEP_BITS] using hT
   rw [(hperm.flatMap_right _).nodup_iff]
   -- the step of a message, as a number
   let f : Array (ZMod p) → ℕ := fun x => x[2]!.val
@@ -1314,8 +1314,8 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
       rw [hE, h] at hext
       simp at hext
     have hop' : (prog.at (pcVal inst j)).op = OP_PUBOUT := by
-      have hmod := hv.external hext'
-      have : (prog.at (pcVal inst j)).op < 2 ^ 8 := lt_of_mem_modelledOps hmod
+      have hmod := mem_supportedOps_of_instructionOps (hv.external hext')
+      have : (prog.at (pcVal inst j)).op < 2 ^ 8 := lt_of_mem_supportedOps hmod
       rw [hO] at hop
       exact natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) hop
     refine ⟨hext', hop', ?_, ?_⟩

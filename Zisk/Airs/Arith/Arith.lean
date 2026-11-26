@@ -877,8 +877,8 @@ lemma ltCheck_holds [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
   rw [val_limb16 hd0 hd1, val_limbExt hd2 hd3 bM32 bNr, val_limb16 hb0 hb1,
     val_limbExt hb2 hb3 bM32 bNb] at g
   -- a modelled operation on 32-bit limbs, so its result is 1
-  have hmod : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val ∈ modelledOps :=
-    mem_modelledOps_of_alu cmpOp_mem
+  have hmod : cmpOp (inst.witness 38 i).val (inst.witness 24 i).val ∈ supportedOps :=
+    mem_supportedOps_of_alu cmpOp_mem
   obtain ⟨-, gs⟩ := g (by simpa [Nat.mod_eq_of_lt hlt] using hmod) (limb_lt hd0 hd1) hdhi
     (limb_lt hb0 hb1) hbhi
   rw [opSpec_iff (by omega) hmod] at gs
@@ -1660,7 +1660,7 @@ theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     intro _
-    exact (opSpec_iff (by omega) (by simp [modelledOps, mulOps])).2
+    exact (opSpec_iff (by omega) (by simp [supportedOps, mulOps])).2
       ⟨by rw [(opResult_of_mul (by simp [mulOps])).1]; simp [mulResult, opcodes],
         by rw [(opResult_of_mul (by simp [mulOps])).2]; simp, opPublic_of_ne (by simp [opcodes])⟩
   · intros

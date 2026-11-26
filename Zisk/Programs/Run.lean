@@ -203,7 +203,7 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
 
 /-- Whether an instruction is valid, as a boolean. -/
 def Instr.validB (ins : Instr) : Bool :=
-  (!ins.external || decide (ins.op ∈ modelledOps)) &&
+  (!ins.external || decide (ins.op ∈ instructionOps)) &&
     (ins.external || decide (ins.op = OP_FLAG ∨ ins.op = OP_COPYB)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
     decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&

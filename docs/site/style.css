@@ -18,6 +18,7 @@
   --kw: #7a3db8;
   --num: #a2531a;
   --comment: #7a8292;
+  --comment-code: #2f6db3;
   --pil-decl: #c4473a;
   --pil-id: #a65d00;
   --pil-num: #3f7d3f;
@@ -47,6 +48,7 @@
     --kw: #c39bf2;
     --num: #e7a46f;
     --comment: #7d8697;
+    --comment-code: #7fb4ee;
     --pil-decl: #f28b74;
     --pil-id: #f2a65a;
     --pil-num: #b5d99c;
@@ -72,6 +74,7 @@
   --kw: #c39bf2;
   --num: #e7a46f;
   --comment: #7d8697;
+  --comment-code: #7fb4ee;
   --pil-decl: #f28b74;
   --pil-id: #f2a65a;
   --pil-num: #b5d99c;
@@ -361,6 +364,7 @@ a.code-ref:hover code { border-bottom-style: solid; }
 .tk-num { color: var(--num); }
 .tk-str { color: var(--proved); }
 .tk-cm { color: var(--comment); font-style: italic; }
+.tk-cm-code { color: var(--comment-code); }
 .pil-decl { color: var(--pil-decl); }
 .pil-id { color: var(--pil-id); }
 .pil-num { color: var(--pil-num); }

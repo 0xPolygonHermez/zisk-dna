@@ -18,7 +18,7 @@ The ZisK system assembles the pieces: it gives every bus a meaning, ranks every 
 | Main continuation | 1000 | **counted** | Main, global start | Main, global end |
 | Mem continuation | 11 | **counted** | Mem, global start | Mem |
 
-The assignment is [[Zisk.channel]]. On the operation bus, a message promises something only for an operation that is modelled ([[Zisk.modelledOps]]) and whose operands are 32-bit limbs.
+The assignment is [[Zisk.channel]]. On the operation bus, a message promises something only for an operation that is supported ([[Zisk.supportedOps]]) and whose operands are 32-bit limbs.
 <!-- An AIR that might push an unmodelled operation has nothing to prove about it until that operation is modelled. -->
 
 {{decl Zisk.operation source}}

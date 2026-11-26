@@ -176,7 +176,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod
     norm_num at this ⊢
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd : OP_ADD ∈ aluOps := by simp [aluOps]
-    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+    refine ⟨this.1, this.2.1, (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
       ⟨?_, ?_, opPublic_of_ne (by simp [opcodes])⟩⟩
     · rw [this.2.2, (opResult_of_alu hadd).1]; simp [aluResult, opcodes]
     · rw [(opResult_of_alu hadd).2]; simp [cmpOps, opcodes]
@@ -190,7 +190,7 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod
     intro _
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd := opResult_of_alu (op := OP_ADD) (a := 0) (b := 0) (by simp [aluOps])
-    exact (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+    exact (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
       ⟨by rw [hadd.1]; simp [aluResult, opcodes], by rw [hadd.2]; simp [cmpOps, opcodes],
         opPublic_of_ne (by simp [opcodes])⟩
   · intros

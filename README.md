@@ -73,8 +73,9 @@ Three Lean libraries, built together by `lake build`:
 
 ```
 Zisk/            ZisK, the goal
+  ISA/           the machine the proof is about
   Buses.lean     the bus IDs
-  Operations.lean, OperationChannel.lean: the op codes, the operation bus and its meaning
+  Operations.lean, OperationChannel.lean: the operation bus and its meaning
   Airs/          the AIRs, one file each, with their PIL in pil/ folders
   System.lean    the system and its soundness
   Segments.lean  the Main and Mem segments form chains
@@ -212,16 +213,12 @@ by range-checking 16-bit limbs, and shows the false push an unchecked result all
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
 ZisK's ISA specification.
 
-- In [`Zisk/Airs/Rom.lean`](Zisk/Airs/Rom.lean), up to the AIR: an instruction (`Instr`), when it
-  is valid (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an
-  address (`Program.at`).
-- At the top of [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean): the state (`State`), memory
-  (`load8`, `loadN`, `store8`, `storeN`), one step (`Instr.srcA`, `Instr.srcB`, `Instr.result`,
-  `Instr.flag`, `Instr.store`, `nextPc`, `State.step`), and the outputs (`OutputsAgree`,
-  `WritesOutput`).
-- The op codes, in [`Zisk/Operations.lean`](Zisk/Operations.lean), and what each operation
-  computes, in [`Zisk/OperationChannel.lean`](Zisk/OperationChannel.lean) up to `opResult` and
-  `opFlag`.
+- [`Program.lean`](Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
+  (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an address
+  (`Program.at`).
+- [`Machine.lean`](Zisk/ISA/Machine.lean): the state (`State`), memory, one step (`State.step`), and the outputs.
+- [`Opcodes.lean`](Zisk/ISA/Opcodes.lean) and [`Operations.lean`](Zisk/ISA/Operations.lean): the
+  op codes, and what each operation computes and says about the public outputs.
 
 **5. The statement.** Read `ziskSystem_run` again, with the website's *The Statement, Unfolded*
 beside it. Then read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
@@ -252,8 +249,8 @@ the comparison too (`binaryTable`, `extOut`, `arithTableRows`).
 theorem lie. But they are the skeleton of the proof, and reading them first makes the proofs
 readable.
 
-- The operation bus: `operation`, `OpSpec` and `modelledOps`. A message promises the result of a
-  modelled operation on 32-bit limbs.
+- The operation bus: `operation`, `OpSpec` and `supportedOps`. A message promises the result of a
+  supported operation on 32-bit limbs.
 - Main: `MainSpec`, with `Main.RowReads` and `Main.LoadsFrom`. Every row is one step of the
   machine, from any memory its loads agree with.
 - Memory, as lists: `MemAccess` and `LogFrom` in

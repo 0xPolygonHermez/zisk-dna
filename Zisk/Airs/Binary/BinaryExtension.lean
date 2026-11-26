@@ -555,7 +555,7 @@ theorem binaryExtensionAir_soundness [Fact p.Prime] (channels : Channels (ZMod p
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     intro _
     have h := opResult_of_ext (op := OP_SIGNEXTEND_B) (a := 0) (b := 0) (by simp [extOps])
-    exact (opSpec_iff (by omega) (by simp [modelledOps, extOps])).2
+    exact (opSpec_iff (by omega) (by simp [supportedOps, extOps])).2
       ⟨by rw [h.1]; simp [extResult, sextBits, opcodes], by rw [h.2]; simp,
         opPublic_of_ne (by simp [opcodes])⟩
   · -- the spec is `True`

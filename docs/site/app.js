@@ -155,11 +155,17 @@ function dottedLinks(tok, ctx) {
   return out.join('.');
 }
 
+// A comment or docstring, its code spans (`a`) set apart as Lean's editor shows them.
+function commentHtml(text) {
+  return text.split(/(`[^`\n]+`)/).map((part) => part.startsWith('`') && part.length > 1
+    ? `<span class="tk-cm-code">${esc(part)}</span>` : esc(part)).join('');
+}
+
 function highlight(code, ctx) {
   let out = '';
   for (const m of code.matchAll(TOKEN_RE)) {
     const [tok, bc, lc, str, num, id] = m;
-    if (bc || lc) out += `<span class="tk-cm">${esc(tok)}</span>`;
+    if (bc || lc) out += `<span class="tk-cm">${commentHtml(tok)}</span>`;
     else if (str) out += `<span class="tk-str">${esc(tok)}</span>`;
     else if (num) out += `<span class="tk-num">${esc(tok)}</span>`;
     else if (id) {
@@ -176,8 +182,8 @@ function highlight(code, ctx) {
 const PIL_KEYWORDS = new Set(['airtemplate', 'airgroup', 'air', 'const', 'expr', 'int', 'fe',
   'string', 'for', 'in', 'if', 'else', 'while', 'switch', 'case', 'default', 'break', 'continue',
   'return', 'function', 'use', 'include', 'require', 'container', 'alias', 'private', 'on', 'final']);
-const PIL_DECLS = new Set(['col', 'witness', 'fixed', 'public', 'proofval', 'airval', 'challenge',
-  'stage']);
+const PIL_DECLS = new Set(['col', 'witness', 'fixed', 'cached', 'public', 'proofval', 'airval',
+  'challenge']);
 const PIL_RE = /(\/\*[\s\S]*?\*\/)|(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|(\b0x[0-9a-fA-F_]+\b|\b\d[\d_]*\b)|([A-Za-z_]\w*)|([\s\S])/g;
 
 function highlightPil(code) {

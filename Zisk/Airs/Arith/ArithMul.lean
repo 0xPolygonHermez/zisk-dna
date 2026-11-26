@@ -100,8 +100,8 @@ lemma mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
   -- the sign of a 64-bit value is the top bit of its highest chunk
   have topA : 2 ^ 63 ≤ chunksN a ↔ 2 ^ 15 ≤ a 3 := by unfold chunksN; omega
   have topB : 2 ^ 63 ≤ chunksN b ↔ 2 ^ 15 ≤ b 3 := by unfold chunksN; omega
-  have ops : OP_MULU = 0xb0 ∧ OP_MULUH = 0xb1 ∧ OP_MULSUH = 0xb3 ∧ OP_MUL = 0xb4 ∧
-      OP_MULH = 0xb5 ∧ OP_MUL_W = 0xb6 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have ops : OP_MULU = 0xB0 ∧ OP_MULUH = 0xB1 ∧ OP_MULSUH = 0xB3 ∧ OP_MUL = 0xB4 ∧
+      OP_MULH = 0xB5 ∧ OP_MUL_W = 0xB6 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨o1, o2, o3, o4, o5, o6⟩ := ops
   -- a multiplication computes `mulResult`
   rw [(opResult_of_mul (by rcases hop with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [mulOps])).1]

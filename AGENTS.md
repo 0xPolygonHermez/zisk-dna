@@ -43,7 +43,9 @@ Within `PilLean`: `IR` → `Semantics` → `Security` → `Std`.
 
 `Zisk/` is the goal: ZisK's buses, AIRs and system (namespace `Zisk`). Its AIRs follow ZisK's PIL,
 quoted in each file's docstring, and may deviate from it where a variant is more efficient or
-easier to verify: say so in the docstring, and why.
+easier to verify: say so in the docstring, and why. `Zisk/ISA/` is the machine the proof is about:
+op codes, what operations compute, programs, and the machine's step. It knows nothing of AIRs or
+channels; whatever is about the machine goes there, whatever is about an AIR stays with the AIR.
 
 `Examples/` are small and self-contained, one feature of the framework each (namespace
 `Examples.<Name>`). They double as tests of the framework.

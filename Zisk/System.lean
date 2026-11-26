@@ -316,7 +316,7 @@ lemma arithRanks_ziskRank : ArithRanks (ziskRank (p := p)) := by
 /-- The tables and the ROM, the AIRs that prove operations, Mem with `M > 0` rows per instance,
 Main with `N`, and MemAlignByte, MemAlign's ROM and MemAlign. The ROM
 holds `prog`, a valid program: instructions at distinct addresses, each an internal operation or an
-external one modelled so far. Main and Mem count Main's continuation bus, the memory bus and Mem's
+external one. Main and Mem count Main's continuation bus, the memory bus and Mem's
 continuation bus; MemAlignByte and MemAlign count the memory bus. -/
 def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) : FormalSystem (ZMod p) where
   channels := channels prog
@@ -331,7 +331,7 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       (by
         have := (Fact.out : 2 ^ 36 < p)
         have := Nat.div_le_self MAX_STEPS N
-        simp only [MAX_STEPS, MAIN_STEP_BITS] at *
+        simp only [MAX_STEPS, MAX_STEP_BITS] at *
         omega),
     rangeTableFormal 0 (2 ^ 24 - 1) (2 ^ 24) _ (channels_range _ _) (by norm_num)
       (by have := (Fact.out : 2 ^ 36 < p); omega),
@@ -408,7 +408,7 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       intro _
       simp [operation, publicOutputTerm, System.globalEnv]
       intro _ _ hb0 hb1
-      refine ⟨hb0, hb1, (opSpec_iff (by omega) (by simp [modelledOps])).2 ⟨?_, ?_, ?_⟩⟩
+      refine ⟨hb0, hb1, (opSpec_iff (by omega) (by simp [supportedOps])).2 ⟨?_, ?_, ?_⟩⟩
       · simp [opResult]
       · simp [opFlag, cmpOps, wOps, divOps, opcodes]
       · intro _

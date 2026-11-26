@@ -416,7 +416,7 @@ lemma val_add16 (hp : 2 ^ 11 < p) {x : ZMod p} (hx : x.val < 2 ^ 10) :
 
 open Binary in
 /-- On every row, the pushed op code `b_op + 0x10·mode32` is not `PUBOUT`: `b_op` is one of the
-table's operations and `mode32` a bit, and no table operation is at `0xa0` or `0x90`. -/
+table's operations and `mode32` a bit, and no table operation is at `0xA0` or `0x90`. -/
 lemma binaryAir_row_op {channels : Channels (ZMod p)}
     (h_table : channels BINARY_TABLE_BUS_ID = binaryTable.toRaw) (hp : 2 ^ 32 < p)
     {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} (hc : binaryAir.ConstraintsHold publics inst)
@@ -696,7 +696,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p)
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, limbs]
     intro _
     have h := opResult_of_alu (op := OP_ADD) (a := 0) (b := 0) (by simp [aluOps])
-    exact (opSpec_iff (by omega) (by simp [modelledOps, aluOps])).2
+    exact (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
       ⟨by rw [h.1]; simp [aluResult, opcodes], by rw [h.2]; simp [cmpOps, opcodes],
         opPublic_of_ne (by simp [opcodes])⟩
   · -- the spec is `True`

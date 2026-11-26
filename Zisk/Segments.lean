@@ -81,7 +81,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
     simpa [isLastSegment] using eval_bool hc (x := isLastSegment) (by simp [mainAir]) hN
   have hK : MAX_STEPS / N < p := by
     have := Nat.div_le_self MAX_STEPS N
-    simp only [MAX_STEPS, MAIN_STEP_BITS] at this ⊢
+    simp only [MAX_STEPS, MAX_STEP_BITS] at this ⊢
     omega
   have one_ne := one_ne_neg_one (p := p) (by omega)
   -- by the ledgers, the global start and every segment's end are pushed on the continuation bus,

@@ -8,7 +8,7 @@ Everything in the repository builds up to one theorem. If the verifier accepts t
 
 {{decl Zisk.ziskSystem_run}}
 
-The hypotheses are few. The program must be valid ([[Zisk.Program.Valid]]: its instructions sit at distinct addresses and use only modelled operations). The field must be large enough for the row counts the prover uses: `M · 2³⁹ + 2⁴⁰ < p` for `M` rows per Mem instance.
+The hypotheses are few. The program must be valid ([[Zisk.Program.Valid]]: its instructions sit at distinct addresses and use only supported operations that are instructions). The field must be large enough for the row counts the prover uses: `M · 2³⁹ + 2⁴⁰ < p` for `M` rows per Mem instance.
 
 The theorem depends only on Lean's three standard axioms ([`propext`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=propext#doc), [`Classical.choice`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=Classical.choice#doc), [`Quot.sound`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=Quot.sound#doc)).
 

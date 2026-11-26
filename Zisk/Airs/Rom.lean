@@ -3,6 +3,7 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import Zisk.OperationChannel
+import Zisk.ISA.Program
 import PilLean.Utils.ZMod
 
 /-!
@@ -32,9 +33,9 @@ airtemplate Rom(const int N = 2**21) {
 }
 ```
 
-The program is not part of the AIR: its columns are cached, committed once per program
-(`Program.romCommitment`), so the AIR is the same for every program. On an instance that opens
-the commitment of `prog`, every row proves an instruction of `prog` (`romAir_soundness`).
+The program is not part of the AIR: its columns are cached, filled in by the prover and committed
+once per program (`Program.romCommitment`), so the AIR is the same for every program. On an instance
+whose cached columns open the commitment of the program, every row pushes an instruction of it (`romAir_soundness`).
 
 ## Differences from ZisK
 
@@ -53,134 +54,23 @@ open PilLean.Utils
 
 open PilLean.Std
 
-/-- An instruction of the program. -/
-structure Instr where
-  /-- The operation. -/
-  op : ℕ
-  /-- Whether the operation is delegated to outside Main. -/
-  external : Bool
-  /-- Whether operand `a` is immediate. -/
-  aSrcImm : Bool
-  /-- Whether operand `a` is read from memory. -/
-  aSrcMem : Bool
-  /-- The immediate value of operand `a`, or the byte address it is read from if `aSrcMem` is
-  true. -/
-  aImm : ℕ
-  /-- Whether operand `b` is immediate. -/
-  bSrcImm : Bool
-  /-- Whether operand `b` is read from memory. -/
-  bSrcMem : Bool
-  /-- The immediate value of operand `b`, or the byte address it is read from if `bSrcMem` is
-  true. -/
-  bImm : ℕ
-  /-- Whether the result is stored to memory. -/
-  storeMem : Bool
-  /-- The byte address the result is stored to. -/
-  storeOffset : ℕ
-  /-- The first jump offset. -/
-  jmp1 : ℤ
-  /-- The second jump offset. -/
-  jmp2 : ℤ
-  /-- Whether the next `pc` is computed from the result `c`. -/
-  setPc : Bool
-  /-- Whether operand `b` is loaded indirectly: from the byte address `a + bIndOffset`. -/
-  bSrcInd : Bool
-  /-- The signed offset of an indirect load of `b` from `a`. -/
-  bIndOffset : ℤ
-  /-- Whether the result is stored indirectly: to the byte address `a + storeIndOffset`. -/
-  storeInd : Bool
-  /-- The signed offset of an indirect store from `a`. -/
-  storeIndOffset : ℤ
-  /-- The bytes an indirect load or store reads or writes: 1, 2, 4 or 8. -/
-  indWidth : ℕ
+/-! ## Instructions in the ROM -/
 
-/-- `B_OFFSET_IMM0`: the low limb of the immediate `b`, or its signed offset on an indirect load.
--/
+/-- The low limb of the immediate `b`, or its signed offset on an indirect load. -/
 def Instr.bOffset0 (ins : Instr) : ℤ :=
   if ins.bSrcInd then ins.bIndOffset else ((ins.bImm % 2 ^ 32 : ℕ) : ℤ)
 
-/-- `STORE_OFFSET`: the byte address the result is stored to, or its signed offset on an indirect
-store. -/
+/-- The byte address the result is stored to, or its signed offset on an indirect store. -/
 def Instr.storeOffset0 (ins : Instr) : ℤ :=
   if ins.storeInd then ins.storeIndOffset else (ins.storeOffset : ℤ)
 
-/-- `rom_flags`: the packed instruction's flags. -/
+/-- The packed instruction's flags. -/
 def Instr.flags (ins : Instr) : ℕ :=
   1 + 2 * ins.aSrcImm.toNat + 2 ^ 2 * ins.aSrcMem.toNat + 2 ^ 3 * ins.bSrcImm.toNat +
     2 ^ 4 * ins.bSrcMem.toNat + 2 ^ 5 * ins.external.toNat + 2 ^ 6 * ins.storeMem.toNat +
     2 ^ 7 * ins.setPc.toNat + 2 ^ 8 * ins.storeInd.toNat + 2 ^ 9 * ins.bSrcInd.toNat
 
-/-- A valid instruction Main can run. -/
-structure Instr.Valid (ins : Instr) : Prop where
-  /-- An external operation is one of the operations modelled so far. -/
-  external : ins.external → ins.op ∈ modelledOps
-  /-- An operation Main runs itself is `FLAG` or `COPYB`. -/
-  internal : ins.external = false → ins.op = OP_FLAG ∨ ins.op = OP_COPYB
-  /-- The immediate of `a` is a 64-bit value. -/
-  aImm : ins.aImm < 2 ^ 64
-  /-- The immediate of `b` is a 64-bit value. -/
-  bImm : ins.bImm < 2 ^ 64
-  /-- The address a direct store writes to is below `2³²`. -/
-  storeOffset : ins.storeOffset < 2 ^ 32
-  /-- `a` comes from an immediate or from memory, not both. -/
-  aSrc : ins.aSrcImm = true → ins.aSrcMem = false
-  /-- `b` comes from an immediate or from memory, not both. -/
-  bSrc : ins.bSrcImm = true → ins.bSrcMem = false
-  /-- An indirect load of `b` is its only source. -/
-  bInd : ins.bSrcInd = true → ins.bSrcImm = false ∧ ins.bSrcMem = false
-  /-- A store is direct or indirect, not both. -/
-  storeKind : ins.storeInd = true → ins.storeMem = false
-  /-- An indirect access reads or writes 1, 2, 4 or 8 bytes. -/
-  indWidth : ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
-  /-- The offsets of indirect accesses are below `2³²` in size. -/
-  bIndOffset : ins.bIndOffset.natAbs < 2 ^ 32
-  /-- The same for stores. -/
-  storeIndOffset : ins.storeIndOffset.natAbs < 2 ^ 32
-
-/-- A program: `size` instructions, row `r` at address `addr r`. -/
-structure Program where
-  /-- The number of instructions. -/
-  size : ℕ
-  /-- The address of the instruction of each row. -/
-  addr : ℕ → ℕ
-  /-- The instruction of each row. -/
-  instr : ℕ → Instr
-
-/-- A valid program Main can run. -/
-structure Program.Valid (prog : Program) (p : ℕ) : Prop where
-  /-- The program has an instruction: the ROM's rows past the program repeat the first. -/
-  size : 0 < prog.size
-  /-- No two rows of the program share an address, even in the field. -/
-  addr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s
-  /-- Every instruction of the program is valid. -/
-  instr : ∀ r < prog.size, (prog.instr r).Valid
-
 variable {p : ℕ}
-
-/-- The instruction at `pc`: that of the first row at that address. -/
-def Program.at (prog : Program) (pc : ZMod p) : Instr :=
-  match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
-  | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8⟩
-
-/-- When no two rows share an address, the instruction at the address of row `r` is that of row
-`r`. -/
-lemma Program.at_eq (prog : Program)
-    (haddr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s)
-    {r : ℕ} (hr : r < prog.size) {pc : ZMod p} (h : (prog.addr r : ZMod p) = pc) :
-    prog.at pc = prog.instr r := by
-  unfold Program.at
-  cases hfind : (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
-  | none =>
-    rw [List.find?_eq_none] at hfind
-    exact absurd (decide_eq_true h) (hfind r (List.mem_range.2 hr))
-  | some s =>
-    have hs := List.find?_some hfind
-    have hmem := List.mem_range.1 (List.mem_of_find?_eq_some hfind)
-    simp only [decide_eq_true_eq] at hs
-    simp only
-    rw [haddr s hmem r hr (hs.trans h.symm)]
 
 /-- Messages of the ROM of `prog`: a row of the program. -/
 def romChannel (prog : Program) : Channel (ZMod p) where
@@ -195,8 +85,6 @@ def romChannel (prog : Program) : Channel (ZMod p) where
     v[6] = ((prog.instr r).op : ZMod p) ∧ v[7] = ((prog.instr r).storeOffset0 : ZMod p) ∧
     v[8] = ((prog.instr r).jmp1 : ZMod p) ∧ v[9] = ((prog.instr r).jmp2 : ZMod p) ∧
     v[10] = ((prog.instr r).flags : ZMod p)
-
-/-! ## Reading an Instruction -/
 
 /-- A 64-bit immediate, split in two 32-bit limbs, is what they stand for. -/
 lemma limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
