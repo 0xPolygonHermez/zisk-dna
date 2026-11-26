@@ -24,7 +24,7 @@ and the soundness of the whole system. Each AIR lives in its own file under `Air
 proved sound for any channel assignment that gives its buses their meanings; this file fixes
 one assignment and checks it.
 
-Over `ZMod p` for a prime `p > 2³⁶`, the system is
+Over `ZMod p` for a prime `p > 2³⁶`, the system is:
 
 * The std range tables for `[0, 2¹⁶ - 1]`, `[0, 2²² - 1]`, `[0, 2²⁴ - 1]`, `[0, 2⁸ - 1]` and Main's
   segment numbers, on their range buses, and the table of pairs of bytes, on the dual byte bus.
@@ -45,17 +45,17 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is
   chunks, with its flags checked against the arithmetic table and its chunks and carries against
   the arithmetic range table; a division checks its remainder below its divisor with a comparison
   it assumes on the operation bus.
-* `Mem`, with `M` rows per instance, which proves the memory accesses of the run on the memory
-  bus, as a log sorted by address and step, in segments chained on the memory continuation bus.
-* `Main` (simplified), with `N` rows per instance, which runs the program in segments: each
+* `Main`, with `N` rows per instance, which runs the program in segments: each
   instance reads its instructions from the ROM, takes their operands from immediates, memory or
   the previous result, assumes their external operations on the operation bus and their memory
   accesses on the memory bus, follows their jumps, and passes the state on to the next instance
   on Main's continuation bus.
+* `Mem`, with `M` rows per instance, which proves the memory accesses of the run on the memory
+  bus, as a log sorted by address and step, in segments chained on the memory continuation bus.
 * `MemAlignByte`, which proves Main's accesses of one byte from the words that hold them, and
   `MemAlign`, with its ROM, which proves accesses of 1, 2, 4 or 8 bytes at any byte, from the one or
   two words they touch. Both relay on the memory bus: each op pushes an access and pulls the words
-  it reads and writes, so ops may feed each other (`Zisk.MemoryRelays`).
+  it reads and writes, so ops may feed each other (`Zisk.Airs.Mem.Relays`).
 * Two global terms on Main's continuation bus: the initial state `[0, 0, BOOT_ADDR, 0, 0]`, the
   run at `BOOT_ADDR` with `c = 0`, and the final state `[0, 1, END_PC_ADDR, 0, 0]`, the run
   ended at `END_PC_ADDR` with `c = 0`.
@@ -91,11 +91,7 @@ def unused : Channel (ZMod p) where
   arity := 0
   Predicate _ _ := True
 
-/-- Every range bus means its range (`withRanges`); the operation bus means `operation`, the
-binary table bus `binaryTable`, the ROM bus the ROM of `prog`, the arithmetic table and range
-table buses `arithTable` and `arithRange`, and the binary extension table bus
-`binaryExtensionTable`, the dual byte bus `dualByte` and MemAlign's ROM bus `memAlignRom`. The
-memory bus and the continuation buses only count. -/
+/-- The channel assignment for the system. -/
 def channel (prog : Program) : ℕ → Channel (ZMod p) :=
   withRanges fun busId =>
     if busId = OPERATION_BUS_ID then operation
@@ -111,8 +107,7 @@ def channel (prog : Program) : ℕ → Channel (ZMod p) :=
     else if busId = MEMORY_ALIGN_ROM_BUS_ID then memAlignRom
     else unused
 
-/-- The channel assignment of the system, for the program `prog`: every bus gets the raw channel of
-its meaning in `channel prog`. -/
+/-- The raw channel assignment for the system. -/
 def channels (prog : Program) : Channels (ZMod p) :=
   fun busId => (channel prog busId).toRaw
 
@@ -259,21 +254,15 @@ lemma eq_rangeBusId_false {busId : ℕ} (h : busId < RANGE_BUS_ID_BASE) (a b : �
 /-! ## The Global Terms -/
 
 /-- `direct_global_update_proves(OPERATION_BUS_ID, [OP_PUBOUT, i, 0, ...output_i, ...output_i])`:
-public output `i`, as the operation a `PUBOUT` to index `i` assumes, with flag 0. -/
+public output `i`, as the operation a `PUBOUT` to index `i` assumes -/
 def publicOutputTerm (i : ℕ) : BusTerm :=
   { kind := .proves, busId := OPERATION_BUS_ID,
     msg := [.const OP_PUBOUT, .const i, .const 0, .pub (2 * i), .pub (2 * i + 1), .pub (2 * i),
       .pub (2 * i + 1), .const 0] }
 
-/-! ## The Rank
+/-! ## The Rank -/
 
-The system ranks every message: the tables, the ROMs and the ranges at 0; the operations at 1,
-proved by Binary, BinaryAdd and Binary Extension from their tables and ranges; and the
-multiplications and divisions at 2, which Arith proves from its tables and from Binary's
-comparisons. Every other AIR needs nothing of the rank. -/
-
-/-- The rank of a message: 2 for a multiplication or a division on the operation bus, 1 for any
-other operation, and 0 off the operation bus. -/
+/-- The rank of a message. -/
 def ziskRank : Rank (ZMod p) := fun bus msg =>
   if bus = OPERATION_BUS_ID then
     match msg[0]? with
@@ -301,8 +290,7 @@ lemma rangeBusId_ne_op (a b : ℕ) : rangeBusId a b ≠ OPERATION_BUS_ID :=
   rangeBusId_ne_of_lt (by decide) _ _
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- The rank meets what Arith needs: its tables have rank 0, and a comparison rank 1, below the
-multiplications and divisions, of rank 2. -/
+/-- The rank meets what Arith needs. -/
 lemma arithRanks_ziskRank : ArithRanks (ziskRank (p := p)) := by
   refine ⟨ziskRank_lt_op (by decide), ziskRank_lt_op (by decide), fun m m' hm hm' => ?_⟩
   obtain ⟨x, hx, hxv⟩ := hm rfl
@@ -313,11 +301,7 @@ lemma arithRanks_ziskRank : ArithRanks (ziskRank (p := p)) := by
 
 /-! ## The System -/
 
-/-- The tables and the ROM, the AIRs that prove operations, Mem with `M > 0` rows per instance,
-Main with `N`, and MemAlignByte, MemAlign's ROM and MemAlign. The ROM
-holds `prog`, a valid program: instructions at distinct addresses, each an internal operation or an
-external one. Main and Mem count Main's continuation bus, the memory bus and Mem's
-continuation bus; MemAlignByte and MemAlign count the memory bus. -/
+/-- The entire ZisK system. -/
 def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) : FormalSystem (ZMod p) where
   channels := channels prog
   rank := ziskRank
@@ -361,6 +345,13 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
     memAlignRomFormal _ channels_memAlignRom,
     memAlignFormal _ channels_memAlignRom channels_dualByte channels_memory
       (by have := (Fact.out : 2 ^ 36 < p); omega) ]
+  ranked := by
+    simp only [List.forall_mem_cons]
+    -- only the AIRs that prove operations need anything of the rank
+    exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+      trivial, trivial, ziskRank_lt_op (rangeBusId_ne_op _ _), ziskRank_lt_op (by decide),
+      ⟨ziskRank_lt_op (by decide), ziskRank_lt_op (rangeBusId_ne_op _ _)⟩, arithRanks_ziskRank,
+      trivial, trivial, trivial, trivial, trivial, by simp⟩
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, binaryTableFormal, binaryTableAir,
       romFormal, romAir, binaryAddFormal, binaryAddAir, BinaryAdd.padding, BinaryAdd.proveAdd,
@@ -379,13 +370,6 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       MemAlignByte.proveByte, memAlignRomFormal, memAlignRomAir, memAlignFormal, memAlignAir,
       MemAlign.rangeRegs, MemAlign.readRom, MemAlign.access, memAlignRom,
       or_imp, forall_and, forall_exists_index, and_imp]
-  ranked := by
-    simp only [List.forall_mem_cons]
-    -- only the AIRs that prove operations need anything of the rank
-    exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
-      trivial, trivial, ziskRank_lt_op (rangeBusId_ne_op _ _), ziskRank_lt_op (by decide),
-      ⟨ziskRank_lt_op (by decide), ziskRank_lt_op (rangeBusId_ne_op _ _)⟩, arithRanks_ziskRank,
-      trivial, trivial, trivial, trivial, trivial, by simp⟩
   normal _ := inferInstanceAs (Channel.toRaw _).Normal
   globalTerms := [Main.initialState, Main.finalState, Mem.memoryStart] ++
     (List.range NUM_PUBLIC_OUTPUTS).map publicOutputTerm
@@ -575,8 +559,7 @@ lemma ziskSystem_formal_memAlign (N M : ℕ) (hM : 0 < M) (prog : Program)
       MemAlign.pulls :=
   ⟨rfl, rfl, rfl⟩
 
-/-- Only Mem, Main, MemAlignByte and MemAlign count buses: the tables, the ROMs and the AIRs of
-operations have no ledger. -/
+/-- Only Mem, Main, MemAlignByte and MemAlign count buses. -/
 lemma ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p) (k : Fin (ziskSystem (p := p) N M hM prog hprog).system.airs.length)
     (hk : k ≠ memIndex N M hM prog hprog) (hk' : k ≠ mainIndex N M hM prog hprog)

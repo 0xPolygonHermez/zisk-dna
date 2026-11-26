@@ -1,6 +1,6 @@
 import Mathlib.Algebra.BigOperators.Fin
 import Zisk.Segments
-import Zisk.MemoryRelays
+import Zisk.Airs.Mem.Relays
 
 /-!
 # The Memory Bus

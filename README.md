@@ -79,7 +79,7 @@ Zisk/            ZisK, the goal
   Airs/          the AIRs, one file each, with their PIL in pil/ folders
   System.lean    the system and its soundness
   Segments.lean  the Main and Mem segments form chains
-  MemoryBus.lean, MemoryRelays.lean: Main's memory accesses resolve to words Mem holds
+  MemoryBus.lean Main's memory accesses resolve to words Mem holds
   Correct.lean   what an accepted proof shows: the run, down to the public inputs
   Programs/      running concrete programs, and some examples
   Axioms.lean    the trust base of the final theorem, checked at build time
@@ -220,8 +220,7 @@ ZisK's ISA specification.
 - [`Opcodes.lean`](Zisk/ISA/Opcodes.lean) and [`Operations.lean`](Zisk/ISA/Operations.lean): the
   op codes, and what each operation computes and says about the public outputs.
 
-**5. The statement.** Read `ziskSystem_run` again, with the website's *The Statement, Unfolded*
-beside it. Then read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
+**5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
 only its `.system`: the list of AIRs, built from the program, and the global terms. At this point
 you have read every trusted definition except the AIRs themselves.
 
