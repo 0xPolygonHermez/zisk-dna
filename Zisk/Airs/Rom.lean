@@ -53,6 +53,10 @@ whose cached columns open the commitment of the program, every row it pushes is 
 (`romAir_soundness`), and it pulls from the memory bus the initializations of the program's data, at
 the store of the first step (`Program.dataMsgs`).
 
+The `op` column holds the operation of the instruction, but `COPYB` for the free-input calls
+(`Instr.romOp`), as ZisK's ROM builder writes them: they run as `COPYB`. `HALT` is held as itself,
+and Main's constraints admit no row of it.
+
 ## Differences from ZisK
 
 * ZisK declares the ROM's columns as custom-commit columns (`commit stage(0) public(rom_root) rom;
@@ -86,6 +90,27 @@ def Instr.flags (ins : Instr) : ℕ :=
 
 variable {p : ℕ}
 
+/-- The operation the ROM holds for the instruction. -/
+def Instr.romOp (ins : Instr) : ℕ :=
+  if ins.op = OP_FCALL_PARAM ∨ ins.op = OP_FCALL ∨ ins.op = OP_FCALL_GET then OP_COPYB else ins.op
+
+/-- An operation an instruction may run is held as itself. -/
+lemma Instr.romOp_of_mem {ins : Instr} (h : ins.op ∈ instructionOps) : ins.romOp = ins.op := by
+  unfold Instr.romOp
+  split_ifs with h'
+  · exfalso
+    rcases h' with h' | h' | h' <;> rw [h'] at h <;> revert h <;> decide
+  · rfl
+
+/-- An operation the machine runs itself is held as `FLAG`, as `COPYB` (the free-input calls too),
+or as `HALT`. -/
+lemma Instr.romOp_main {ins : Instr} (h : ins.op ∈ mainOps) :
+    (ins.romOp = OP_FLAG ∧ ins.op = OP_FLAG) ∨ (ins.romOp = OP_COPYB ∧ ins.op ≠ OP_FLAG) ∨
+      (ins.romOp = OP_HALT ∧ ins.op = OP_HALT) := by
+  simp only [mainOps, List.mem_cons, List.not_mem_nil, or_false] at h
+  unfold Instr.romOp
+  rcases h with h | h | h | h | h | h <;> simp [h, opcodes]
+
 /-- Messages of the ROM of `prog`: a row of the program. -/
 def romChannel (prog : Program) : Channel (ZMod p) where
   name := "rom"
@@ -96,7 +121,7 @@ def romChannel (prog : Program) : Channel (ZMod p) where
     v[3] = ((prog.instr r).bOffset0 : ZMod p) ∧
     v[4] = (((prog.instr r).bImm / 2 ^ 32 : ℕ) : ZMod p) ∧
     v[5] = ((prog.instr r).indWidth : ZMod p) ∧
-    v[6] = ((prog.instr r).op : ZMod p) ∧ v[7] = ((prog.instr r).storeOffset0 : ZMod p) ∧
+    v[6] = ((prog.instr r).romOp : ZMod p) ∧ v[7] = ((prog.instr r).storeOffset0 : ZMod p) ∧
     v[8] = ((prog.instr r).jmp1 : ZMod p) ∧ v[9] = ((prog.instr r).jmp2 : ZMod p) ∧
     v[10] = ((prog.instr r).flags : ZMod p)
 
@@ -184,7 +209,7 @@ lemma romLookup_guarantees {prog : Program} {channels : Channels (ZMod p)}
       bImm0.eval env i = ((prog.instr r).bOffset0 : ZMod p) ∧
       bImm1.eval env i = (((prog.instr r).bImm / 2 ^ 32 : ℕ) : ZMod p) ∧
       width.eval env i = ((prog.instr r).indWidth : ZMod p) ∧
-      op.eval env i = ((prog.instr r).op : ZMod p) ∧
+      op.eval env i = ((prog.instr r).romOp : ZMod p) ∧
       store.eval env i = ((prog.instr r).storeOffset0 : ZMod p) ∧
       jmp1.eval env i = ((prog.instr r).jmp1 : ZMod p) ∧
       jmp2.eval env i = ((prog.instr r).jmp2 : ZMod p) ∧
@@ -216,7 +241,7 @@ def Instr.romValue (ins : Instr) (addr j : ℕ) : ℤ :=
   | 3 => ins.bOffset0
   | 4 => (ins.bImm / 2 ^ 32 : ℕ)
   | 5 => ins.indWidth
-  | 6 => ins.op
+  | 6 => ins.romOp
   | 7 => ins.storeOffset0
   | 8 => ins.jmp1
   | 9 => ins.jmp2

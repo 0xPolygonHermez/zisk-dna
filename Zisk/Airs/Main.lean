@@ -467,7 +467,7 @@ memory flags and addresses are the instruction's. -/
 def RowReads {p : ℕ} (prog : Program) (inst : Instance (ZMod p)) (i : ℕ) : Prop :=
   (prog.at (pcVal inst i)).Valid ∧
     extVal inst i = ((prog.at (pcVal inst i)).external.toNat : ZMod p) ∧
-    opVal inst i = ((prog.at (pcVal inst i)).op : ZMod p) ∧
+    opVal inst i = ((prog.at (pcVal inst i)).romOp : ZMod p) ∧
     aSrcMemVal inst i = ((prog.at (pcVal inst i)).aSrcMem.toNat : ZMod p) ∧
     bSrcMemVal inst i = ((prog.at (pcVal inst i)).bSrcMem.toNat : ZMod p) ∧
     storeMemVal inst i = ((prog.at (pcVal inst i)).storeMem.toNat : ZMod p) ∧
@@ -638,6 +638,17 @@ lemma indAddr_of_field (hp : 2 ^ 34 < p) {a X : ℕ} {off : ℤ} (ha : a < 2 ^ 3
   have e := intCast_inj (p := p) (a := (a : ℤ) + off) (b := X) (by push_cast; linear_combination h)
     (by rw [abs_lt]; constructor <;> omega)
   simp only [indAddr, e, Int.toNat_natCast]
+
+/-- No row runs the machine's own `HALT`. -/
+lemma halt_absurd {f : ZMod p} (h1 : (1 - (OP_HALT : ZMod p)) * (1 - f) = 0)
+    (h2 : (OP_HALT : ZMod p) * f = 0) : False := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  have hne (n : ℕ) (hn : n < 2 ^ 36) (hn' : n ≠ OP_HALT) : (OP_HALT : ZMod p) ≠ n := fun h =>
+    hn' (natCast_inj (p := p) (by simp [OP_HALT]; omega) (by omega) h).symm
+  have hf : f = 0 := (mul_eq_zero.1 h2).resolve_left (by
+    simpa using hne 0 (by norm_num) (by simp [OP_HALT]))
+  rw [hf, sub_zero, mul_one, sub_eq_zero] at h1
+  exact hne 1 (by norm_num) (by simp [OP_HALT]) (by simpa using h1.symm)
 
 open Main in
 /-- Row `i` of an instance is one step of the machine, from any memory its loads agree with: from
@@ -811,6 +822,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
       Air.eval_witness_cur _ _ hi'] at g
     have hmod := mem_supportedOps_of_instructionOps (hv.external hext)
+    rw [Instr.romOp_of_mem (hv.external hext)] at hop
     obtain ⟨gc0, gc1, gspec⟩ := g (by
       rw [hop, val_natCast_of_lt (by have := lt_of_mem_supportedOps hmod; omega)]; exact hmod)
       xa0 xa1 xb0 xb1
@@ -825,7 +837,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
           (limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i)) : ℕ) : ZMod p) =
         flagVal inst i := by
     cases hext : (prog.instr r).external
-    · -- an internal operation: `FLAG` or `COPYB`
+    · -- an operation of the machine: `FLAG`, `COPYB` (the free-input calls too), or `HALT`
       rw [hext, Bool.toNat_false, Nat.cast_zero] at dE
       have fc0 := row (flagC 0) (by simp [mainAir])
       have fc1 := row (flagC 1) (by simp [mainAir])
@@ -837,16 +849,21 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
         Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one, Int.cast_zero, sub_zero,
         Air.eval_witness_cur _ _ hi', dE, hop] at fc0 fc1 cc0 cc1 ff cf
       simp only [Instr.result, Instr.flag, hext, Bool.false_eq_true, ite_false, cVal, flagVal]
-      rcases hv.internal hext with ho | ho <;> rw [ho] at fc0 fc1 cc0 cc1 ff cf ⊢
+      rcases Instr.romOp_main (hv.internal hext) with ⟨hr, ho⟩ | ⟨hr, ho⟩ | ⟨hr, -⟩ <;>
+        rw [hr] at fc0 fc1 cc0 cc1 ff cf
       · -- `FLAG`: `c = 0`, `flag = 1`
+        rw [ho]
         simp only [OP_FLAG, Nat.cast_zero, sub_zero, one_mul, ite_true] at fc0 fc1 ff ⊢
         rw [sub_eq_zero] at ff
         simp [fc0, fc1, limbs, ← ff]
       · -- `COPYB`: `c = b`, `flag = 0`
-        simp only [OP_COPYB, OP_FLAG, Nat.cast_one, one_mul, sub_eq_zero] at cc0 cc1 cf ⊢
-        simp only [show (1 : ℕ) ≠ 0 by decide, ite_false, Nat.cast_zero]
+        simp only [OP_COPYB, Nat.cast_one, one_mul, sub_eq_zero] at cc0 cc1 cf
+        simp only [ho, ite_false, Nat.cast_zero]
         rw [← cc0, ← cc1]
         exact ⟨xb0, xb1, rfl, cf.symm⟩
+      · -- `HALT`: no row runs it
+        simp only [one_mul] at ff cf
+        exact (halt_absurd ff cf).elim
     · -- an external operation: the operation bus's guarantee
       obtain ⟨gc0, gc1, hres, hfl, -⟩ := opg hext
       refine ⟨gc0, gc1, ?_, ?_⟩
@@ -970,6 +987,8 @@ structure MainSpec (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (inst :
   segment : 0 < N → (inst.airval 1).val ≤ MAX_STEPS / N - 1
   /-- Every row reads the instruction at its program counter. -/
   reads : ∀ i < N, RowReads prog inst i
+  /-- No row runs a `HALT`. -/
+  noHalt : ∀ i < N, (prog.at (pcVal inst i)).halts = false
 
 open Main in
 /-- The rows of an instance, from its constraints and its guarantees on the operation bus, the
@@ -1030,6 +1049,28 @@ lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   · -- every row: what it reads, whatever the memory and the previous result
     intro i hi
     exact mainAir_reads N prog channels h_rom hprog publics inst hc hg hi
+  · -- no row runs a `HALT`: the ROM holds it as `HALT`, and its flag would be both 1 and 0
+    intro i hi
+    have hi' : i < (mainAir N).N := hi
+    obtain ⟨-, dE, hop, -⟩ := mainAir_reads N prog channels h_rom hprog publics inst hc hg hi
+    cases hh : (prog.at (pcVal inst i)).halts
+    · rfl
+    · exfalso
+      simp only [Instr.halts, Bool.and_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true,
+        decide_eq_true_eq] at hh
+      obtain ⟨hext, hH⟩ := hh
+      have hr : (prog.at (pcVal inst i)).romOp = OP_HALT := by
+        unfold Instr.romOp; simp [hH, opcodes]
+      rw [hext, Bool.toNat_false, Nat.cast_zero] at dE
+      rw [hr] at hop
+      have ff := hc flagFlag (by simp [mainAir]) i hi'
+      have cf := hc copybFlag (by simp [mainAir]) i hi'
+      simp only [flagFlag, copybFlag, isExternalOp, Main.op, flag, Expr.eval_sub', Expr.eval_mul',
+        Expr.eval_const, Int.cast_one, Int.cast_zero, sub_zero,
+        Air.eval_witness_cur _ _ hi'] at ff cf
+      simp only [extVal, opVal] at dE hop
+      rw [dE, hop, sub_zero, one_mul] at ff cf
+      exact halt_absurd ff cf
 
 /-! ## Bounds -/
 

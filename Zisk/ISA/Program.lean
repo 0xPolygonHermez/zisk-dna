@@ -70,12 +70,18 @@ structure Instr where
   /-- The bytes an indirect load or store reads or writes. -/
   indWidth : ℕ
 
+/-- The operations the machine runs itself, not external. -/
+def mainOps : List ℕ := [OP_FLAG, OP_COPYB, OP_FCALL_PARAM, OP_FCALL, OP_FCALL_GET, OP_HALT]
+
+/-- Whether the instruction halts the run with an error: a `HALT`, run by the machine itself. -/
+def Instr.halts (ins : Instr) : Bool := !ins.external && decide (ins.op = OP_HALT)
+
 /-- A valid instruction: one the machine can run. -/
 structure Instr.Valid (ins : Instr) : Prop where
   /-- An external operation is one of the operations an instruction may run. -/
   external : ins.external → ins.op ∈ instructionOps
-  /-- If the operation is not external, then it should be an internal one. -/
-  internal : ins.external = false → ins.op = OP_FLAG ∨ ins.op = OP_COPYB
+  /-- An operation that is not external is one the machine runs itself. -/
+  internal : ins.external = false → ins.op ∈ mainOps
   /-- The immediate of `a` is a 64-bit value. -/
   aImm : ins.aImm < 2 ^ 64
   /-- The immediate of `b` is a 64-bit value. -/

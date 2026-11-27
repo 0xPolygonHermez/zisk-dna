@@ -334,7 +334,7 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
   intro i hi
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
   -- some step of the run writes the public output `i` to index `i`
-  obtain ⟨input, -, _, -, -, -, -, hwrite⟩ :=
+  obtain ⟨input, -, _, -, -, -, -, -, hwrite⟩ :=
     ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
   -- that step is a step of the natural run, which reads no input
@@ -453,7 +453,7 @@ theorem outputs_of_pubs {prog : Program} (hprog : prog.Valid p)
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∀ i < NUM_PUBLIC_OUTPUTS, ∃ r < prog.size,
       (prog.instr r).external = true ∧ (prog.instr r).op = OP_PUBOUT ∧ (prog.instr r).aImm = i ∧
         publicOutput publics i = (prog.instr r).pubValue input := by
-  obtain ⟨input, hin, _, -, -, -, -, hwrite⟩ :=
+  obtain ⟨input, hin, _, -, -, -, -, -, hwrite⟩ :=
     ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
   refine ⟨input, hin, fun i hi => ?_⟩
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
@@ -487,7 +487,7 @@ theorem outputs_of_pubs {prog : Program} (hprog : prog.Valid p)
 /-- Whether an instruction is valid, as a boolean. -/
 def Instr.validB (ins : Instr) : Bool :=
   (!ins.external || decide (ins.op ∈ instructionOps)) &&
-    (ins.external || decide (ins.op = OP_FLAG ∨ ins.op = OP_COPYB)) &&
+    (ins.external || decide (ins.op ∈ mainOps)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
     decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
     (!ins.bSrcImm || !ins.bSrcMem) && (!ins.bSrcInd || (!ins.bSrcImm && !ins.bSrcMem)) &&

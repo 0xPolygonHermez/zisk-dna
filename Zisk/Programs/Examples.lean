@@ -5,7 +5,9 @@ import Zisk.Programs.Run
 
 What ZisK proves about some example programs. `sumProg`, `maxProg`, `jumpProg` and `dataProg`
 compute their outputs, and their runs are checked by `decide` (`outputs_of_run`); `dataProg` reads
-its data, read-only and read-write, and writes over the latter. `echoProg` writes words of its
+its data, read-only and read-write, and writes over the latter. `guardProg` passes a parameter to a
+free-input call, which runs as `COPYB`, and halts with an error if a check fails; the check passes,
+so its proofs exist, and they show it. `echoProg` writes words of its
 input, which no run can compute before the input is known, but which every accepted proof pins to
 some input (`outputs_of_pubs`). `loopProg` is only checked to be valid.
 
@@ -165,6 +167,44 @@ theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
         jumpProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 0x3010 else 0 :=
   outputs_of_run jumpProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
+    (by unfold ReadsNoInput; decide +kernel)
+    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
+
+/-! ## A Guard -/
+
+/-- A check that `7 < 10`, whose result is written to output 0; if it failed, the program would
+halt with an error, and no proof of it would exist. The first instruction passes `7` as a
+parameter to a free-input call, which runs as `COPYB`: `c = 7`.
+
+```
+0x1000: c = FCALL_PARAM(1, 7);                          goto 0x1008
+0x1008: c = LTU(c, 10);         if flag goto 0x2000 else goto 0x1010
+0x1010: HALT
+0x2000: PUBOUT(0, c)
+```
+-/
+def guardProg : Program := Program.ofList <|
+  [(BOOT_ADDR, instr OP_FCALL_PARAM false (.imm 1) (.imm 7) 0 8),
+    (0x1008, instr OP_LTU true .c (.imm 10) (0x2000 - 0x1008) 8),
+    (0x1010, instr OP_HALT false (.imm 0) (.imm 0) 4 4),
+    (0x2000, instr OP_PUBOUT true (.imm 0) .c 0 4)] ++ epilogue
+
+omit [Fact p.Prime] in
+/-- `guardProg` is a valid program Main can run. -/
+lemma guardProg_valid : guardProg.Valid p :=
+  Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+
+/-- Every accepted proof of `guardProg` has public output 0 equal to `1`, the result of `7 < 10`,
+and the others 0. -/
+theorem guardProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM guardProg guardProg_valid).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM guardProg guardProg_valid).system.Accepts publics w
+        guardProg.romCommitment) :
+    ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 1 else 0 :=
+  outputs_of_run guardProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
     (by unfold ReadsNoInput; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 

@@ -147,7 +147,10 @@ def Instr.srcB (ins : Instr) (a c : ℕ) (mem : ℕ → ℕ) : ℕ :=
   if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem (ins.bImm % 2 ^ 32)
   else if ins.bSrcInd then loadN mem (indAddr a ins.bIndOffset) ins.indWidth else c
 
-/-- The result of the instruction. -/
+/-- The result of the instruction.
+The free-input calls run as `COPYB`: what else they do is choose the free input, which
+the proof leaves free.
+`HALT` stops the run with an error, which no accepted proof shows (`NoHalt`). -/
 def Instr.result (ins : Instr) (a b : ℕ) : ℕ :=
   if ins.external then opResult ins.op a b else if ins.op = OP_FLAG then 0 else b
 
@@ -174,6 +177,10 @@ def State.step (prog : Program) (s : State p) : State p :=
   let b := ins.srcB a s.c s.mem
   let c := ins.result a b
   ⟨nextPc ins s.pc c (ins.flag a b), c, ins.store a s.mem c⟩
+
+/-- The first `n` steps of the run of `prog` on the input `input` run no `HALT`. -/
+def NoHalt (prog : Program) (input : ℕ → ℕ) (n : ℕ) : Prop :=
+  ∀ k < n, (prog.at ((State.step prog)^[k] (State.boot prog input : State p)).pc).halts = false
 
 /-! ## Public Outputs -/
 

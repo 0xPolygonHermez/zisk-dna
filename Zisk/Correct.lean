@@ -2003,10 +2003,10 @@ end
 
 /-- **What an accepted proof shows.** If the verifier holding the commitment of a valid program's
 ROM (`Program.romCommitment`) accepts the ZisK system,
-with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem and
-InputData instance, over a field with `M · 2³⁹ + 2⁴⁰ < p`, then there is an input, in bytes, such
-that the run of the program on it, from `BOOT_ADDR` with `c = 0`, is at `END_PC_ADDR` with `c = 0`
-after `n ≤ MAX_STEPS` steps; every `PUBOUT` on the
+with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem,
+InputData and RomData instance, over a field with `M · 2³⁹ + 2⁴⁰ < p`, then there is an input, in
+bytes, such that the run of the program on it, from `BOOT_ADDR` with `c = 0`, is at `END_PC_ADDR`
+with `c = 0` after `n ≤ MAX_STEPS` steps; none of them runs a `HALT`; every `PUBOUT` on the
 way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
 public output is written, at some step before `n`. This holds however many segments the prover
 used.
@@ -2022,7 +2022,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ n ≤ MAX_STEPS,
       ((State.step prog)^[n] (State.boot prog input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
       ((State.step prog)^[n] (State.boot prog input : State p)).c = 0 ∧
-      OutputsAgree prog publics input n ∧
+      NoHalt (p := p) prog input n ∧ OutputsAgree prog publics input n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
         WritesOutput (p := p) prog input k i (publicOutput publics i) := by
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
@@ -2095,7 +2095,13 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
         ((State.step prog)^[t] (State.boot prog input : State p)).mem⟩ := by
     obtain ⟨⟨hpc, -, -, hc, -⟩, -⟩ := hrows t ht
     ext <;> simp [hpc, hc]
-  refine ⟨input, hin, m * N, hT, hpc, hc, ?_, ?_⟩
+  refine ⟨input, hin, m * N, hT, hpc, hc, ?_, ?_, ?_⟩
+  · -- no step runs a `HALT`: no row does
+    intro t ht
+    obtain ⟨⟨hpcσ, -⟩, -⟩ := hrows t ht
+    rw [← hpcσ]
+    exact (rows.spec (t / N) (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht))).noHalt (t % N)
+      (Nat.mod_lt _ hN)
   · -- every step writes only the public outputs the public inputs hold
     intro t ht
     obtain ⟨hs, hl⟩ := hrows t ht
@@ -2131,7 +2137,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     have hop' : (prog.at (pcVal inst j)).op = OP_PUBOUT := by
       have hmod := mem_supportedOps_of_instructionOps (hv.external hext')
       have : (prog.at (pcVal inst j)).op < 2 ^ 8 := lt_of_mem_supportedOps hmod
-      rw [hO] at hop
+      rw [hO, Instr.romOp_of_mem (hv.external hext')] at hop
       exact natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) hop
     refine ⟨hext', hop', ?_, ?_⟩
     · rw [← hA', ha]

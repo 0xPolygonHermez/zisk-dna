@@ -32,3 +32,6 @@ The framework's own theorems are checked in `PilLean/Axioms.lean`.
 
 /-- info: 'Zisk.Programs.dataProg_outputs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Zisk.Programs.dataProg_outputs
+
+/-- info: 'Zisk.Programs.guardProg_outputs' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Zisk.Programs.guardProg_outputs
