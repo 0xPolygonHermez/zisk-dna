@@ -37,7 +37,7 @@ Two lemmas turn trees into memory, for a memory `mem` whose words Mem's reads re
 [[Zisk.run_of_rows]] runs the induction on rows. Assume rows `0, …, r - 1` are steps of the run and their reads return the run's memory. Then:
 
 1. Row `r - 1`'s store writes, through its tree, exactly the words of the run's memory after step `r - 1` ([[Zisk.store_of_tree]]).
-2. So the log's words at the start of row `r` are the run's memory at step `r` ([[PilLean.reads_of_rows]], which needs the log from [[Zisk.ziskSystem_memLog]] and the distinct steps from [[Zisk.ziskSystem_memKeys]]).
+2. So the log's words at the start of row `r` are the run's memory at step `r` ([[PilLean.reads_of_rows]], which needs the log from [[Zisk.ziskSystem_memLog]] and the inputs from [[Zisk.ziskSystem_inputs]]). The log starts from the memory the run on the input starts with: the input in its region, and zeros in the RAM.
 3. So row `r`'s loads return the run's memory ([[Zisk.load_of_tree]]), and by Main's spec row `r` is step `r` ([[Zisk.rows_step]]).
 
 After the last row, the run is where the last segment ends: `END_PC_ADDR`, with `c = 0`.
@@ -51,11 +51,12 @@ After the last row, the run is where the last segment ends: `END_PC_ADDR`, with 
 - The Main segments, in order, from [[Zisk.ziskSystem_segments]].
 - The run's length, at most `MAX_STEPS` steps.
 - The memory bus, resolved, from [[Zisk.ziskSystem_resolve]].
-- Mem's accesses at word addresses below `2²⁹` and steps below `p`, from its region checks ([[Zisk.ziskSystem_memLeaf]]).
-- Distinct leaves, from the clock of the log ([[Zisk.ziskSystem_memKeys]]).
-- Every write of Mem as a leaf of some tree, since ops that only feed each other cannot write.
-- The log of Mem's accesses below step `2³⁹`, from [[Zisk.ziskSystem_memLog]].
+- The memories' accesses at word addresses below `2²⁹` and steps below `p`, from their region checks ([[Zisk.ziskSystem_memLeaf]]).
+- No two writes among the leaves at one address and step, from the clock of Mem's log ([[Zisk.ziskSystem_memKeys]]).
+- Every write of the memories as a leaf of some tree, since ops that only feed each other cannot write.
+- The input: at each word of its region, the value every read of InputData there returns, which is one ([[Zisk.ziskSystem_inputs]]).
+- The log: InputData's reads, sorted ([[PilLean.exists_sorted]], [[PilLean.logFrom_of_reads]]), then Mem's accesses below step `2³⁹`, from [[Zisk.ziskSystem_memLog]]. The inputs' words lie below the RAM's, so the two join into one log.
 
 For the public outputs, each row that runs a `PUBOUT` pulls a message on the operation bus. Only the global terms push `PUBOUT` messages, so the value written is the public output ([[Zisk.ziskSystem_outputs_pulled]]).
 
-{{graph Zisk.ziskSystem_segments Zisk.ziskSystem_resolve Zisk.ziskSystem_memLog Zisk.ziskSystem_memKeys Zisk.ziskSystem_memLeaf Zisk.load_shape Zisk.store_shape Zisk.load_of_tree Zisk.store_of_tree PilLean.reads_of_rows Zisk.rows_step Zisk.run_of_rows Zisk.mainMsgs_nodup Zisk.ziskSystem_outputs_pulled Zisk.ziskSystem_run}}
+{{graph Zisk.ziskSystem_segments Zisk.ziskSystem_resolve Zisk.ziskSystem_memLog Zisk.ziskSystem_inputs Zisk.ziskSystem_memKeys Zisk.ziskSystem_memLeaf Zisk.load_shape Zisk.store_shape Zisk.load_of_tree Zisk.store_of_tree PilLean.reads_of_rows Zisk.rows_step Zisk.run_of_rows Zisk.mainMsgs_nodup Zisk.ziskSystem_outputs_pulled Zisk.ziskSystem_run}}

@@ -10,7 +10,9 @@ What the continuation buses carry no predicate for, counting proves. The Main in
 accepted proof are its segments `0, …, n - 1`, one each, each starting where the one before ended,
 from the global start, the last ending at `END_PC_ADDR` (`ziskSystem_segments`). The Mem instances
 are also segments `0, …, n - 1`, one each, chained from the empty log; so their accesses, in order,
-form one log from the start (`ziskSystem_memLog`).
+form one log from the start (`ziskSystem_memLog`). The InputData instances share their continuation
+bus, apart by their `base_address`, and form a chain of their own, from the inputs' first word; so
+all their reads at an address return one value (`ziskSystem_inputs`).
 -/
 
 namespace Zisk
@@ -92,7 +94,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_BUS_ID
         publics inst = [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide) (absurd · hj)
-      (fun _ => by decide) (fun _ => by decide) publics
+      (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) publics
   have epush : w.pushed publics MAIN_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
         MAIN_CONTINUATION_BUS_ID publics) =
@@ -103,7 +105,8 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
         [segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0)] := by
       simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-        Mem.memoryStart, publicOutputTerm, segStartMsg, System.globalEnv, one_ne.symm,
+        Mem.memoryStart, InputData.inputStart, publicOutputTerm, segStartMsg, System.globalEnv,
+        one_ne.symm,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
         (mainIndex N M hM prog hprog)).ledgerPushes MAIN_CONTINUATION_BUS_ID publics =
@@ -124,7 +127,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
         [segEndMsg ((END_PC_ADDR : ZMod p), 0, 0)] := by
       simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-        Mem.memoryStart, publicOutputTerm, segEndMsg, System.globalEnv, one_ne,
+        Mem.memoryStart, InputData.inputStart, publicOutputTerm, segEndMsg, System.globalEnv, one_ne,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
         (mainIndex N M hM prog hprog)).ledgerPulls MAIN_CONTINUATION_BUS_ID publics =
@@ -194,12 +197,111 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
   · have := hfin inst hinst (by simpa using hl)
     simpa [Prod.ext_iff] using this
 
-/-! ## Mem's Segments -/
+/-! ## The Segments of a Memory Region
 
-/-- `[base_address, k, is_first, addr, step, value]`: Mem segment `k` of the RAM starts with `b`,
-whether it is the first and where the log stands. -/
-def memStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
-  #[(BASE_ADDRESS : ZMod p), (k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
+Mem and InputData share the memory continuation bus. Their messages start with their region's
+`base_address`, so they never meet: on the bus, each region's segments are counted on their own
+(`ziskSystem_contCounts`), and each forms one chain (`segments_of_counts`).
+-/
+
+/-- `[base_address, k, is_first, addr, step, value]`: segment `k` of the memory region at
+`base_address` starts with `b`: whether it is the first, and where its accesses stand. -/
+def contMsg (base k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
+  #[(base : ZMod p), (k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2.1, b.2.2.2.2]
+
+/-- What a segment of the memory region at `base` pulls: where it starts, from its air values
+`segment_number`, `is_first_segment`, `previous_segment_addr`, `previous_segment_step` and
+`previous_segment_value`. Mem and InputData keep them at the same places. -/
+def contPull (base : ℕ) (inst : Instance (ZMod p)) : Array (ZMod p) :=
+  contMsg base (inst.airval 0).val
+    (inst.airval 1, inst.airval 5, inst.airval 6, inst.airval 3, inst.airval 4)
+
+/-- What a segment of the memory region at `base` pushes, unless it is the last: where the next
+starts, from its air values `segment_last_addr`, `segment_last_step` and `segment_last_value`. -/
+def contPush (base : ℕ) (inst : Instance (ZMod p)) : Array (ZMod p) :=
+  contMsg base ((inst.airval 0).val + 1)
+    (0, inst.airval 9, inst.airval 10, inst.airval 7, inst.airval 8)
+
+omit [Fact (2 ^ 36 < p)] in
+/-- Mem pulls `contPull` of the RAM. -/
+lemma mem_pullStart_msg (M : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
+    (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg = contPull BASE_ADDRESS inst := by
+  simp [BusTerm.eval, Mem.pullStart, contPull, contMsg, Mem.segmentNumber, Mem.isFirst,
+    Mem.segmentPreviousAddr, Mem.segmentPreviousStep, Mem.segmentPreviousValue]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- Mem pushes `contPush` of the RAM. -/
+lemma mem_pushEnd_msg (M : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
+    (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg = contPush BASE_ADDRESS inst := by
+  simp [BusTerm.eval, Mem.pushEnd, contPush, contMsg, Mem.segmentNumber, Mem.segmentLastAddr,
+    Mem.segmentLastStep, Mem.segmentLastValue]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- InputData pulls `contPull` of the inputs. -/
+lemma input_pullStart_msg (M : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
+    (InputData.pullStart.eval ((inputDataAir M).env publics inst) 0).msg =
+      contPull INPUT_BASE_ADDRESS inst := by
+  simp [BusTerm.eval, InputData.pullStart, contPull, contMsg, InputData.segmentId,
+    InputData.isFirst, InputData.previousSegmentAddr, InputData.previousSegmentStep,
+    InputData.previousSegmentValue]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- InputData pushes `contPush` of the inputs. -/
+lemma input_pushEnd_msg (M : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
+    (InputData.pushEnd.eval ((inputDataAir M).env publics inst) 0).msg =
+      contPush INPUT_BASE_ADDRESS inst := by
+  simp [BusTerm.eval, InputData.pushEnd, contPush, contMsg, InputData.segmentId,
+    InputData.segmentLastAddr, InputData.segmentLastStep, InputData.segmentLastValue]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- **The segments of a memory region form one chain**, from their counts on the continuation
+bus: if every message is pushed, from the global start `a0` or by a segment that is not the last,
+as many times as it is pulled, by fewer than `p` segments, then they are numbered `0, …, n - 1`, one
+each; segment 0 is the first, and starts from the region's first word `a0`, at step 0 and value 0;
+and each other starts where the one before ended. -/
+theorem segments_of_counts (base a0 : ℕ) (L : List (Instance (ZMod p)))
+    (hcount : ∀ m : Array (ZMod p),
+      (if contMsg base 0 (1, (a0 : ZMod p), 0, 0, 0) = m then 1 else 0) +
+          L.countP (fun inst => decide (inst.airval 2 = 1) = false ∧ contPush base inst = m) =
+        L.countP (fun inst => contPull base inst = m))
+    (hlen : L.length ≤ p - 1) :
+    ∃ n, 0 < n ∧ (∀ inst ∈ L, (inst.airval 0).val < n) ∧
+      (∀ k < n, ∃ inst ∈ L, (inst.airval 0).val = k) ∧
+      (∀ k, L.countP (fun inst => (inst.airval 0).val = k) ≤ 1) ∧
+      (∀ inst ∈ L, (inst.airval 0).val = 0 →
+        inst.airval 1 = 1 ∧ inst.airval 5 = (a0 : ZMod p) ∧ inst.airval 6 = 0 ∧
+          inst.airval 3 = 0 ∧ inst.airval 4 = 0) ∧
+      (∀ i ∈ L, ∀ j ∈ L, (j.airval 0).val = (i.airval 0).val + 1 →
+        j.airval 1 = 0 ∧ j.airval 5 = i.airval 9 ∧ j.airval 6 = i.airval 10 ∧
+          j.airval 3 = i.airval 7 ∧ j.airval 4 = i.airval 8) := by
+  have hp := (Fact.out : p.Prime).two_le
+  -- every segment number is a field element
+  have hseg : ∀ inst ∈ L, (inst.airval 0).val ≤ p - 1 := by
+    intro inst _
+    have := ZMod.val_lt (inst.airval 0)
+    omega
+  -- the messages: injective for numbers below `p`, and the push after `p - 1` starts segment 0
+  have hwrap : ∀ b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p,
+      contMsg base (p - 1 + 1) b = contMsg base 0 b := by
+    intro b
+    have : p - 1 + 1 = p := by omega
+    simp [contMsg, this]
+  have hinj : ∀ k ≤ p - 1, ∀ k' ≤ p - 1, ∀ b b' : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p,
+      contMsg base k b = contMsg base k' b' → k = k' ∧ b = b' := by
+    intro k hk k' hk' b b' h
+    simp only [contMsg, Array.mk.injEq, List.cons.injEq, and_true, true_and] at h
+    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+    exact ⟨natCast_inj (by omega) (by omega) h1,
+      Prod.ext h2 (Prod.ext h3 (Prod.ext h4 (Prod.ext h5 h6)))⟩
+  obtain ⟨n, hn0, hlt, hex, huniq, h0, hlink, -⟩ := chain_of_counts_mod L (p - 1)
+    (fun inst => (inst.airval 0).val) (fun inst => decide (inst.airval 2 = 1))
+    (fun inst => (inst.airval 1, inst.airval 5, inst.airval 6, inst.airval 3, inst.airval 4))
+    (fun inst => (0, inst.airval 9, inst.airval 10, inst.airval 7, inst.airval 8))
+    (contMsg base) (contPull base) (contPush base)
+    (1, (a0 : ZMod p), 0, 0, 0) hseg hlen hinj hwrap (fun _ _ => rfl) (fun _ _ => rfl) hcount
+  refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_⟩
+  · simpa [Prod.ext_iff] using h0 inst hinst hs
+  · simpa [Prod.ext_iff] using (hlink i hi j hj hs).2
 
 /-- What a Mem instance of an accepted proof establishes: its range bounds, the bound on the step
 it hands on, and its constraints; `ziskSystem_mem_bounds` also gives its region. -/
@@ -210,6 +312,140 @@ lemma ziskSystem_mem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Val
     MemBounds M inst ∧ MemLastStep M inst ∧ (memAir M).ConstraintsHold publics inst :=
   ⟨(ziskSystem_mem_bounds accepts inst hinst).1, (ziskSystem_mem_bounds accepts inst hinst).2.2,
     accepts.1 _ inst hinst⟩
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- How many times `m` is among the images of `l`, each as a list of one. -/
+lemma count_flatMap_single {α β : Type} [BEq β] [LawfulBEq β] [DecidableEq β] (l : List α)
+    (f : α → β) (m : β) : (l.flatMap fun a => [f a]).count m = l.countP fun a => f a = m := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => by_cases h : f a = m <;> simp [h, ih]
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- One message per element: as many as the elements. -/
+lemma length_flatMap_single {α β : Type} (l : List α) (f : α → β) :
+    (l.flatMap fun a => [f a]).length = l.length := by
+  induction l with
+  | nil => rfl
+  | cons a l ih => simp [ih]
+
+/-- **The memory continuation bus, counted.** In an accepted proof, every message on the bus is
+pushed, by the two global starts or by a segment of Mem or InputData that is not the last, as many
+times as a segment pulls it; and there are fewer than `p` segments. -/
+theorem ziskSystem_contCounts (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
+    (∀ m : Array (ZMod p),
+      (if contMsg BASE_ADDRESS 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) = m then 1 else 0) +
+        (if contMsg INPUT_BASE_ADDRESS 0 (1, (INPUT_INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) = m
+          then 1 else 0) +
+        (w.instances (memIndex N M hM prog hprog)).countP (fun inst =>
+          decide (inst.airval 2 = 1) = false ∧ contPush BASE_ADDRESS inst = m) +
+        (w.instances (inputDataIndex N M hM prog hprog)).countP (fun inst =>
+          decide (inst.airval 2 = 1) = false ∧ contPush INPUT_BASE_ADDRESS inst = m) =
+      (w.instances (memIndex N M hM prog hprog)).countP (fun inst =>
+          contPull BASE_ADDRESS inst = m) +
+        (w.instances (inputDataIndex N M hM prog hprog)).countP (fun inst =>
+          contPull INPUT_BASE_ADDRESS inst = m)) ∧
+    (w.instances (memIndex N M hM prog hprog)).length +
+      (w.instances (inputDataIndex N M hM prog hprog)).length ≤ p - 1 := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  have one_ne := one_ne_neg_one (p := p) (by omega)
+  have hd : memIndex N M hM prog hprog ≠ inputDataIndex N M hM prog hprog := by
+    simp [memIndex, inputDataIndex]
+  -- by the ledgers, only Mem and InputData push and pull on the bus
+  have hother : ∀ j, j ≠ memIndex N M hM prog hprog → j ≠ inputDataIndex N M hM prog hprog →
+      ∀ inst,
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_CONTINUATION_BUS_ID
+        publics inst = [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID
+        publics inst = [] :=
+    fun j hj hj' => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide) (absurd · hj') publics
+  have hg1 : pushesOn MEMORY_CONTINUATION_BUS_ID
+      ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
+      [contMsg BASE_ADDRESS 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0),
+        contMsg INPUT_BASE_ADDRESS 0 (1, (INPUT_INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0)] := by
+    simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+      Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+      Mem.memoryStart, InputData.inputStart, publicOutputTerm, contMsg, System.globalEnv,
+      MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
+  have hg2 : pullsOn MEMORY_CONTINUATION_BUS_ID
+      ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) = [] := by
+    simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+      Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+      Mem.memoryStart, InputData.inputStart, publicOutputTerm, one_ne, MAIN_CONTINUATION_BUS_ID,
+      MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
+  have hlm : ((ziskSystem (p := p) N M hM prog hprog).formal
+      (memIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_BUS_ID publics = fun inst =>
+      if inst.airval 2 = 1 then [] else [contPush BASE_ADDRESS inst] := by
+    funext inst
+    by_cases h : inst.airval 2 = 1 <;>
+      simp [FormalAir.ledgerPushes, (ziskSystem_formal_mem N M hM prog hprog).1,
+        (ziskSystem_formal_mem N M hM prog hprog).2.1, Mem.pushes, h, mem_pushEnd_msg,
+        MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
+  have hli : ((ziskSystem (p := p) N M hM prog hprog).formal
+      (inputDataIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_BUS_ID publics =
+      fun inst => if inst.airval 2 = 1 then [] else [contPush INPUT_BASE_ADDRESS inst] := by
+    funext inst
+    by_cases h : inst.airval 2 = 1 <;>
+      simp [FormalAir.ledgerPushes, (ziskSystem_formal_inputData N M hM prog hprog).1,
+        (ziskSystem_formal_inputData N M hM prog hprog).2.1, InputData.pushes, h,
+        input_pushEnd_msg, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
+  have hpm : ((ziskSystem (p := p) N M hM prog hprog).formal
+      (memIndex N M hM prog hprog)).ledgerPulls MEMORY_CONTINUATION_BUS_ID publics =
+      fun inst => [contPull BASE_ADDRESS inst] := by
+    funext inst
+    simp [FormalAir.ledgerPulls, (ziskSystem_formal_mem N M hM prog hprog).1,
+      (ziskSystem_formal_mem N M hM prog hprog).2.2, Mem.pulls, mem_pullStart_msg]
+  have hpi : ((ziskSystem (p := p) N M hM prog hprog).formal
+      (inputDataIndex N M hM prog hprog)).ledgerPulls MEMORY_CONTINUATION_BUS_ID publics =
+      fun inst => [contPull INPUT_BASE_ADDRESS inst] := by
+    funext inst
+    simp [FormalAir.ledgerPulls, (ziskSystem_formal_inputData N M hM prog hprog).1,
+      (ziskSystem_formal_inputData N M hM prog hprog).2.2, InputData.pulls, input_pullStart_msg]
+  have e1 := System.Witness.pushed_perm_pair w publics MEMORY_CONTINUATION_BUS_ID _ hd
+    fun j hj hj' inst => (hother j hj hj' inst).1
+  have e2 := System.Witness.pulled_perm_pair w publics MEMORY_CONTINUATION_BUS_ID _ hd
+    fun j hj hj' inst => (hother j hj hj' inst).2
+  rw [hg1, hlm, hli] at e1
+  rw [hg2, hpm, hpi, List.nil_append] at e2
+  obtain ⟨h, hlen⟩ := ziskSystem_matched accepts (bus := MEMORY_CONTINUATION_BUS_ID) (by simp)
+  refine ⟨fun m => ?_, ?_⟩
+  · -- every message is pushed as many times as it is pulled
+    have hc := (e1.symm.trans (h.trans e2)).count_eq m
+    simp only [List.cons_append, List.count_cons, List.count_append, count_flatMap_ite,
+      count_flatMap_single, beq_iff_eq, List.nil_append] at hc
+    split_ifs at hc ⊢ <;> omega
+  · -- fewer than `p` pulls: one per segment
+    rw [e2.length_eq] at hlen
+    simp only [List.length_append, length_flatMap_single] at hlen
+    omega
+
+omit [Fact (2 ^ 36 < p)] in
+/-- The messages a region with `base` pushes and pulls are not those of a region with another
+`base`: their first field differs. -/
+lemma countP_other_base {α : Type} (L : List α) (base : ℕ) (q : α → Prop) [DecidablePred q]
+    (g : α → Array (ZMod p)) (hg : ∀ a, (g a)[0]! = (base : ZMod p)) {m : Array (ZMod p)}
+    (hm : m[0]! ≠ (base : ZMod p)) : L.countP (fun a => q a ∧ g a = m) = 0 := by
+  rw [List.countP_eq_zero]
+  intro a _ ha
+  simp only [decide_eq_true_eq] at ha
+  exact hm (ha.2 ▸ hg a)
+
+omit [Fact (2 ^ 36 < p)] in
+/-- The first field of a message of a region is its `base_address`. -/
+@[simp] lemma contMsg_get_zero (base k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p) :
+    (contMsg base k b)[0]! = (base : ZMod p) := rfl
+
+/-- The `base_address` of the RAM is not that of the inputs, even in the field. -/
+lemma base_ne_input : (BASE_ADDRESS : ZMod p) ≠ (INPUT_BASE_ADDRESS : ZMod p) := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  intro h
+  have := natCast_inj (p := p) (by simp [BASE_ADDRESS, RAM_ADDR]; omega)
+    (by simp [INPUT_BASE_ADDRESS, INPUT_ADDR]; omega) h
+  simp [BASE_ADDRESS, RAM_ADDR, INPUT_BASE_ADDRESS, INPUT_ADDR] at this
 
 /-- The Mem segments of an accepted proof form one chain: its Mem instances are numbered
 `0, …, n - 1`, one each; segment 0 is the first, and starts from the empty log, at the RAM's first
@@ -230,123 +466,75 @@ theorem ziskSystem_memSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog 
         (j.airval 0).val = (i.airval 0).val + 1 →
         j.airval 1 = 0 ∧ j.airval 5 = i.airval 9 ∧ j.airval 6 = i.airval 10 ∧
           j.airval 3 = i.airval 7 ∧ j.airval 4 = i.airval 8) := by
-  have hp := (Fact.out : 2 ^ 36 < p)
-  set L := w.instances (memIndex N M hM prog hprog) with hL
-  -- every Mem instance: its segment number is a field element
-  have hseg : ∀ inst ∈ L, (inst.airval 0).val ≤ p - 1 := by
-    intro inst _
-    have := ZMod.val_lt (inst.airval 0)
+  obtain ⟨hcount, hlen⟩ := ziskSystem_contCounts N M hM prog hprog publics w accepts
+  refine segments_of_counts BASE_ADDRESS INTERNAL_BASE_ADDR _ (fun m => ?_) (by omega)
+  have h := hcount m
+  by_cases hm : m[0]! = (BASE_ADDRESS : ZMod p)
+  · -- a message of the RAM: none of the inputs'
+    have hm' : m[0]! ≠ (INPUT_BASE_ADDRESS : ZMod p) := hm ▸ base_ne_input
+    rw [countP_other_base _ _ _ (contPush INPUT_BASE_ADDRESS) (fun _ => rfl) hm',
+      show (w.instances (inputDataIndex N M hM prog hprog)).countP
+        (fun inst => contPull INPUT_BASE_ADDRESS inst = m) = 0 by
+          simpa using countP_other_base (w.instances (inputDataIndex N M hM prog hprog))
+            INPUT_BASE_ADDRESS (fun _ => True) (contPull INPUT_BASE_ADDRESS) (fun _ => rfl) hm'] at h
+    have hne : contMsg INPUT_BASE_ADDRESS 0 (1, (INPUT_INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) ≠ m :=
+      fun e => hm' (by rw [← e]; rfl)
+    simp only [hne, ↓reduceIte] at h
     omega
-  have one_ne := one_ne_neg_one (p := p) (by omega)
-  -- by the ledgers, the memory start and the end of every segment but the last are pushed on the
-  -- memory continuation bus, and the start of every segment is pulled
-  have hother : ∀ j, j ≠ memIndex N M hM prog hprog → ∀ inst,
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes MEMORY_CONTINUATION_BUS_ID
-        publics inst =
-        [] ∧
-      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID
-        publics inst =
-        [] :=
-    fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
-      (fun _ => by decide) (fun _ => by decide) publics
-  have epush : w.pushed publics MEMORY_CONTINUATION_BUS_ID (fun k =>
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
-        MEMORY_CONTINUATION_BUS_ID publics) =
-      memStartMsg 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) :: L.flatMap fun inst =>
-        if inst.airval 2 =
-          1 then [] else [(Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg] := by
-    have hg : pushesOn MEMORY_CONTINUATION_BUS_ID
-        ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
-        [memStartMsg 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0)] := by
-      simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
-        Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-        Mem.memoryStart, publicOutputTerm, memStartMsg, System.globalEnv,
-        MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
-    have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
-        (memIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_BUS_ID publics = fun inst =>
-        if inst.airval 2 =
-          1 then [] else [(Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg] := by
-      funext inst
-      by_cases h : inst.airval 2 = 1 <;>
-        simp [FormalAir.ledgerPushes, (ziskSystem_formal_mem N M hM prog hprog).1,
-          (ziskSystem_formal_mem N M hM prog hprog).2.1, Mem.pushes, h, MEMORY_BUS_ID,
-          MEMORY_CONTINUATION_BUS_ID]
-    rw [System.Witness.pushed_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).1, hg, hl]
-    rfl
-  have epull : w.pulled publics MEMORY_CONTINUATION_BUS_ID (fun k =>
-      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
-        MEMORY_CONTINUATION_BUS_ID publics) =
-      L.map fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg := by
-    have hg : pullsOn MEMORY_CONTINUATION_BUS_ID
-        ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) = [] := by
-      simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
-        Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-        Mem.memoryStart, publicOutputTerm, one_ne, MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID,
-        OPERATION_BUS_ID]
-    have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
-        (memIndex N M hM prog hprog)).ledgerPulls MEMORY_CONTINUATION_BUS_ID publics =
-        fun inst => [(Mem.pullStart.eval ((memAir M).env publics inst) 0).msg] := by
-      funext inst
-      simp [FormalAir.ledgerPulls, (ziskSystem_formal_mem N M hM prog hprog).1,
-        (ziskSystem_formal_mem N M hM prog hprog).2.2, Mem.pulls]
-    rw [System.Witness.pulled_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).2, hg, hl,
-      ← List.map_eq_flatMap]
-    rfl
-  -- on the memory continuation bus, every message is pushed as many times as it is pulled
-  have hcount : ∀ m : Array (ZMod p),
-      (if memStartMsg 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) = m then 1 else 0) +
-          L.countP (fun inst => decide (inst.airval 2 = 1) = false ∧
-            (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg = m) =
-        L.countP (fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg = m) := by
-    intro m
-    have h := ((ziskSystem_matched accepts (bus := MEMORY_CONTINUATION_BUS_ID) (by simp)).1).count_eq m
-    rw [epush, epull, List.count_cons, count_flatMap_ite, count_map_eq_countP] at h
-    simp only [beq_iff_eq] at h
+  · -- a message of another region: none of the RAM's
+    rw [countP_other_base _ _ _ (contPush BASE_ADDRESS) (fun _ => rfl) hm,
+      show (w.instances (memIndex N M hM prog hprog)).countP
+        (fun inst => contPull BASE_ADDRESS inst = m) = 0 by
+          simpa using countP_other_base (w.instances (memIndex N M hM prog hprog))
+            BASE_ADDRESS (fun _ => True) (contPull BASE_ADDRESS) (fun _ => rfl) hm]
+    have hne : contMsg BASE_ADDRESS 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) ≠ m :=
+      fun e => hm (by rw [← e]; rfl)
+    simp only [hne, ↓reduceIte]
+
+/-- The InputData segments of an accepted proof form one chain: its InputData instances are
+numbered `0, …, n - 1`, one each; segment 0 is the first, and starts at the inputs' first word,
+with value 0; and each other starts where the one before ended. -/
+theorem ziskSystem_inputSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
+    ∃ n, 0 < n ∧
+      (∀ inst ∈ w.instances (inputDataIndex N M hM prog hprog), (inst.airval 0).val < n) ∧
+      (∀ k < n, ∃ inst ∈ w.instances (inputDataIndex N M hM prog hprog), (inst.airval 0).val = k) ∧
+      (∀ k, (w.instances (inputDataIndex N M hM prog hprog)).countP
+        (fun inst => (inst.airval 0).val = k) ≤ 1) ∧
+      (∀ inst ∈ w.instances (inputDataIndex N M hM prog hprog), (inst.airval 0).val = 0 →
+        inst.airval 1 = 1 ∧ inst.airval 5 = (INPUT_INTERNAL_BASE_ADDR : ZMod p) ∧
+          inst.airval 6 = 0 ∧ inst.airval 3 = 0 ∧ inst.airval 4 = 0) ∧
+      (∀ i ∈ w.instances (inputDataIndex N M hM prog hprog),
+        ∀ j ∈ w.instances (inputDataIndex N M hM prog hprog),
+        (j.airval 0).val = (i.airval 0).val + 1 →
+        j.airval 1 = 0 ∧ j.airval 5 = i.airval 9 ∧ j.airval 6 = i.airval 10 ∧
+          j.airval 3 = i.airval 7 ∧ j.airval 4 = i.airval 8) := by
+  obtain ⟨hcount, hlen⟩ := ziskSystem_contCounts N M hM prog hprog publics w accepts
+  refine segments_of_counts INPUT_BASE_ADDRESS INPUT_INTERNAL_BASE_ADDR _ (fun m => ?_) (by omega)
+  have h := hcount m
+  by_cases hm : m[0]! = (INPUT_BASE_ADDRESS : ZMod p)
+  · -- a message of the inputs: none of the RAM's
+    have hm' : m[0]! ≠ (BASE_ADDRESS : ZMod p) := hm ▸ base_ne_input.symm
+    rw [countP_other_base _ _ _ (contPush BASE_ADDRESS) (fun _ => rfl) hm',
+      show (w.instances (memIndex N M hM prog hprog)).countP
+        (fun inst => contPull BASE_ADDRESS inst = m) = 0 by
+          simpa using countP_other_base (w.instances (memIndex N M hM prog hprog))
+            BASE_ADDRESS (fun _ => True) (contPull BASE_ADDRESS) (fun _ => rfl) hm'] at h
+    have hne : contMsg BASE_ADDRESS 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) ≠ m :=
+      fun e => hm' (by rw [← e]; rfl)
+    simp only [hne, ↓reduceIte] at h
     omega
-  -- fewer than `p` interactions on the bus: a pull per segment
-  have hlen : L.length ≤ p - 1 := by
-    have h := (ziskSystem_matched accepts (bus := MEMORY_CONTINUATION_BUS_ID) (by simp)).2
-    rw [epull, List.length_map] at h
-    omega
-  -- the messages: injective for numbers below `p`, and the push after `p - 1` starts segment 0
-  have hwrap : ∀ b : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p,
-      memStartMsg (p - 1 + 1) b = memStartMsg 0 b := by
-    intro b
-    have : p - 1 + 1 = p := by omega
-    simp [memStartMsg, this]
-  have hinj : ∀ k ≤ p - 1, ∀ k' ≤ p - 1, ∀ b b' : ZMod p × ZMod p × ZMod p × ZMod p × ZMod p,
-      memStartMsg k b = memStartMsg k' b' → k = k' ∧ b = b' := by
-    intro k hk k' hk' b b' h
-    simp only [memStartMsg, Array.mk.injEq, List.cons.injEq, and_true, true_and] at h
-    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
-    exact ⟨natCast_inj (by omega) (by omega) h1,
-      Prod.ext h2 (Prod.ext h3 (Prod.ext h4 (Prod.ext h5 h6)))⟩
-  -- what each Mem instance pulls and pushes
-  have hpull : ∀ inst ∈ L, (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg =
-      memStartMsg (inst.airval 0).val
-        (inst.airval 1, inst.airval 5, inst.airval 6, inst.airval 3, inst.airval 4) := by
-    intro inst _
-    simp [BusTerm.eval, Mem.pullStart, memStartMsg, Mem.segmentNumber, Mem.isFirst,
-      Mem.segmentPreviousAddr,
-      Mem.segmentPreviousStep, Mem.segmentPreviousValue]
-  have hpush : ∀ inst ∈ L, (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg =
-      memStartMsg ((inst.airval 0).val + 1)
-        (0, inst.airval 9, inst.airval 10, inst.airval 7, inst.airval 8) := by
-    intro inst _
-    simp [BusTerm.eval, Mem.pushEnd, memStartMsg, Mem.segmentNumber, Mem.segmentLastAddr,
-      Mem.segmentLastStep,
-      Mem.segmentLastValue]
-  obtain ⟨n, hn0, hlt, hex, huniq, h0, hlink, -⟩ := chain_of_counts_mod L (p - 1)
-    (fun inst => (inst.airval 0).val) (fun inst => decide (inst.airval 2 = 1))
-    (fun inst => (inst.airval 1, inst.airval 5, inst.airval 6, inst.airval 3, inst.airval 4))
-    (fun inst => (0, inst.airval 9, inst.airval 10, inst.airval 7, inst.airval 8))
-    memStartMsg
-    (fun inst => (Mem.pullStart.eval ((memAir M).env publics inst) 0).msg)
-    (fun inst => (Mem.pushEnd.eval ((memAir M).env publics inst) 0).msg)
-    (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) hseg hlen hinj hwrap hpull hpush hcount
-  refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_⟩
-  · simpa [Prod.ext_iff] using h0 inst hinst hs
-  · simpa [Prod.ext_iff] using (hlink i hi j hj hs).2
+  · -- a message of another region: none of the inputs'
+    rw [countP_other_base _ _ _ (contPush INPUT_BASE_ADDRESS) (fun _ => rfl) hm,
+      show (w.instances (inputDataIndex N M hM prog hprog)).countP
+        (fun inst => contPull INPUT_BASE_ADDRESS inst = m) = 0 by
+          simpa using countP_other_base (w.instances (inputDataIndex N M hM prog hprog))
+            INPUT_BASE_ADDRESS (fun _ => True) (contPull INPUT_BASE_ADDRESS) (fun _ => rfl) hm]
+    have hne : contMsg INPUT_BASE_ADDRESS 0 (1, (INPUT_INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0) ≠ m :=
+      fun e => hm (by rw [← e]; rfl)
+    simp only [hne, ↓reduceIte]
 
 /-- **The clock of the log.** In an accepted proof, with `M` rows per Mem instance and
 `M · 2³⁹ + 2⁴⁰ < p`, if the selected rows of its Mem instances have addresses below `2³²`, which the
@@ -456,7 +644,7 @@ theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
     (hwrite : ∀ inst ∈ w.instances (memIndex N M hM prog hprog), ∀ i < M, inst.witness 6 i = 1 →
       inst.witness 5 i = 1 → Mem.stepVal inst i < 2 ^ 39) :
     ∃ order : List (Instance (ZMod p)), (w.instances (memIndex N M hM prog hprog)).Perm order ∧
-      LogFrom (0, 0) none (order.flatMap (Mem.keptAccesses M)) := by
+      LogFrom (fun _ => (0, 0)) none (order.flatMap (Mem.keptAccesses M)) := by
   obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
     ziskSystem_memSegments N M hM prog hprog publics w accepts
   -- the segments in order
@@ -476,7 +664,7 @@ theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
   -- segment by segment: the log so far is from the start, and the next segment starts where it
   -- stands
   have key : ∀ k ≤ order.length,
-      LogFrom (0, 0) none ((order.take k).flatMap (Mem.keptAccesses M)) ∧
+      LogFrom (fun _ => (0, 0)) none ((order.take k).flatMap (Mem.keptAccesses M)) ∧
       ∀ hk : k < order.length,
         Mem.Carries (((order.take k).flatMap (Mem.keptAccesses M)).getLast?.or none)
           (order[k].airval 5) (order[k].airval 6) (order[k].airval 3) (order[k].airval 4) ∧
@@ -505,5 +693,141 @@ theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
       rw [e3, e4, e5, e6, e1]
       exact ⟨hout, fun h => absurd h zero_ne_one⟩
   simpa using (key order.length le_rfl).1
+
+/-! ## The Inputs -/
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- `InputData.Next` is transitive: a higher address stays higher. -/
+lemma InputData.next_trans {x y z : ℕ × (ZMod p × ZMod p)} (h1 : InputData.Next x y)
+    (h2 : InputData.Next y z) : InputData.Next x z := by
+  unfold InputData.Next at *
+  rcases h1 with h1 | rfl
+  · rcases h2 with h2 | rfl
+    · exact .inl (h1.trans h2)
+    · exact .inl h1
+  · exact h2
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- In a list of rows each following on from the one before, two rows at the same address hold the
+same value. -/
+lemma InputData.same_value {l : List (ℕ × (ZMod p × ZMod p))} (h : l.IsChain InputData.Next)
+    {x y : ℕ × (ZMod p × ZMod p)} (hx : x ∈ l) (hy : y ∈ l) (ha : x.1 = y.1) : x.2 = y.2 := by
+  have : Trans (InputData.Next (p := p)) InputData.Next InputData.Next := ⟨InputData.next_trans⟩
+  have hpw := h.pairwise
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hy
+  rcases Nat.lt_trichotomy i j with hij | rfl | hij
+  · rcases List.pairwise_iff_getElem.1 hpw i j hi hj hij with h | h
+    · omega
+    · rw [h]
+  · rfl
+  · rcases List.pairwise_iff_getElem.1 hpw j i hj hi hij with h | h
+    · omega
+    · rw [h]
+
+/-- **The inputs.** In an accepted proof, with `M` rows per InputData instance and
+`M · 2²⁴ + 2³⁴ < p`, every read of InputData is a read, at a word of the inputs, of a value of two
+32-bit limbs; and two reads at the same address return the same value: the input there. -/
+theorem ziskSystem_inputs (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (hpM : M * 2 ^ 24 + 2 ^ 34 < p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
+    (∀ x ∈ (w.instances (inputDataIndex N M hM prog hprog)).flatMap (InputData.accesses M),
+      x.write = false ∧ INPUT_INTERNAL_BASE_ADDR ≤ x.addr ∧ x.addr ≤ INPUT_INTERNAL_END_ADDR ∧
+        x.value.1.val < 2 ^ 32 ∧ x.value.2.val < 2 ^ 32) ∧
+    ∀ x ∈ (w.instances (inputDataIndex N M hM prog hprog)).flatMap (InputData.accesses M),
+      ∀ y ∈ (w.instances (inputDataIndex N M hM prog hprog)).flatMap (InputData.accesses M),
+        x.addr = y.addr → x.value = y.value := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  set L := w.instances (inputDataIndex N M hM prog hprog) with hL
+  have spec (inst : Instance (ZMod p)) (hinst : inst ∈ L) :
+      InputBounds M inst ∧ InputRegion M inst ∧ (inputDataAir M).ConstraintsHold publics inst :=
+    ⟨(ziskSystem_input_bounds accepts inst hinst).1, (ziskSystem_input_bounds accepts inst hinst).2,
+      accepts.1 _ inst hinst⟩
+  -- the read of a selected row is its row's entry
+  have hacc (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ L.flatMap (InputData.accesses M)) :
+      ∃ inst ∈ L, ∃ i < M, x = InputData.access inst i := by
+    obtain ⟨inst, hinst, hx⟩ := List.mem_flatMap.1 hx
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
+    exact ⟨inst, hinst, i, List.mem_range.1 (List.mem_filter.1 hi).1, rfl⟩
+  refine ⟨fun x hx => ?_, fun x hx y hy hxy => ?_⟩
+  · obtain ⟨inst, hinst, i, hi, rfl⟩ := hacc x hx
+    obtain ⟨hb, hr, hc⟩ := spec inst hinst
+    obtain ⟨-, -, -, ha⟩ := inputDataAir_segment (by nlinarith) hM hc hb hr
+    -- a limb of two 16-bit chunks is 32-bit
+    have limb (a b : ZMod p) (ha : a.val < 2 ^ 16) (hb : b.val < 2 ^ 16) :
+        (a + 65536 * b).val < 2 ^ 32 := by
+      have : a + 65536 * b = ((a.val + 65536 * b.val : ℕ) : ZMod p) := by
+        push_cast; simp
+      rw [this, ZMod.val_natCast_of_lt (by omega)]
+      omega
+    have c := hb.1 i hi
+    exact ⟨rfl, (ha i hi).1, (ha i hi).2, limb _ _ (c 0 (by omega)) (c 1 (by omega)),
+      limb _ _ (c 2 (by omega)) (c 3 (by omega))⟩
+  -- the segments in order, chained from the start
+  obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
+    ziskSystem_inputSegments N M hM prog hprog publics w accepts
+  obtain ⟨order, hperm, hmap⟩ :=
+    exists_perm_of_segments _ (fun inst : Instance (ZMod p) => (inst.airval 0).val) n hlt hex huniq
+  have hseg : ∀ k (hk : k < order.length), (order[k].airval 0).val = k := by
+    intro k hk
+    have := congrArg (·[k]?) hmap
+    have hn : k < n := by
+      have := congrArg List.length hmap
+      simp only [List.length_map, List.length_range] at this
+      omega
+    simpa [hk, hn] using this
+  have hmem : ∀ k (hk : k < order.length), order[k] ∈ L :=
+    fun k hk => hperm.symm.subset (List.getElem_mem hk)
+  set s0 : ℕ × (ZMod p × ZMod p) := (INPUT_INTERNAL_BASE_ADDR, (0, 0)) with hs0
+  -- segment by segment: the rows so far follow on from the start, and the next segment starts
+  -- where they stand
+  have key : ∀ k ≤ order.length,
+      (s0 :: (order.take k).flatMap (InputData.entries M)).IsChain InputData.Next ∧
+      ∀ hk : k < order.length,
+        (s0 :: (order.take k).flatMap (InputData.entries M)).getLast? =
+          some (InputData.start order[k]) := by
+    intro k
+    induction k with
+    | zero =>
+      intro _
+      refine ⟨by simp, fun hk => ?_⟩
+      obtain ⟨-, e5, -, e3, e4⟩ := h0 _ (hmem 0 hk) (hseg 0 hk)
+      have hb := input_internal_addrs.1
+      simp only [List.take_zero, List.flatMap_nil, List.getLast?_singleton, InputData.start, e5,
+        e3, e4, hs0, Option.some.injEq, Prod.mk.injEq, and_true]
+      rw [ZMod.val_natCast_of_lt (by omega)]
+    | succ k ih =>
+      intro hk
+      obtain ⟨hch, hlast⟩ := ih (by omega)
+      obtain ⟨hb, hr, hc⟩ := spec _ (hmem k (by omega))
+      obtain ⟨hsch, hslast, -, -⟩ := inputDataAir_segment (by nlinarith) hM hc hb hr
+      have hne : InputData.entries M order[k] ≠ [] := by simp [InputData.entries]; omega
+      rw [List.take_succ_eq_append_getElem (by omega), List.flatMap_append,
+        List.flatMap_singleton, ← List.cons_append]
+      refine ⟨List.isChain_append.2 ⟨hch, hsch.tail, fun x hx y hy => ?_⟩, fun hk' => ?_⟩
+      · -- the segment's first row follows on from its start, where the rows so far stand
+        rw [hlast (by omega), Option.mem_def, Option.some.injEq] at hx
+        subst hx
+        obtain ⟨z, l, hzl⟩ := List.exists_cons_of_ne_nil hne
+        rw [hzl, List.head?_cons, Option.mem_def, Option.some.injEq] at hy
+        subst hy
+        rw [hzl] at hsch
+        exact (List.isChain_cons_cons.1 hsch).1
+      · -- the next segment starts where this one ended
+        obtain ⟨-, e5, -, e3, e4⟩ := hlink _ (hmem k (by omega)) _ (hmem (k + 1) hk')
+          (by rw [hseg, hseg])
+        rw [List.getLast?_append_of_ne_nil _ hne, hslast]
+        simp [InputData.start, e5, e3, e4]
+  have hch := (key order.length le_rfl).1
+  rw [List.take_length] at hch
+  -- so two reads at the same address hold the same value
+  have hin (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ L.flatMap (InputData.accesses M)) :
+      (x.addr, x.value) ∈ s0 :: order.flatMap (InputData.entries M) := by
+    obtain ⟨inst, hinst, i, hi, rfl⟩ := hacc x hx
+    refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨inst, hperm.subset hinst, ?_⟩)
+    exact List.mem_map.2 ⟨i, List.mem_range.2 hi, rfl⟩
+  exact InputData.same_value hch (hin x hx) (hin y hy) hxy
 
 end Zisk

@@ -571,7 +571,7 @@ lemma row_follows (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hc : (memAir N).ConstraintsHo
           ((previousValue 0).eval ((memAir N).env publics inst) i)
       ((previousValue 1).eval ((memAir N).env publics inst) i) (2 ^ 39 + i * 2 ^ 38))
     (hf : i = 0 → inst.airval 1 = 1 → x = none) :
-    (Kept inst i → MemAccess.Follows (0, 0) x (access inst i)) ∧
+    (Kept inst i → MemAccess.Follows (fun _ => (0, 0)) x (access inst i)) ∧
       Mode (if Kept inst i then some (access inst i) else x)
         (addr.eval ((memAir N).env publics inst) i) (step.eval ((memAir N).env publics inst) i)
         (inst.witness 3 i) (inst.witness 4 i) (2 ^ 39 + (i + 1) * 2 ^ 38) := by
@@ -819,16 +819,16 @@ theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
     {x : Option (MemAccess (ZMod p × ZMod p))}
     (hx : Carries x (inst.airval 5) (inst.airval 6) (inst.airval 3) (inst.airval 4))
     (hf : inst.airval 1 = 1 → x = none) :
-    LogFrom (0, 0) x (keptAccesses N inst) ∧
+    LogFrom (fun _ => (0, 0)) x (keptAccesses N inst) ∧
       Carries ((keptAccesses N inst).getLast?.or x) (inst.airval 9) (inst.airval 10)
         (inst.airval 7) (inst.airval 8) := by
   -- one more row: its access, if kept, follows on, and it carries where the log stands
-  have extend (j : ℕ) (hj : j < N) (ih : LogFrom (0, 0) x (keptAccesses j inst) ∧
+  have extend (j : ℕ) (hj : j < N) (ih : LogFrom (fun _ => (0, 0)) x (keptAccesses j inst) ∧
       Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env publics inst) j)
         (previousStep.eval ((memAir N).env publics inst) j)
         ((previousValue 0).eval ((memAir N).env publics inst) j)
         ((previousValue 1).eval ((memAir N).env publics inst) j) (2 ^ 39 + j * 2 ^ 38)) :
-      LogFrom (0, 0) x (keptAccesses (j + 1) inst) ∧
+      LogFrom (fun _ => (0, 0)) x (keptAccesses (j + 1) inst) ∧
         Mode ((keptAccesses (j + 1) inst).getLast?.or x) (addr.eval ((memAir N).env publics inst) j)
           (step.eval ((memAir N).env publics inst) j) (inst.witness 3 j) (inst.witness 4 j)
           (2 ^ 39 + (j + 1) * 2 ^ 38) := by
@@ -844,7 +844,7 @@ theorem memAir_segment (hpN : N * 2 ^ 38 + 2 ^ 40 < p) (hN : 0 < N)
     · simp only [hs, ite_false, List.append_nil] at hmode' ⊢
       exact ⟨⟨hlog, trivial⟩, hmode'⟩
   -- row by row, from where the segment starts
-  have key : ∀ j < N, LogFrom (0, 0) x (keptAccesses j inst) ∧
+  have key : ∀ j < N, LogFrom (fun _ => (0, 0)) x (keptAccesses j inst) ∧
       Mode ((keptAccesses j inst).getLast?.or x) (paddingAddr.eval ((memAir N).env publics inst) j)
         (previousStep.eval ((memAir N).env publics inst) j)
         ((previousValue 0).eval ((memAir N).env publics inst) j)
@@ -1154,12 +1154,13 @@ lemma addr_step (hc : (memAir N).ConstraintsHold publics inst) (hb : MemBounds N
         exact ⟨d + 1, by omega, by simpa [hi0] using e⟩
 
 /-- **The addresses stay in the region.** With fewer than `(p - 2³⁴) / 2³⁸` rows, every row's
-address is at most the region's last word, `2²⁹ - 1`: it is the segment's start, below `2³²`,
-plus the increments so far, and the last row's, `segment_last_addr`, is at most `2²⁹ - 1` by the
-region check, without wrapping around the field. -/
-lemma addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
+address is a word of the region, from `INTERNAL_BASE_ADDR` to `INTERNAL_END_ADDR`: it is the
+segment's start, in the region by the region check, plus the increments so far, and the last
+row's, `segment_last_addr`, is at most the region's last word by the region check, without
+wrapping around the field. -/
+theorem addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
     (hc : (memAir N).ConstraintsHold publics inst) (hb : MemBounds N inst) (hr : MemRegion N inst) :
-    ∀ i < N, addrVal inst i ≤ 2 ^ 29 - 1 := by
+    ∀ i < N, INTERNAL_BASE_ADDR ≤ addrVal inst i ∧ addrVal inst i ≤ INTERNAL_END_ADDR := by
   obtain ⟨B, E, hB, hE, eB, eE⟩ := hr hN
   -- row `i` is the start plus `s ≤ (i + 1) · 2³⁸`, and every row before it the start plus less
   have mono : ∀ i < N, ∃ s : ℕ, s ≤ (i + 1) * 2 ^ 38 ∧ inst.witness 0 i = inst.airval 5 + s ∧
@@ -1206,8 +1207,6 @@ lemma addr_le (hpN : N * 2 ^ 38 + 2 ^ 34 < p) (hN : 0 < N)
   obtain ⟨s', hs'', e'⟩ := hall i (by omega)
   have : addrVal inst i = INTERNAL_BASE_ADDR + B + s' := by
     rw [addrVal, e', eB, ← Nat.cast_add, ZMod.val_natCast_of_lt (by rw [internal_addrs.1]; omega)]
-  rw [internal_addrs.1, internal_addrs.2] at key
-  rw [internal_addrs.1] at this
   omega
 
 end Mem

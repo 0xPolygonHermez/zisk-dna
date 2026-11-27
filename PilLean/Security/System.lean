@@ -104,6 +104,32 @@ lemma pulled_perm_triple (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
   List.Perm.append_left _ (flatMap_finRange_perm_triple _ h1 h2 h3 fun j hj hj' hj'' => by
     simp [h j hj hj' hj''])
 
+/-- If only the instances of four AIRs push on `bus`, the witness pushes, up to order, what the
+global terms push, then what they push. -/
+lemma pushed_perm_quad (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pushes : Fin sys.airs.length → Instance F → List (Array F))
+    {k k' k'' k''' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k ≠ k''')
+    (h4 : k' ≠ k'') (h5 : k' ≠ k''') (h6 : k'' ≠ k''')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → j ≠ k''' → ∀ inst, pushes j inst = []) :
+    (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pushes k) ++ ((w.instances k').flatMap (pushes k') ++
+        ((w.instances k'').flatMap (pushes k'') ++ (w.instances k''').flatMap (pushes k'''))))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_quad _ h1 h2 h3 h4 h5 h6
+    fun j hj hj' hj'' hj''' => by simp [h j hj hj' hj'' hj'''])
+
+/-- If only the instances of four AIRs pull from `bus`, the witness pulls, up to order, what the
+global terms pull, then what they pull. -/
+lemma pulled_perm_quad (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pulls : Fin sys.airs.length → Instance F → List (Array F))
+    {k k' k'' k''' : Fin sys.airs.length} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k ≠ k''')
+    (h4 : k' ≠ k'') (h5 : k' ≠ k''') (h6 : k'' ≠ k''')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → j ≠ k''' → ∀ inst, pulls j inst = []) :
+    (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
+      ((w.instances k).flatMap (pulls k) ++ ((w.instances k').flatMap (pulls k') ++
+        ((w.instances k'').flatMap (pulls k'') ++ (w.instances k''').flatMap (pulls k'''))))) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_quad _ h1 h2 h3 h4 h5 h6
+    fun j hj hj' hj'' hj''' => by simp [h j hj hj' hj'' hj'''])
+
 end Witness
 
 /-! ## Formal Systems -/

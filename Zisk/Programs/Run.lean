@@ -13,6 +13,10 @@ latest first; and while
 the program counters stay below `2³²` the run is the natural one, cast into the field (`run_eq`).
 So what a program does can be checked by `decide`, and `outputs_of_run` turns that into what every
 accepted proof of it shows: its public outputs.
+
+The natural run starts from an empty memory, and an accepted proof shows the run on some input. A
+run that never reads a byte of the input data's region (`ReadsNoInput`, checked by `decide` too) is
+the same on every input (`run_eqFrom`).
 -/
 
 namespace Zisk
@@ -106,17 +110,104 @@ def stepNat (prog : Program) (s : NState) : NState :=
   let c := ins.result a (ins.srcB a s.c (memGet s.mem))
   ⟨(stepPcInt prog s).toNat, c, ins.storeNat a s.mem c⟩
 
-/-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
+/-- Where the natural run starts: `BOOT_ADDR`, with `c = 0` and no writes. -/
 def boot : NState := ⟨BOOT_ADDR, 0, []⟩
 
-/-- A state over the naturals as a state of the machine. -/
-def toState (s : NState) : State p := ⟨(s.pc : ZMod p), s.c, memGet s.mem⟩
+/-- The run over the naturals stays in range for its first `n` steps: its program counters are
+below `2³²`, and the next one is never negative. -/
+def InRange (prog : Program) (n : ℕ) : Prop :=
+  ∀ k ≤ n, ((stepNat prog)^[k] boot).pc < 2 ^ 32 ∧ 0 ≤ stepPcInt prog ((stepNat prog)^[k] boot)
 
-/-- A step from a program counter below `p` to a non-negative one is the natural step. -/
-lemma step_toState {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p) {s : NState}
-    (hpc : s.pc < p) (hnext : 0 ≤ stepPcInt prog s) :
-    State.step prog (toState (p := p) s) = toState (stepNat prog s) := by
-  simp only [toState, State.step, prog.at_natCast haddr hpc, stepNat]
+/-! ## Runs that Read No Input -/
+
+/-- The byte at address `a` from the writes `l`, latest first, over the memory `base`: that of the
+latest value written over it, or `base`'s. -/
+def memGetFrom (base : ℕ → ℕ) : List (ℕ × ℕ × ℕ) → ℕ → ℕ
+  | [], a => base a
+  | (b, v, w) :: l, a => if b ≤ a ∧ a < b + w then v / 256 ^ (a - b) % 256 else memGetFrom base l a
+
+/-- Storing over the naturals, over a memory, is storing. -/
+lemma Instr.memGetFrom_storeNat (base : ℕ → ℕ) (ins : Instr) (a : ℕ) (l : List (ℕ × ℕ × ℕ))
+    (c : ℕ) : memGetFrom base (ins.storeNat a l c) = ins.store a (memGetFrom base l) c := by
+  funext x
+  unfold Instr.storeNat Instr.store
+  split_ifs <;> rfl
+
+/-- Whether the byte address `a` is in the input data's region. -/
+def InInput (a : ℕ) : Prop := INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE
+
+/-- Whether a byte address is in the input data's region is decidable. -/
+instance (a : ℕ) : Decidable (InInput a) := by unfold InInput; infer_instance
+
+/-- Outside the input data's region, the memory a run on any input starts with is empty. -/
+lemma memGetFrom_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) {a : ℕ} (ha : ¬ InInput a) :
+    memGetFrom (inputMem input) l a = memGet l a := by
+  induction l with
+  | nil =>
+    have ha' : ¬ (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE) := ha
+    simp [memGetFrom, memGet, inputMem, ha']
+  | cons x l ih =>
+    obtain ⟨b, v, w⟩ := x
+    simp only [memGetFrom, memGet, ih]
+
+/-- Whether one of the `w` bytes from `x` is in the input data's region. -/
+def hitsInput (x w : ℕ) : Bool := (List.range w).any fun k => decide (InInput (x + k))
+
+/-- The `w` bytes from `x`, none in the input data's region, read the same on every input. -/
+lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) {x w : ℕ}
+    (h : hitsInput x w = false) :
+    loadN (memGetFrom (inputMem input) l) x w = loadN (memGet l) x w := by
+  unfold loadN
+  refine Finset.sum_congr rfl fun k hk => ?_
+  have : ¬ InInput (x + k) := by
+    have := List.any_eq_false.1 h k (List.mem_range.2 (Finset.mem_range.1 hk))
+    simpa using this
+  rw [memGetFrom_inputMem input l this]
+
+/-- Whether the step from `s` reads a byte of the input data's region: an operand loaded from
+memory, directly or indirectly. -/
+def readsInput (prog : Program) (s : NState) : Bool :=
+  let ins := prog.atNat s.pc
+  (!ins.aSrcImm && ins.aSrcMem && hitsInput (ins.aImm % 2 ^ 32) 8) ||
+  (!ins.bSrcImm && ins.bSrcMem && hitsInput (ins.bImm % 2 ^ 32) 8) ||
+  (!ins.bSrcImm && !ins.bSrcMem && ins.bSrcInd &&
+    hitsInput (indAddr (ins.srcA s.c (memGet s.mem)) ins.bIndOffset) ins.indWidth)
+
+/-- A step that reads no input takes the same operands on every input. -/
+lemma operands_inputMem (input : ℕ → ℕ) {prog : Program} {s : NState}
+    (hr : readsInput prog s = false) :
+    (prog.atNat s.pc).srcA s.c (memGetFrom (inputMem input) s.mem) =
+        (prog.atNat s.pc).srcA s.c (memGet s.mem) ∧
+      (prog.atNat s.pc).srcB ((prog.atNat s.pc).srcA s.c (memGet s.mem)) s.c
+          (memGetFrom (inputMem input) s.mem) =
+        (prog.atNat s.pc).srcB ((prog.atNat s.pc).srcA s.c (memGet s.mem)) s.c (memGet s.mem) := by
+  simp only [readsInput, Bool.or_eq_false_iff] at hr
+  obtain ⟨⟨ha, hb⟩, hi⟩ := hr
+  constructor
+  · unfold Instr.srcA load8
+    split_ifs with h1 h2
+    · rfl
+    · rw [loadN_inputMem input s.mem (by simpa [h1, h2] using ha)]
+    · rfl
+  · unfold Instr.srcB load8
+    split_ifs with h1 h2 h3
+    · rfl
+    · rw [loadN_inputMem input s.mem (by simpa [h1, h2] using hb)]
+    · rw [loadN_inputMem input s.mem (by simpa [h1, h2, h3] using hi)]
+    · rfl
+
+/-- A state over the naturals as a state of the machine on the input `input`: its writes over the
+memory the run on `input` starts with. -/
+def toStateFrom (input : ℕ → ℕ) (s : NState) : State p :=
+  ⟨(s.pc : ZMod p), s.c, memGetFrom (inputMem input) s.mem⟩
+
+/-- A step that reads no input, from a program counter below `p` to a non-negative one, is the
+natural step, on every input. -/
+lemma step_toStateFrom (input : ℕ → ℕ) {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p)
+    {s : NState} (hpc : s.pc < p) (hnext : 0 ≤ stepPcInt prog s) (hr : readsInput prog s = false) :
+    State.step prog (toStateFrom (p := p) input s) = toStateFrom input (stepNat prog s) := by
+  obtain ⟨ha, hb⟩ := operands_inputMem input hr
+  simp only [toStateFrom, State.step, prog.at_natCast haddr hpc, ha, hb, stepNat]
   ext
   · simp only
     have e : (((stepPcInt prog s).toNat : ℕ) : ZMod p) = ((stepPcInt prog s : ℤ) : ZMod p) := by
@@ -126,39 +217,38 @@ lemma step_toState {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p)
     simp only [stepPcInt, Instr.nextPcInt, nextPc, Int.cast_add, Int.cast_mul, Int.cast_sub,
       Int.cast_natCast, Int.cast_one]
   · rfl
-  · simp only [Instr.memGet_storeNat]
+  · simp only [Instr.memGetFrom_storeNat]
 
-/-- The run over the naturals stays in range for its first `n` steps: its program counters are
-below `2³²`, and the next one is never negative. -/
-def InRange (prog : Program) (n : ℕ) : Prop :=
-  ∀ k ≤ n, ((stepNat prog)^[k] boot).pc < 2 ^ 32 ∧ 0 ≤ stepPcInt prog ((stepNat prog)^[k] boot)
+/-- The run over the naturals reads no input in its first `n + 1` steps. -/
+def ReadsNoInput (prog : Program) (n : ℕ) : Prop :=
+  ∀ k ≤ n, readsInput prog ((stepNat prog)^[k] boot) = false
 
-/-- While it stays in range, the run is the natural run. -/
-lemma run_toState {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
-    {n : ℕ} (hrange : InRange prog n) :
-    ∀ k ≤ n, (State.step prog)^[k] (State.boot : State p) = toState ((stepNat prog)^[k] boot) := by
-  intro k
-  induction k with
-  | zero => intro _; rfl
-  | succ k ih =>
-    intro hk
-    obtain ⟨hpc, hnext⟩ := hrange k (by omega)
-    rw [Function.iterate_succ_apply', ih (by omega), Function.iterate_succ_apply',
-      step_toState (fun r hr => by have := haddr r hr; omega) (by omega) hnext]
-
-/-- A run that stays in range for `n` steps and then stops, at a state the next step does not
-move, is the natural run up to step `n`, and that state after it. -/
-lemma run_eq {prog : Program} (hp : 2 ^ 32 < p) (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32)
-    {n : ℕ} (hrange : InRange prog n)
+/-- **A run that reads no input is the same on every input.** A run that stays in range and reads
+no input for `n` steps and then stops is, on every input, the natural run up to step `n`, and that
+state after it. -/
+lemma run_eqFrom (input : ℕ → ℕ) {prog : Program} (hp : 2 ^ 32 < p)
+    (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32) {n : ℕ} (hrange : InRange prog n)
+    (hno : ReadsNoInput prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot) (k : ℕ) :
-    (State.step prog)^[k] (State.boot : State p) = toState ((stepNat prog)^[min k n] boot) := by
+    (State.step prog)^[k] (State.boot input : State p) =
+      toStateFrom input ((stepNat prog)^[min k n] boot) := by
+  have haddr' : ∀ r < prog.size, prog.addr r < p := fun r hr => by have := haddr r hr; omega
+  have run : ∀ k ≤ n, (State.step prog)^[k] (State.boot input : State p) =
+      toStateFrom input ((stepNat prog)^[k] boot) := by
+    intro k
+    induction k with
+    | zero => intro _; rfl
+    | succ k ih =>
+      intro hk
+      obtain ⟨hpc, hnext⟩ := hrange k (by omega)
+      rw [Function.iterate_succ_apply', ih (by omega), Function.iterate_succ_apply',
+        step_toStateFrom input haddr' (by omega) hnext (hno k (by omega))]
   rcases le_total k n with hk | hk
-  · rw [min_eq_left hk, run_toState hp haddr hrange k hk]
-  · rw [min_eq_right hk, show k = (k - n) + n by omega, Function.iterate_add_apply,
-      run_toState hp haddr hrange n le_rfl]
+  · rw [min_eq_left hk, run k hk]
+  · rw [min_eq_right hk, show k = (k - n) + n by omega, Function.iterate_add_apply, run n le_rfl]
     obtain ⟨hpc, hnext⟩ := hrange n le_rfl
     apply Function.iterate_fixed
-    rw [step_toState (fun r hr => by have := haddr r hr; omega) (by omega) hnext, hfix]
+    rw [step_toStateFrom input haddr' (by omega) hnext (hno n le_rfl), hfix]
 
 /-! ## What a Program Outputs -/
 
@@ -171,12 +261,12 @@ def PuboutOk (prog : Program) (out : ℕ → ℕ) (s : NState) : Prop :=
 
 variable [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
-/-- What every accepted proof of a program shows: if its run over the naturals stays in range for
-`n` steps and then stops, and every `PUBOUT` on the way writes `out i` to index `i`, then the
-public output `i` is `out i`. -/
+/-- What every accepted proof of a program shows: if its run over the naturals stays in range and
+reads no input for `n` steps and then stops, and every `PUBOUT` on the way writes `out i` to index
+`i`, then the public output `i` is `out i`, whatever the input. -/
 theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
     (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32) {n : ℕ} (out : ℕ → ℕ)
-    (hrange : InRange prog n)
+    (hrange : InRange prog n) (hno : ReadsNoInput prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] boot) = (stepNat prog)^[n] boot)
     (hout : ∀ k ≤ n, PuboutOk prog out ((stepNat prog)^[k] boot))
     (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hM : 0 < M)
@@ -188,15 +278,17 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
   intro i hi
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
   -- some step of the run writes the public output `i` to index `i`
-  obtain ⟨_, -, -, -, -, hwrite⟩ := ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
+  obtain ⟨input, -, _, -, -, -, -, hwrite⟩ :=
+    ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
-  -- that step is a step of the natural run
-  rw [run_eq (by omega) haddr hrange hfix k] at hs
+  -- that step is a step of the natural run, which reads no input
+  rw [run_eqFrom input (by omega) haddr hrange hno hfix k] at hs
   subst hs
   have hm := hout (min k n) (min_le_right _ _)
   have hpc := (hrange (min k n) (min_le_right _ _)).1
-  simp only [toState, prog.at_natCast (fun r hr => by have := haddr r hr; omega)
-    (show ((stepNat prog)^[min k n] boot).pc < p by omega)] at he hop hA hB
+  obtain ⟨ea, eb⟩ := operands_inputMem input (hno (min k n) (min_le_right _ _))
+  simp only [toStateFrom, prog.at_natCast (fun r hr => by have := haddr r hr; omega)
+    (show ((stepNat prog)^[min k n] boot).pc < p by omega), ea, eb] at he hop hA hB
   rw [← hB, hm he hop, hA]
 
 /-! ## Checking a Program -/

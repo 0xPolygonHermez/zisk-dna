@@ -71,4 +71,26 @@ lemma flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α)
   simp only [h2, h3, ite_false] at hp
   simpa [List.append_assoc] using hp.append_right (f k'')
 
+/-- If only `k`, `k'`, `k''` and `k'''` map to non-empty lists, the flattening over every index is,
+up to order, their four lists. -/
+lemma flatMap_finRange_perm_quad {α : Type} {n : ℕ} (f : Fin n → List α)
+    {k k' k'' k''' : Fin n} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k ≠ k''') (h4 : k' ≠ k'')
+    (h5 : k' ≠ k''') (h6 : k'' ≠ k''')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → j ≠ k''' → f j = []) :
+    ((List.finRange n).flatMap f).Perm (f k ++ (f k' ++ (f k'' ++ f k'''))) := by
+  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
+      (if j = k''' then [] else f j) ++ (if j = k''' then f k''' else []) := by
+    congr 1; funext j; split_ifs with hj <;> simp [hj]
+  rw [e]
+  refine (flatMap_append_perm _ _ _).trans ?_
+  rw [flatMap_finRange_of_eq_nil (fun j => if j = k''' then f k''' else []) k''' fun j hj => by
+    simp [hj]]
+  have hp := flatMap_finRange_perm_triple (fun j => if j = k''' then [] else f j) h1 h2 h4
+    fun j hj hj' hj'' => by
+      split_ifs with hj'''
+      · rfl
+      · exact h j hj hj' hj'' hj'''
+  simp only [h3, h5, h6, ite_false] at hp
+  simpa [List.append_assoc] using hp.append_right (f k''')
+
 end PilLean.Utils

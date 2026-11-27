@@ -1,6 +1,6 @@
 # Memory
 
-Main reads and writes memory through the memory bus. Mem holds the memory as a log of aligned 8-byte words. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to Mem.
+Main reads and writes memory through the memory bus. Two memories hold it, as aligned 8-byte words: Mem the RAM, as a log, and InputData the inputs of the run, which it only reads. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to the memories.
 
 ## Mem: The Memory as a Log
 
@@ -18,9 +18,21 @@ Three checks keep the log honest. They are ZisK's, with ZisK's parameters:
 
 Mem's soundness theorem states all three as its spec ([[Zisk.memAir_soundness]]).
 
+The RAM's region, `0xA000_0000` to `0xBFFF_FFFF`, and the inputs' lie apart: every address of Mem is a word of the RAM ([[Zisk.Mem.addr_le]]).
+
 ### Reads the Log Drops
 
 Steps are field elements. Main's accesses are all below `2³⁹`, but MemAlign's ops can pull words at any step, as the next sections show. So the proof keeps only the accesses below step `2³⁹` ([[Zisk.Mem.Kept]], [[Zisk.Mem.keptAccesses]]). Every write is kept, because the memory bus ties every write to one of Main's stores. A run of reads past `2³⁹` at one address either comes first at its address and reads 0, or comes after the accesses kept there with none kept after it ([[Zisk.Mem.Mode]]). It cannot reach the next segment, which starts below `2³⁸`.
+
+## InputData: The Inputs
+
+[[Zisk.inputDataAir]] is ZisK's `Mem` template instantiated for the inputs: the read-only region of 64-bit words from `INPUT_ADDR = 0x1000_0000`, 2 GB, so word addresses from `0x0200_0000` to `0x11FF_FFFF`. The inputs are free: the prover chooses them, and the verifier never sees them. Its rows are the reads of the run there, sorted by address: the first read of an address returns any 64-bit value, range-checked in 16-bit chunks, and every other returns the value before it. Its steps are not ordered: the values never change, so the order of the reads at an address does not matter.
+
+InputData runs in segments too, on the same continuation bus as Mem. Its messages start with its region's `base_address`, so the two chains never meet ([[Zisk.ziskSystem_contCounts]], [[Zisk.segments_of_counts]]). One instance establishes that each of its rows either repeats the row before it, address and value, or is at a higher address ([[Zisk.inputDataAir_segment]]). Chained, all the reads of an address return one value: the input there ([[Zisk.ziskSystem_inputs]]).
+
+{{decl Zisk.ziskSystem_inputs}}
+
+Two of ZisK's features are left out for now: free reads at the region's first word (`is_free_read`, the results of `fcall`s), which here reads 0; and the proof value `enable_input_data`, so the chain is always opened.
 
 ## MemAlignByte: One Byte
 
@@ -72,7 +84,7 @@ MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pus
 
 - **A load is a tree of reads at its step.** Every byte it returns is a byte of a leaf read, at the same address ([[Zisk.load_tree]]).
 - **A store is a leaf, or one or two writes.** Its leaves are reads at its step (and maybe the next) and writes one or two steps later, holding what the store writes ([[Zisk.store_tree]], [[Zisk.Written]]). A write lands two steps later when the word an op writes is itself unaligned and another op writes it in turn.
-- **Never three.** Two unaligned words side by side cannot both be written: the ops that would write them write a common word at the same step, which Mem cannot hold twice ([[Zisk.pair_absurd]]).
+- **Never three.** Two unaligned words side by side cannot both be written: the ops that would write them write a common word at the same step, which Mem cannot hold twice ([[Zisk.pair_absurd]]). This is the only place the trees need the memories' keys, and only for writes ([[Zisk.WriteKeys]]): InputData may hold the same read twice.
 
 {{decl Zisk.store_tree}}
 
@@ -82,10 +94,10 @@ The bytes of a write follow it through the chain of ops. If a word holds what a 
 
 For the ZisK system, the pieces combine as follows:
 
-- What Main and the relays pull is what Mem and the relays push, up to order, and fewer than `p` messages ([[Zisk.ziskSystem_memMsgPerm]]).
+- What Main and the relays pull is what the memories and the relays push, up to order, and fewer than `p` messages ([[Zisk.ziskSystem_memMsgPerm]]).
 - Each op of MemAlign and MemAlignByte means what its spec says ([[Zisk.ziskSystem_ops]]).
-- So each access Main pulls resolves to a tree whose leaves are Mem's messages, each used once. Mem's other messages are pulled by ops that only feed each other, and none of them is a write ([[Zisk.ziskSystem_resolve]], by [[PilLean.closed_pulls_no_store]]).
-- Mem's messages are word accesses at byte addresses `8n` with `n < 2²⁹` ([[Zisk.ziskSystem_memLeaf]]), and no two share an address and a step ([[Zisk.ziskSystem_memKeys]]).
+- So each access Main pulls resolves to a tree whose leaves are the memories' messages, each used once. Their other messages are pulled by ops that only feed each other, and none of them is a write ([[Zisk.ziskSystem_resolve]], by [[PilLean.closed_pulls_no_store]]).
+- The memories' messages are word accesses at byte addresses `8n` with `n < 2²⁹` ([[Zisk.ziskSystem_memLeaf]]), and no two writes share an address and a step ([[Zisk.ziskSystem_memKeys]]).
 
 {{decl Zisk.ziskSystem_resolve}}
 

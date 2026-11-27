@@ -46,13 +46,13 @@ In ZisK, both Main and Mem run in segments. On Main's continuation bus, the inst
 
 {{decl Zisk.ziskSystem_segments}}
 
-Mem's segments chain the same way on its own continuation bus, from the empty log, without a range check on their numbers ([[Zisk.ziskSystem_memSegments]]). Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory](#memory) picks up.
+Mem's segments chain the same way on the memory continuation bus, from the empty log, without a range check on their numbers ([[Zisk.ziskSystem_memSegments]]), and so do InputData's, on the same bus, apart by their region's `base_address` ([[Zisk.segments_of_counts]], [[Zisk.ziskSystem_inputSegments]]). Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory](#memory) picks up.
 
 ## The Offline Memory Check
 
-A machine makes reads and writes, and a memory AIR holds them as a log sorted by address, then by step, checking each read against the access just before it in the log. If the log holds exactly the machine's accesses, which counting gives on the memory bus, then every read returns the value of the last access before it at its address, or the initial value if there is none ([[PilLean.reads_of_log]]).
+A machine makes reads and writes, and a memory AIR holds them as a log sorted by address, then by step, checking each read against the access just before it in the log. If the log holds exactly the machine's accesses, which counting gives on the memory bus, then every read returns the value of the last access before it at its address, or the initial value of that address if there is none ([[PilLean.reads_of_log]]). The initial values may differ from address to address: in ZisK, the inputs' region starts with the input, and the RAM empty.
 
-A memory AIR checks its log one access at a time, each against the one before it, possibly in an earlier segment. [[PilLean.LogFrom]] says that a log follows on from an access, or from the start, and logs that follow on from each other join into one ([[PilLean.logFrom_append]]). With at most one access per address and step ([[PilLean.LogFrom.unique]]), every read returns the last write before it ([[PilLean.reads_lastWrite]]).
+A memory AIR checks its log one access at a time, each against the one before it, possibly in an earlier segment. [[PilLean.LogFrom]] says that a log follows on from an access, or from the start, and logs that follow on from each other join into one ([[PilLean.logFrom_append]]). With at most one access per address and step ([[PilLean.LogFrom.unique]]), every read returns the last write before it ([[PilLean.reads_lastWrite]]). A region that is only read needs no clock: its reads, sorted ([[PilLean.exists_sorted]]), each returning the initial value of its address, are a log ([[PilLean.logFrom_of_reads]]).
 
 The form the ZisK proof uses is by rows. Row `t` of Main reads at steps `4t + 1` to `4t + 4` and writes at `4t + 3` to `4t + 5`. If each row's writes leave the row's memory after it, every read returns the memory of its row ([[PilLean.reads_of_rows]]). The window overlaps, since row `t`'s last write and row `t + 1`'s first read share step `4t + 5`. It still works, because a log never holds two accesses at one address and step.
 

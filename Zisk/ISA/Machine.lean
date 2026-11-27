@@ -9,8 +9,9 @@ What “the program ran” means, the role of ZisK's ISA specification.
 A state is the program counter, the result `c` of the last instruction, and the memory.
 A step runs the instruction at `pc`, on operands that are its immediates, words of
 memory, the 8 bytes from a byte address, little-endian (`load8`), or `c`, may store its result as
-such a word (`store8`), and moves to the next instruction. The run starts at `BOOT_ADDR` with an
-empty memory (`State.boot`).
+such a word (`store8`), and moves to the next instruction. The run starts at `BOOT_ADDR` with
+`c = 0`, and a memory that holds its input in the input data's region and is zero elsewhere
+(`State.boot`).
 
 A run writes the public outputs, at any of its steps, possibly more than once. Every
 write must agree with the public inputs (`OutputsAgree`), and every public output must be written
@@ -42,10 +43,9 @@ def MAX_STEPS : ℕ := 2 ^ MAX_STEP_BITS
 
 /-! ## The Memory Map
 
-ZisK's memory has three regions, each held by a memory machine of its own: the input data, which the program
-only reads; the ROM, which holds its instructions and its read-only data; and the RAM, which it
-reads and writes. Each is held by a memory machine of its own, and an access outside them has no
-machine to prove it. -/
+ZisK's memory has three regions: the input data, which the program only reads; the ROM, which
+holds its instructions and its read-only data; and the RAM, which it reads and writes. Each is held
+by a memory machine of its own, and an access outside them has no machine to prove it. -/
 
 /-- The first byte of the input data. -/
 def INPUT_ADDR : ℕ := 0x1000_0000
@@ -159,8 +159,12 @@ lemma load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {
 
 /-! ## A Step -/
 
-/-- Where the run starts: `BOOT_ADDR`, with `c = 0` and an empty memory. -/
-def State.boot : State p := ⟨(BOOT_ADDR : ZMod p), 0, fun _ => 0⟩
+/-- The memory the run starts with. -/
+def inputMem (input : ℕ → ℕ) : ℕ → ℕ :=
+  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else 0
+
+/-- Where the run starts. -/
+def State.boot (input : ℕ → ℕ) : State p := ⟨(BOOT_ADDR : ZMod p), 0, inputMem input⟩
 
 /-- The source of operand `a`. -/
 def Instr.srcA (ins : Instr) (c : ℕ) (mem : ℕ → ℕ) : ℕ :=
@@ -213,12 +217,13 @@ def State.OutputAgrees (prog : Program) (publics : ℕ → ZMod p) (s : State p)
 
 /-- The first `n` steps of the run of `prog` write only the public outputs the public inputs
 hold. -/
-def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (n : ℕ) : Prop :=
-  ∀ k < n, ((State.step prog)^[k] State.boot).OutputAgrees prog publics
+def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (input : ℕ → ℕ) (n : ℕ) : Prop :=
+  ∀ k < n, ((State.step prog)^[k] (State.boot input)).OutputAgrees prog publics
 
-/-- Step `k` of the run of `prog` writes the value `v` to public output `i`. -/
-def WritesOutput (prog : Program) (k i v : ℕ) : Prop :=
-  ∃ s : State p, (State.step prog)^[k] State.boot = s ∧
+/-- Step `k` of the run of `prog` on the input `input` writes the value `v` to public output
+`i`. -/
+def WritesOutput (prog : Program) (input : ℕ → ℕ) (k i v : ℕ) : Prop :=
+  ∃ s : State p, (State.step prog)^[k] (State.boot input) = s ∧
     (prog.at s.pc).external = true ∧ (prog.at s.pc).op = OP_PUBOUT ∧
     (prog.at s.pc).srcA s.c s.mem = i ∧
     (prog.at s.pc).srcB ((prog.at s.pc).srcA s.c s.mem) s.c s.mem = v

@@ -23,16 +23,19 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts :
       (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
-    ∃ n ≤ MAX_STEPS,
-      ((State.step prog)^[n] (State.boot : State p)).pc = (END_PC_ADDR : ZMod p) ∧
-      ((State.step prog)^[n] (State.boot : State p)).c = 0 ∧ OutputsAgree prog publics n ∧
-      ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput (p := p) prog k i (publicOutput publics i)
+    ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ n ≤ MAX_STEPS,
+      ((State.step prog)^[n] (State.boot input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
+      ((State.step prog)^[n] (State.boot input : State p)).c = 0 ∧
+      OutputsAgree prog publics input n ∧
+      ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
+        WritesOutput (p := p) prog input k i (publicOutput publics i)
 ```
 
 If the verifier holding the commitment of a valid program accepts the ZisK system, with Main
-instances of `N` rows and Mem instances of `M` rows, then the program, run from its boot address
-with an empty memory, stops at `END_PC_ADDR` within `MAX_STEPS` steps, and the public outputs are
-exactly what it writes on the way. That holds however many segments the prover splits the run
+instances of `N` rows and Mem and InputData instances of `M` rows, then there is an input such
+that the program, run from its boot address on that input, stops at `END_PC_ADDR` within
+`MAX_STEPS` steps, and the public outputs are exactly what it writes on the way. The input is the
+prover's, and the verifier never sees it. That holds however many segments the prover splits the run
 into. The system is the same for every program (`ziskSystem_system`): the program reaches the
 verifier only through the commitment of its ROM, made once per program in preprocessing. The field only needs room
 for the row counts: Goldilocks meets `M · 2³⁹ + 2⁴⁰ < p` for `M ≤ 2²⁴`.
@@ -78,8 +81,8 @@ Zisk/            ZisK, the goal
   OperationBus.lean  writing on the operation bus, and what its messages mean
   Airs/          the AIRs, one file each, with their PIL in pil/ folders
   System.lean    the system and its soundness
-  Segments.lean  the Main and Mem segments form chains
-  MemoryBus.lean Main's memory accesses resolve to words Mem holds
+  Segments.lean  the Main, Mem and InputData segments form chains
+  MemoryBus.lean Main's memory accesses resolve to words the memories hold
   Correct.lean   what an accepted proof shows: the run, down to the public inputs
   Programs/      running concrete programs, and some examples
   Axioms.lean    the trust base of the final theorem, checked at build time
@@ -238,6 +241,7 @@ docstring. Smallest first:
 | Arith | `arithAir`, `arithTableAir`, `arithRangeTableAir` | [`Arith/pil/`](Zisk/Airs/Arith/pil) |
 | Main | `mainAir` | quoted in [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean) |
 | Mem | `memAir` | [`mem.pil`](Zisk/Airs/Mem/pil/mem.pil) |
+| InputData | `inputDataAir` | [`input_data.pil`](Zisk/Airs/Mem/pil/input_data.pil) |
 | MemAlignByte | `memAlignByteAir` | [`mem_align_byte.pil`](Zisk/Airs/Mem/pil/mem_align_byte.pil) |
 | MemAlign | `memAlignAir`, `memAlignRomAir` | [`mem_align.pil`](Zisk/Airs/Mem/pil/mem_align.pil), [`mem_align_rom.pil`](Zisk/Airs/Mem/pil/mem_align_rom.pil) |
 
@@ -253,8 +257,8 @@ readable.
 - Main: `MainSpec`, with `Main.RowReads` and `Main.LoadsFrom`. Every row is one step of the
   machine, from any memory its loads agree with.
 - Memory, as lists: `MemAccess` and `LogFrom` in
-  [`PilLean/Arguments/Memory.lean`](PilLean/Arguments/Memory.lean), and Mem's own bounds
-  (`MemBounds`).
+  [`PilLean/Arguments/Memory.lean`](PilLean/Arguments/Memory.lean), and the memories' own bounds
+  (`MemBounds`, `InputBounds`).
 - Segments: the statement of `chain_of_counts` in
   [`PilLean/Arguments/Chain.lean`](PilLean/Arguments/Chain.lean).
 - Relays: `MemOp`, `Tree` and the statement of `resolve` in
@@ -294,10 +298,10 @@ step of the machine.
 **4. The system.**
 
 - `ziskRank` and the `ranked` field of `ziskSystem`: the rank, and what each AIR needs of it.
-- `ziskSystem_segments` and `ziskSystem_memLog`: the arguments on lists, applied to Main's and
-  Mem's segments.
+- `ziskSystem_segments`, `ziskSystem_memLog` and `ziskSystem_inputs`: the arguments on lists,
+  applied to Main's, Mem's and InputData's segments.
 - `ziskSystem_resolve`, `load_tree` and `store_tree`: every access of Main resolves through
-  MemAlign and MemAlignByte to words Mem holds.
+  MemAlign and MemAlignByte to words the memories hold.
 
 **5. The run.** `run_of_rows` is an induction on the rows: if row `t` starts from the run's state
 after `t` steps and its loads read the run's memory, row `t + 1` does too. `ziskSystem_run`
@@ -327,8 +331,9 @@ In order of importance. [Reading the Code](#reading-the-code) goes through the s
 and the website's *The Statement, Unfolded* lists them clause by clause.
 
 1. **The statement.** Read `ziskSystem_run` and ask whether its hypotheses are reasonable (the
-   commitment of a valid program, a large enough field, row counts) and its conclusion is what we want (the run ends at
-   `END_PC_ADDR`, and the public outputs are the ones it writes). Look out for vacuity:
+   commitment of a valid program, a large enough field, row counts) and its conclusion is what we
+   want (on some input, the run ends at `END_PC_ADDR`, and the public outputs are the ones it
+   writes). Look out for vacuity:
    completeness is not proved, so nothing here shows that the system accepts an honest witness. If
    it accepted none, the theorem would hold and say nothing.
 2. **The machine.** `State.step` and everything it uses, down to `opResult` and `opFlag`, define
@@ -338,7 +343,7 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
    each table's fixed columns with ZisK's generator. Each “Differences from ZisK” section of a
    docstring is a place where the theorem is about a variant of ZisK: decide whether the variant is
    acceptable. Check also what `ziskSystem` puts in `.system`: the list of AIRs, and the global
-   terms that fix the start, the end, the empty memory and the public outputs.
+   terms that fix the start, the end, the memories' starts and the public outputs.
 4. **The verifier.** `IR/` and `Semantics/` model PIL and what the verifier checks
    (`System.Accepts`). Two things are assumed rather than proved: that every bus balances, which
    LogUp and the PIOP establish in ZisK, and that each bus carries fewer than `p` interactions.
@@ -360,9 +365,10 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
   [`PilLean/Axioms.lean`](PilLean/Axioms.lean) check as part of the build.
 - Modelled: a simplified Main (one instruction per row, no registers), the program ROM, the
   operations of Binary, BinaryAdd, BinaryExtension and Arith with their tables, memory through
-  Mem, MemAlign and MemAlignByte with their tables, and continuations for Main and Mem.
-- Not modelled yet: Main's registers and lanes, ZisK's other memory regions (`InputData`,
-  `RomData`; the RAM is modelled), and the precompiles. The AIRs are copied by hand from their PIL:
+  Mem (the RAM), InputData (the inputs), MemAlign and MemAlignByte with their tables, and
+  continuations for Main, Mem and InputData.
+- Not modelled yet: Main's registers and lanes, the ROM data (`RomData`), InputData's free reads
+  (`fcall`s) and its `enable_input_data` flag, and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,
   the commitments and Fiat–Shamir are not modelled either.
 

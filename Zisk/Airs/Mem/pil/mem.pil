@@ -1,6 +1,8 @@
-// RAM: Mem(N: 2**22, base_address: 0xA000_0000, size_mb: 512) in ZisK's zisk.pil.
-airtemplate Mem(const int N, const int RC = 2, const int bytes = 8,
-                const int base_address = 0xA000_0000, const int size_mb = 512) {
+// RAM: Mem(N: 2**22, RC: 2, bytes: 8, base_address: 0xA000_0000, size_mb: 512, immutable: 0, free_input_mem: 0, enable_flag: 1, large_mem: 1, dual_mem: 0, continuous_addresses: 0, lanes_x_row: 1)
+airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
+                const int base_address = 0xA000_0000, const int size_mb = 512, int immutable = 0,
+                const int free_input_mem = 0, const expr enable_flag = 1, const int large_mem = 1,
+                const int dual_mem = 0, const int continuous_addresses = 0, const int lanes_x_row = 1) {
     const expr SEGMENT_L1 = get_L1();
     const expr SEGMENT_LAST = SEGMENT_L1';
 
@@ -35,20 +37,21 @@ airtemplate Mem(const int N, const int RC = 2, const int bytes = 8,
 
     col witness addr, step;
     col witness addr_changes;
+    col witness is_access; // 1 on a row that holds a memory access, 0 on a padding row
+    addr_changes * (1 - addr_changes) === 0;
+    is_access * (1 - is_access) === 0;
+
     col witness value[RC];
     col witness wr;
-    col witness is_access; // 1 on a row that holds a memory access, 0 on a padding row
     const expr rd = 1 - wr;
-    addr_changes * (1 - addr_changes) === 0;
     wr * (1 - wr) === 0;
-    is_access * (1 - is_access) === 0;
     // No silent writes: every row reaches the bus, so a write that main did not assume has
     // nothing to match and the bus does not balance.
 
 
     // CONTINUATIONS
 
-    // We assume the previous segment's last memory access is available for the continuation
+    // We assume the previous segment's last access is available for the continuation
     airval segment_previous_value[RC];
     airval segment_previous_addr, segment_previous_step;
     direct_update_assumes(MEMORY_CONTINUATION_ID, [base_address, segment_number, is_first_segment,

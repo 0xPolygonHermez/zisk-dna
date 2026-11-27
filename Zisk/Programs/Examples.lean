@@ -94,6 +94,7 @@ theorem sumProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
         sumProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 5 else 0 :=
   outputs_of_run sumProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
+    (by unfold ReadsNoInput; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A Branch -/
@@ -128,6 +129,7 @@ theorem maxProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
         maxProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 7 else 0 :=
   outputs_of_run maxProg_valid (by decide) _ (n := 34) (by unfold InRange; decide +kernel)
+    (by unfold ReadsNoInput; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A Computed Jump -/
@@ -162,6 +164,7 @@ theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
         jumpProg.romCommitment) :
     ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 0x3010 else 0 :=
   outputs_of_run jumpProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
+    (by unfold ReadsNoInput; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
 /-! ## A Loop -/
