@@ -41,6 +41,7 @@ structure MemAccess (V : Type) where
   step : ℕ
   /-- The value written, or the value the read returns. -/
   value : V
+deriving DecidableEq
 
 namespace MemAccess
 

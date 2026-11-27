@@ -107,4 +107,15 @@ lemma flatMap_finRange_perm_list {α : Type} {n : ℕ} (f : Fin n → List α) (
   rw [List.flatMap_append, show ((List.finRange n).filter (· ∉ ks)).flatMap f = [] from
     List.flatMap_eq_nil_iff.2 fun j hj => h j (by simpa using hj), List.append_nil]
 
+/-- The list of a member is a sublist of the flattening. -/
+lemma sublist_flatMap_of_mem {α β : Type} (f : α → List β) {l : List α} {a : α} (h : a ∈ l) :
+    (f a).Sublist (l.flatMap f) := by
+  induction l with
+  | nil => exact absurd h List.not_mem_nil
+  | cons b l ih =>
+    rw [List.flatMap_cons]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact List.sublist_append_left _ _
+    · exact (ih h).trans (List.sublist_append_right _ _)
+
 end PilLean.Utils
