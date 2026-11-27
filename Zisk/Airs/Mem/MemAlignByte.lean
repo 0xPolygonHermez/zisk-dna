@@ -652,7 +652,7 @@ def memAlignByteFormal (channels : Channels (ZMod p)) {commitment : Commitment}
     buses := [MEMORY_BUS_ID]
     pushes bus _ := MemAlignByte.pushes bus
     pulls bus _ := MemAlignByte.pulls bus
-    holds _ hbus _ _ hc _ := memAlignByteAir_ledger (by omega) hbus hc }
+    holds _ hbus _ _ hc _ _ := memAlignByteAir_ledger (by omega) hbus hc }
 
 end
 

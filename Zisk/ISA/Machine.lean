@@ -10,8 +10,8 @@ A state is the program counter, the result `c` of the last instruction, and the 
 A step runs the instruction at `pc`, on operands that are its immediates, words of
 memory, the 8 bytes from a byte address, little-endian (`load8`), or `c`, may store its result as
 such a word (`store8`), and moves to the next instruction. The run starts at `BOOT_ADDR` with
-`c = 0`, and a memory that holds its input in the input data's region and is zero elsewhere
-(`State.boot`).
+`c = 0`, and a memory that holds its input in the input data's region, and the program's data
+in the ROM's region and the RAM (`State.boot`).
 
 A run writes the public outputs, at any of its steps, possibly more than once. Every
 write must agree with the public inputs (`OutputsAgree`), and every public output must be written
@@ -27,43 +27,11 @@ open PilLean.Utils
 section
 variable {p : ℕ}
 
-/-! ## Where the Run Starts and Ends -/
-
-/-- The address of the first instruction. -/
-def BOOT_ADDR : ℕ := 0x1000
-
-/-- The address the run ends at. -/
-def END_PC_ADDR : ℕ := 0x1004
-
 /-- The number of bits of a step of the run. -/
 def MAX_STEP_BITS : ℕ := 36
 
 /-- The most steps a run can take. -/
 def MAX_STEPS : ℕ := 2 ^ MAX_STEP_BITS
-
-/-! ## The Memory Map
-
-ZisK's memory has three regions: the input data, which the program only reads; the ROM, which
-holds its instructions and its read-only data; and the RAM, which it reads and writes. Each is held
-by a memory machine of its own, and an access outside them has no machine to prove it. -/
-
-/-- The first byte of the input data. -/
-def INPUT_ADDR : ℕ := 0x1000_0000
-
-/-- The bytes of the input data: 2 GB. -/
-def MAX_INPUT_SIZE : ℕ := 0x8000_0000
-
-/-- The first byte of the ROM: its first instruction. -/
-def ROM_ADDR : ℕ := 0x9000_0000
-
-/-- The bytes of the ROM: 128 MB. -/
-def ROM_SIZE : ℕ := 0x0800_0000
-
-/-- The first byte of the RAM. -/
-def RAM_ADDR : ℕ := 0xA000_0000
-
-/-- The bytes of the RAM: 512 MB. -/
-def RAM_SIZE : ℕ := 0x2000_0000
 
 /-- The state of the machine. -/
 @[ext] structure State (p : ℕ) where
@@ -160,11 +128,12 @@ lemma load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {
 /-! ## A Step -/
 
 /-- The memory the run starts with. -/
-def inputMem (input : ℕ → ℕ) : ℕ → ℕ :=
-  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else 0
+def bootMem (prog : Program) (input : ℕ → ℕ) : ℕ → ℕ :=
+  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else prog.dataByte a
 
 /-- Where the run starts. -/
-def State.boot (input : ℕ → ℕ) : State p := ⟨(BOOT_ADDR : ZMod p), 0, inputMem input⟩
+def State.boot (prog : Program) (input : ℕ → ℕ) : State p :=
+  ⟨(BOOT_ADDR : ZMod p), 0, bootMem prog input⟩
 
 /-- The source of operand `a`. -/
 def Instr.srcA (ins : Instr) (c : ℕ) (mem : ℕ → ℕ) : ℕ :=
@@ -218,12 +187,12 @@ def State.OutputAgrees (prog : Program) (publics : ℕ → ZMod p) (s : State p)
 /-- The first `n` steps of the run of `prog` write only the public outputs the public inputs
 hold. -/
 def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (input : ℕ → ℕ) (n : ℕ) : Prop :=
-  ∀ k < n, ((State.step prog)^[k] (State.boot input)).OutputAgrees prog publics
+  ∀ k < n, ((State.step prog)^[k] (State.boot prog input)).OutputAgrees prog publics
 
 /-- Step `k` of the run of `prog` on the input `input` writes the value `v` to public output
 `i`. -/
 def WritesOutput (prog : Program) (input : ℕ → ℕ) (k i v : ℕ) : Prop :=
-  ∃ s : State p, (State.step prog)^[k] (State.boot input) = s ∧
+  ∃ s : State p, (State.step prog)^[k] (State.boot prog input) = s ∧
     (prog.at s.pc).external = true ∧ (prog.at s.pc).op = OP_PUBOUT ∧
     (prog.at s.pc).srcA s.c s.mem = i ∧
     (prog.at s.pc).srcB ((prog.at s.pc).srcA s.c s.mem) s.c s.mem = v

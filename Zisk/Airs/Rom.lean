@@ -3,17 +3,19 @@ import PilLean.Security.Air
 import PilLean.Security.BusTerm
 import PilLean.Std.Lookup
 import Zisk.OperationBus
-import Zisk.ISA.Program
+import Zisk.Airs.Mem.Mem
 import PilLean.Utils.ZMod
 
 /-!
 # The ROM
 
 The ZisK ROM: the program, as a table of instructions at their addresses, which Main looks
-up by program counter.
+up by program counter, and of its data, which the ROM writes into memory before the run.
 
 ```pil
 airtemplate Rom(const int N = 2**21) {
+                                       // CODE (is_data = 0)          DATA (is_data = 1)
+    col cached is_data;
     col cached line;                   // the address of the instruction
     col cached a_offset_imm0, a_imm1;  // the immediate `a`, in two 32-bit limbs; the low one is also
                                        // byte address `a` is read from
@@ -27,22 +29,34 @@ airtemplate Rom(const int N = 2**21) {
     col cached jmp_offset2;            // the second jump offset of the instruction
     col cached flags;                  // the packed flags of the instruction
 
+    // On a data row: `line` is the byte address of its four words, `a_offset_imm0, a_imm1`,
+    // `b_offset_imm0, b_imm1`, `ind_width, op` and `store_offset, jmp_offset1` the words, in 32-bit
+    // limbs, and `flags` the operation that writes them: MEMORY_ROM_INIT_OP for read-only data,
+    // MEMORY_STORE_OP for the RAM's.
+
     col witness multiplicity;
     lookup_proves(ROM_BUS_ID, [line, a_offset_imm0, a_imm1, b_offset_imm0, b_imm1, ind_width, op,
         store_offset, jmp_offset1, jmp_offset2, flags], mul: multiplicity);
+
+    is_data * multiplicity === 0; // data rows don't use rom program lines multiplicity.
+
+    mem_op(op: flags, mem_step: MEMORY_INIT_STEP, addr: line, value: [a_offset_imm0, a_imm1], sel: is_data);
+    mem_op(op: flags, mem_step: MEMORY_INIT_STEP, addr: line + 8, value: [b_offset_imm0, b_imm1], sel: is_data);
+    mem_op(op: flags, mem_step: MEMORY_INIT_STEP, addr: line + 16, value: [ind_width, op], sel: is_data);
+    mem_op(op: flags, mem_step: MEMORY_INIT_STEP, addr: line + 24, value: [store_offset, jmp_offset1], sel: is_data);
 }
 ```
 
 The program is not part of the AIR: its columns are cached, filled in by the prover and committed
 once per program (`Program.romCommitment`), so the AIR is the same for every program. On an instance
-whose cached columns open the commitment of the program, every row pushes an instruction of it (`romAir_soundness`).
+whose cached columns open the commitment of the program, every row it pushes is an instruction of it
+(`romAir_soundness`), and it pulls from the memory bus the initializations of the program's data, at
+the store of the first step (`Program.dataMsgs`).
 
 ## Differences from ZisK
 
 * ZisK declares the ROM's columns as custom-commit columns (`commit stage(0) public(rom_root) rom;
   col rom …`); we write them `col cached`, as the model calls them.
-* ZisK's ROM also has data rows (`is_data = 1`), which initialize the ROM data region of memory
-  through `mem_op`. The model has no ROM data region, so the ROM holds code only.
 * The ROM has no `stack_enabled` columns, and its rows past the program repeat the first row.
 -/
 
@@ -188,80 +202,349 @@ lemma romLookup_requirements {prog : Program} {channels : Channels (ZMod p)}
 
 /-! ## The Table -/
 
-/-- The rows of the ROM: the most instructions a program may have. -/
-def ROM_ROWS : ℕ := 2 ^ 21
+/-- The rows of the ROM. -/
+def ROM_ROWS : ℕ := MAX_PROGRAM_ROWS
 
-/-- Column `j` of the ROM at row `r` of `prog`, in the order of the lookup: the address, the
-immediate `a` in two limbs, `b`'s low limb or offset and high limb, the width, the operation, the
-store offset, the two jump offsets and the flags. -/
-def Program.romValue (prog : Program) (j r : ℕ) : ℤ :=
+/-- Column `j` of the ROM row of the instruction `ins` at `addr`, in the order of the lookup: the
+address, the immediate `a` in two limbs, `b`'s low limb or offset and high limb, the width, the
+operation, the store offset, the two jump offsets and the flags. -/
+def Instr.romValue (ins : Instr) (addr j : ℕ) : ℤ :=
   match j with
-  | 0 => prog.addr r
-  | 1 => ((prog.instr r).aImm % 2 ^ 32 : ℕ)
-  | 2 => ((prog.instr r).aImm / 2 ^ 32 : ℕ)
-  | 3 => (prog.instr r).bOffset0
-  | 4 => ((prog.instr r).bImm / 2 ^ 32 : ℕ)
-  | 5 => (prog.instr r).indWidth
-  | 6 => (prog.instr r).op
-  | 7 => (prog.instr r).storeOffset0
-  | 8 => (prog.instr r).jmp1
-  | 9 => (prog.instr r).jmp2
-  | 10 => (prog.instr r).flags
+  | 0 => addr
+  | 1 => (ins.aImm % 2 ^ 32 : ℕ)
+  | 2 => (ins.aImm / 2 ^ 32 : ℕ)
+  | 3 => ins.bOffset0
+  | 4 => (ins.bImm / 2 ^ 32 : ℕ)
+  | 5 => ins.indWidth
+  | 6 => ins.op
+  | 7 => ins.storeOffset0
+  | 8 => ins.jmp1
+  | 9 => ins.jmp2
+  | 10 => ins.flags
   | _ => 0
 
-/-- The commitment of `prog`'s ROM: column `j` at row `r` is column `j` of `prog` at that row,
-and the rows past the program repeat its first row. -/
-def Program.romCommitment (prog : Program) : Commitment :=
-  fun j r => prog.romValue j (if r < prog.size then r else 0)
+/-- The operation that writes a data row into memory: an initialization of the ROM's data, or a
+store into the RAM. -/
+def DataRow.op (d : DataRow) : ℕ := if d.rom then MEMORY_ROM_INIT_OP else MEMORY_STORE_OP
 
-/-- The ROM: its 11 columns are cached, and the AIR is the same for every program. -/
+/-- Column `j` of the ROM row of the data row `d`: its address, its four words in 32-bit limbs, 0,
+the operation that writes it, and `is_data`, 1. -/
+def DataRow.romValue (d : DataRow) (j : ℕ) : ℤ :=
+  match j with
+  | 0 => d.addr
+  | 1 => (d.w0 % 2 ^ 32 : ℕ)
+  | 2 => (d.w0 / 2 ^ 32 : ℕ)
+  | 3 => (d.w1 % 2 ^ 32 : ℕ)
+  | 4 => (d.w1 / 2 ^ 32 : ℕ)
+  | 5 => (d.w2 % 2 ^ 32 : ℕ)
+  | 6 => (d.w2 / 2 ^ 32 : ℕ)
+  | 7 => (d.w3 % 2 ^ 32 : ℕ)
+  | 8 => (d.w3 / 2 ^ 32 : ℕ)
+  | 10 => d.op
+  | 11 => 1
+  | _ => 0
+
+/-- Column `j` of the ROM at row `r` of `prog`: its instructions, then its data rows. -/
+def Program.romValue (prog : Program) (j r : ℕ) : ℤ :=
+  if r < prog.size then (prog.instr r).romValue (prog.addr r) j
+  else match prog.data[r - prog.size]? with
+    | some d => d.romValue j
+    | none => 0
+
+/-- The commitment of `prog`'s ROM. -/
+def Program.romCommitment (prog : Program) : Commitment :=
+  fun j r => prog.romValue j (if r < prog.size + prog.data.length then r else 0)
+
+/-- The message on the memory bus of a word of data `(a, v)` of the data row `d`, written at the
+store of the first step: `[op, a, MEMORY_INIT_STEP, 8, ...v]`. -/
+def DataRow.wordMsg (d : DataRow) (w : ℕ × ℕ) : Array (ZMod p) :=
+  #[(d.op : ZMod p), (w.1 : ZMod p), (MEMORY_INIT_STEP : ZMod p), 8, ((w.2 % 2 ^ 32 : ℕ) : ZMod p),
+    ((w.2 / 2 ^ 32 : ℕ) : ZMod p)]
+
+/-- The messages the ROM of `prog` pulls from the memory bus. -/
+def Program.dataMsgs (prog : Program) : List (Array (ZMod p)) :=
+  prog.data.flatMap fun d => d.words.map d.wordMsg
+
+namespace Rom
+
+/-- Cached column `is_data`: `1` on a data row. -/
+def isData : Expr := .cached 11 0
+
+/-- `is_data * multiplicity === 0`: a data row answers no lookup. -/
+def dataNoLookup : Expr := .sub (.mul isData (.witness 0 0)) (.const 0)
+
+/-- `mem_op(op: flags, mem_step: MEMORY_INIT_STEP, addr: line + 8k, value: [limbs of word k],
+sel: is_data)`: a data row assumes the write of its word `k` on the memory bus. -/
+def initWord (k : ℕ) : BusTerm :=
+  permutationAssumes MEMORY_BUS_ID [.cached 10 0, .add (.cached 0 0) (.const (8 * k)),
+    .const MEMORY_INIT_STEP, .const 8, .cached (1 + 2 * k) 0, .cached (2 + 2 * k) 0] isData
+
+/-- `lookup_proves(ROM_BUS_ID, [line, …, flags], mul: multiplicity)` -/
+def proveRow : BusTerm :=
+  lookupProves ROM_BUS_ID [.cached 0 0, .cached 1 0, .cached 2 0, .cached 3 0,
+    .cached 4 0, .cached 5 0, .cached 6 0, .cached 7 0, .cached 8 0, .cached 9 0, .cached 10 0]
+    (.witness 0 0)
+
+end Rom
+
+open Rom in
+/-- The ROM: its 12 columns are cached, and the AIR is the same for every program. -/
 def romAir : Air where
   name := "Rom"
   N := ROM_ROWS
   witness := ["multiplicity"]
   cached := [⟨"line", 0⟩, ⟨"a_offset_imm0", 1⟩, ⟨"a_imm1", 2⟩, ⟨"b_offset_imm0", 3⟩,
     ⟨"b_imm1", 4⟩, ⟨"ind_width", 5⟩, ⟨"op", 6⟩, ⟨"store_offset", 7⟩, ⟨"jmp_offset1", 8⟩,
-    ⟨"jmp_offset2", 9⟩, ⟨"flags", 10⟩]
-  busTerms := [lookupProves ROM_BUS_ID [.cached 0 0, .cached 1 0, .cached 2 0, .cached 3 0,
-    .cached 4 0, .cached 5 0, .cached 6 0, .cached 7 0, .cached 8 0, .cached 9 0, .cached 10 0]
-    (.witness 0 0)]
+    ⟨"jmp_offset2", 9⟩, ⟨"flags", 10⟩, ⟨"is_data", 11⟩]
+  constraints := [dataNoLookup]
+  busTerms := [proveRow, initWord 0, initWord 1, initWord 2, initWord 3]
 
-/-- The ROM is sound for every system that gives its bus the meaning `romChannel prog`:
-every row pushes an instruction of `prog`, whatever its multiplicity. -/
-theorem romAir_soundness (prog : Program) (hsize : 0 < prog.size) (channels : Channels (ZMod p))
-    (rank : Rank (ZMod p)) (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) :
+/-- On an instance, cached column `j` on row `i` is column `j` of `prog` at that row. -/
+lemma rom_cached {prog : Program} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+    (hopens : romAir.Opens prog.romCommitment inst) {j i : ℕ} (hj : j < 12) (hi : i < ROM_ROWS) :
+    (Expr.cached j 0).eval (romAir.env publics inst) i =
+      (prog.romValue j (if i < prog.size + prog.data.length then i else 0) : ZMod p) := by
+  have hi' : i < romAir.N := hi
+  simp only [Expr.eval_cached, Air.env, rowAt_zero hi']
+  have := hopens j (by simpa [romAir] using hj) i hi'
+  interval_cases j <;> exact this
+
+/-- On an instance, `is_data` is 1 on the data rows, and 0 on the others. -/
+lemma rom_isData {prog : Program} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+    (hsize : 0 < prog.size) (hopens : romAir.Opens prog.romCommitment inst) {i : ℕ}
+    (hi : i < ROM_ROWS) :
+    Rom.isData.eval (romAir.env publics inst) i =
+      if prog.size ≤ i ∧ i < prog.size + prog.data.length then 1 else 0 := by
+  rw [Rom.isData, rom_cached hopens (by norm_num) hi]
+  by_cases h2 : i < prog.size + prog.data.length
+  · simp only [h2, ↓reduceIte]
+    by_cases h1 : i < prog.size
+    · simp [Program.romValue, h1, Instr.romValue, show ¬ prog.size ≤ i by omega]
+    · have hlt : i - prog.size < prog.data.length := by omega
+      simp [Program.romValue, h1, List.getElem?_eq_getElem hlt, DataRow.romValue,
+        show prog.size ≤ i by omega]
+  · simp [h2, Program.romValue, hsize, Instr.romValue]
+
+/-- The ROM is sound for every system that gives its bus the meaning `romChannel prog`, and the
+memory bus none: every row it pushes is an instruction of `prog`, whatever its multiplicity, and a
+data row pushes none. -/
+theorem romAir_soundness [Fact p.Prime] (prog : Program) (hsize : 0 < prog.size)
+    (channels : Channels (ZMod p)) (rank : Rank (ZMod p))
+    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
+    (h_mem : channels MEMORY_BUS_ID = memory.toRaw) :
     romAir.Soundness channels rank (fun _ _ => True) prog.romCommitment := by
-  intro publics inst _ hopens
+  intro publics inst hc hopens
   refine ⟨fun x hx _ => ?_, fun _ => trivial⟩
   obtain ⟨t, ht, ⟨-, i, hi, rfl⟩ | ⟨hs, rfl⟩⟩ := Air.mem_interactions_terms hx
-  · simp only [romAir, List.mem_singleton] at ht
-    subst ht
+  · simp only [romAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl
+    all_goals try exact BusTerm.counted_requirements h_mem
     apply BusTerm.proves_requirements h_rom rfl rfl
-    intro _
-    -- the row of the program that row `i` holds
+    intro hm
+    -- a row with a multiplicity is not a data row: an instruction, or the first row
+    have hi' : i < ROM_ROWS := hi
+    have hcode : ¬ (prog.size ≤ i ∧ i < prog.size + prog.data.length) := by
+      intro hd
+      have e := hc Rom.dataNoLookup (by simp [romAir]) i hi
+      simp only [Rom.dataNoLookup, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_zero,
+        sub_zero, rom_isData hsize hopens hi', hd, and_self, ↓reduceIte, one_mul] at e
+      exact hm (by simpa [Rom.proveRow, lookupProves] using e)
     refine ⟨if i < prog.size then i else 0, by split <;> omega, ?_⟩
-    -- cached column `j` on row `i` opens the commitment: column `j` of the program at that row
-    have c (j : ℕ) (hj : j < 11) : (Expr.cached j 0).eval (romAir.env publics inst) i =
-        (prog.romValue j (if i < prog.size then i else 0) : ZMod p) := by
-      simp only [Expr.eval_cached, Air.env, rowAt_zero hi]
-      have := hopens j (by simpa [romAir] using hj) i hi
-      interval_cases j <;> exact this
-    simp only [romChannel, BusTerm.msgOn, lookupProves, List.map_cons, List.map_nil]
+    have hrow : (if i < prog.size + prog.data.length then i else 0) =
+        if i < prog.size then i else 0 := by split_ifs <;> omega
+    have c (j : ℕ) (hj : j < 12) := rom_cached (publics := publics) hopens hj hi'
+    simp only [romChannel, BusTerm.msgOn, Rom.proveRow, lookupProves, List.map_cons,
+      List.map_nil]
     simp only [c 0 (by norm_num), c 1 (by norm_num), c 2 (by norm_num), c 3 (by norm_num),
       c 4 (by norm_num), c 5 (by norm_num), c 6 (by norm_num), c 7 (by norm_num),
-      c 8 (by norm_num), c 9 (by norm_num), c 10 (by norm_num)]
-    simp only [Program.romValue, Int.cast_natCast]
+      c 8 (by norm_num), c 9 (by norm_num), c 10 (by norm_num), hrow]
+    have hr : (if i < prog.size then i else 0) < prog.size := by split <;> omega
+    simp only [Program.romValue, hr, ↓reduceIte, Instr.romValue, Int.cast_natCast]
     simp
-  · simp only [romAir, List.mem_singleton] at ht
-    subst ht
-    simp at hs
+  · simp only [romAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl <;>
+      simp [Rom.proveRow, Rom.initWord] at hs
 
-/-- The ROM as a formal AIR of any system that gives its bus the meaning `romChannel prog` and
-holds the commitment of `prog`. -/
-def romFormal (prog : Program) (hsize : 0 < prog.size) (channels : Channels (ZMod p))
+
+/-! ## What the ROM Pulls
+
+The memory bus carries no predicate: the system counts its messages. On it, an instance of the ROM
+that opens the commitment of `prog` pulls the words of `prog`'s data, four per data row, each
+written at the store of the first step (`Program.dataMsgs`), and pushes nothing.
+-/
+
+/-- The flattening over consecutive indices from `s` of the images of a list's elements is the
+flattening over the list. -/
+lemma flatMap_range'_eq {α β : Type} (l : List α) (f : α → List β) (g : ℕ → List β) (s : ℕ)
+    (h : ∀ j (hj : j < l.length), g (s + j) = f l[j]) :
+    (List.range' s l.length).flatMap g = l.flatMap f := by
+  induction l generalizing s with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.length_cons, List.range'_succ, List.flatMap_cons]
+    rw [show g s = f a from h 0 (by simp), ih (s + 1) fun j hj => by
+      rw [show s + 1 + j = s + (j + 1) by omega]; exact h (j + 1) (by simpa using hj)]
+
+section
+variable [Fact p.Prime]
+
+/-- On a data row of an instanc, the assumption of word `k`
+is the write of that word of the data row. -/
+lemma rom_initWord {prog : Program} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
+    (hopens : romAir.Opens prog.romCommitment inst) {i : ℕ} (hi : i < ROM_ROWS)
+    (h1 : prog.size ≤ i) (h2 : i < prog.size + prog.data.length) {k : ℕ} (hk : k < 4) :
+    ((Rom.initWord k).eval (romAir.env publics inst) i).msg =
+      (prog.data[i - prog.size]'(by omega)).wordMsg
+        ((prog.data[i - prog.size]'(by omega)).words[k]'(by simp [DataRow.words]; omega)) := by
+  have c (j : ℕ) (hj : j < 12) := rom_cached (publics := publics) hopens hj hi
+  have hrow : (if i < prog.size + prog.data.length then i else 0) = i := by simp [h2]
+  have hd : prog.data[i - prog.size]? = some (prog.data[i - prog.size]'(by omega)) :=
+    List.getElem?_eq_getElem _
+  simp only [hrow, Program.romValue, show ¬ i < prog.size by omega, ↓reduceIte, hd] at c
+  interval_cases k <;>
+    simp [BusTerm.eval, Rom.initWord, permutationAssumes, c 0 (by norm_num), c 1 (by norm_num),
+      c 2 (by norm_num), c 3 (by norm_num), c 4 (by norm_num), c 5 (by norm_num),
+      c 6 (by norm_num), c 7 (by norm_num), c 8 (by norm_num), c 10 (by norm_num),
+      DataRow.romValue, DataRow.wordMsg, DataRow.words] <;> refine ⟨?_, ?_⟩ <;> norm_cast
+
+omit [Fact p.Prime] in
+/-- The interactions of row `i` of the ROM on the memory bus: the assumptions of its four words,
+with multiplicity `-is_data`. -/
+lemma rom_rowInteractions (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) (i : ℕ) :
+    romAir.rowInteractions publics inst i =
+      (Rom.proveRow.eval (romAir.env publics inst) i) ::
+        (List.range 4).map fun k => (Rom.initWord k).eval (romAir.env publics inst) i := by
+  simp [Air.rowInteractions, Air.rowTerms, romAir, Rom.proveRow, Rom.initWord, List.range_succ]
+
+omit [Fact p.Prime] in
+/-- The ROM's interactions once per instance: none. -/
+lemma rom_instanceInteractions (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
+    romAir.instanceInteractions publics inst = [] := by
+  simp [Air.instanceInteractions, Air.instanceTerms, romAir, Rom.proveRow, Rom.initWord]
+
+/-- On the memory bus, an instance of the ROM that opens the commitment of a valid `prog` has
+multiplicities `0` and `-1` only, pushes nothing, and pulls the words of `prog`'s data. -/
+lemma romAir_ledger {prog : Program} (hsize : 0 < prog.size)
+    (hrows : prog.size + prog.data.length ≤ ROM_ROWS) (hp : 2 < p) {publics : ℕ → ZMod p}
+    {inst : Instance (ZMod p)} (hopens : romAir.Opens prog.romCommitment inst) :
+    UnitMultsOn MEMORY_BUS_ID (romAir.interactions publics inst) ∧
+    (pushesOn MEMORY_BUS_ID (romAir.interactions publics inst)).Perm [] ∧
+    (pullsOn MEMORY_BUS_ID (romAir.interactions publics inst)).Perm prog.dataMsgs := by
+  have one_ne := one_ne_neg_one (p := p) hp
+  have hrom : ROM_BUS_ID ≠ MEMORY_BUS_ID := by decide
+  -- the multiplicity of a word's assumption: `-is_data`, which is 0 or 1
+  have mult (i : ℕ) (hi : i < ROM_ROWS) (k : ℕ) :
+      ((Rom.initWord k).eval (romAir.env publics inst) i).mult =
+        -(if prog.size ≤ i ∧ i < prog.size + prog.data.length then 1 else 0) := by
+    simp only [BusTerm.eval, Rom.initWord, permutationAssumes, BusKind.sign, Rom.isData]
+    rw [← Rom.isData, rom_isData hsize hopens hi]
+    split_ifs <;> simp
+  have bus (i k : ℕ) : ((Rom.initWord k).eval (romAir.env publics inst) i).busId = MEMORY_BUS_ID :=
+    rfl
+  have rbus (i : ℕ) : (Rom.proveRow.eval (romAir.env publics inst) i).busId = ROM_BUS_ID := rfl
+  have rbus' : Rom.proveRow.busId = ROM_BUS_ID := rfl
+  have ibus (k : ℕ) : (Rom.initWord k).busId = MEMORY_BUS_ID := rfl
+  -- the interactions on the memory bus are the assumptions of the words of a row
+  have hmem (x : Interaction (ZMod p)) (hx : x ∈ romAir.interactions publics inst)
+      (hb : x.busId = MEMORY_BUS_ID) :
+      ∃ i < ROM_ROWS, ∃ k, x = (Rom.initWord k).eval (romAir.env publics inst) i := by
+    simp only [Air.interactions, rom_instanceInteractions, List.append_nil, List.mem_flatMap,
+      List.mem_range, rom_rowInteractions, List.mem_cons, List.mem_map] at hx
+    obtain ⟨i, hi, rfl | ⟨k, -, rfl⟩⟩ := hx
+    · exact absurd (rbus i ▸ hb) hrom
+    · exact ⟨i, hi, k, rfl⟩
+  -- what row `i` pulls: its four words, if it is a data row
+  have hrowPulls (i : ℕ) (hi : i < ROM_ROWS) :
+      pullsOn MEMORY_BUS_ID (romAir.rowInteractions publics inst i) =
+        if h : prog.size ≤ i ∧ i < prog.size + prog.data.length then
+          (prog.data[i - prog.size]'(by omega)).words.map
+            (prog.data[i - prog.size]'(by omega)).wordMsg
+        else [] := by
+    simp only [pullsOn]
+    split_ifs with h
+    · have e : (List.range 4).map (fun k => ((Rom.initWord k).eval (romAir.env publics inst) i).msg) =
+          (prog.data[i - prog.size]'(by omega)).words.map
+            (prog.data[i - prog.size]'(by omega)).wordMsg := by
+        refine List.ext_getElem (by simp [DataRow.words]) fun k hk _ => ?_
+        simp only [List.length_map, List.length_range] at hk
+        simp only [List.getElem_map, List.getElem_range]
+        exact rom_initWord hopens hi h.1 h.2 hk
+      rw [← e, rom_rowInteractions, List.filter_cons_of_neg (by simp [rbus', hrom]),
+        List.filter_eq_self.2, List.map_map]
+      · rfl
+      · intro x hx
+        obtain ⟨k, -, rfl⟩ := List.mem_map.1 hx
+        simp [ibus, mult i hi, h]
+    · rw [List.map_eq_nil_iff, List.filter_eq_nil_iff, rom_rowInteractions]
+      intro x hx
+      rcases List.mem_cons.1 hx with rfl | hx
+      · simp [rbus', hrom]
+      · obtain ⟨k, -, rfl⟩ := List.mem_map.1 hx
+        simp [mult i hi, h]
+  refine ⟨fun x hx hb => ?_, ?_, ?_⟩
+  · obtain ⟨i, hi, k, rfl⟩ := hmem x hx hb
+    rw [mult i hi]
+    split_ifs <;> simp
+  · rw [List.perm_nil, pushesOn, List.map_eq_nil_iff, List.filter_eq_nil_iff]
+    intro x hx hc
+    simp only [decide_eq_true_eq] at hc
+    obtain ⟨i, hi, k, rfl⟩ := hmem x hx hc.1
+    have h01 : ((Rom.initWord k).eval (romAir.env publics inst) i).mult = 0 ∨
+        ((Rom.initWord k).eval (romAir.env publics inst) i).mult = -1 := by
+      rw [mult i hi]; split_ifs <;> simp
+    rcases h01 with h | h <;> rw [h] at hc
+    · exact zero_ne_one hc.2
+    · exact one_ne hc.2.symm
+  · -- the data rows, between the instructions and the rows past the program
+    rw [Air.interactions, rom_instanceInteractions, List.append_nil, pullsOn_flatMap]
+    have hsplit : List.range romAir.N = List.range' 0 prog.size ++
+        (List.range' prog.size prog.data.length ++
+          List.range' (prog.size + prog.data.length) (ROM_ROWS - prog.size - prog.data.length)) := by
+      have hN : romAir.N = prog.size + (prog.data.length +
+          (ROM_ROWS - prog.size - prog.data.length)) := by
+        simp only [romAir]; omega
+      rw [hN, List.range_eq_range', ← List.range'_append_1, ← List.range'_append_1]
+      simp
+    rw [hsplit, List.flatMap_append, List.flatMap_append]
+    have zero : ∀ l : List ℕ, (∀ i ∈ l, i < ROM_ROWS ∧
+        ¬ (prog.size ≤ i ∧ i < prog.size + prog.data.length)) →
+        l.flatMap (fun i => pullsOn MEMORY_BUS_ID (romAir.rowInteractions publics inst i)) = [] := by
+      intro l hl
+      rw [List.flatMap_eq_nil_iff]
+      intro i hi
+      obtain ⟨h1, h2⟩ := hl i hi
+      rw [hrowPulls i h1]
+      simp [h2]
+    rw [zero (List.range' 0 prog.size)
+        (fun i hi => by simp only [List.mem_range'_1] at hi; constructor <;> omega),
+      zero (List.range' (prog.size + prog.data.length) (ROM_ROWS - prog.size - prog.data.length))
+        (fun i hi => by simp only [List.mem_range'_1] at hi; constructor <;> omega)]
+    simp only [List.nil_append, List.append_nil, Program.dataMsgs]
+    refine List.Perm.of_eq (flatMap_range'_eq prog.data (fun d => d.words.map d.wordMsg) _
+      prog.size fun j hj => ?_)
+    rw [hrowPulls _ (by omega)]
+    simp [show prog.size ≤ prog.size + j by omega, hj]
+
+/-- The ROM as a formal AIR of any system that gives its bus the meaning `romChannel prog`, the
+memory bus none, and holds the commitment of `prog`: it counts the memory bus, where it pulls the
+words of `prog`'s data. -/
+def romFormal (prog : Program) (hsize : 0 < prog.size)
+    (hrows : prog.size + prog.data.length ≤ ROM_ROWS) (channels : Channels (ZMod p))
     (commitment : Commitment) (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
-    (h_commit : commitment = prog.romCommitment) : FormalAir (ZMod p) channels commitment where
+    (h_mem : channels MEMORY_BUS_ID = memory.toRaw) (h_commit : commitment = prog.romCommitment)
+    (hp : 2 < p) : FormalAir (ZMod p) channels commitment where
   air := romAir
-  soundness rank _ := h_commit ▸ romAir_soundness prog hsize channels rank h_rom
+  soundness rank _ := h_commit ▸ romAir_soundness prog hsize channels rank h_rom h_mem
+  ledger := {
+    buses := [MEMORY_BUS_ID]
+    pulls _ _ _ := prog.dataMsgs
+    holds := by
+      intro bus hbus publics inst _ hopens _
+      simp only [List.mem_singleton] at hbus
+      subst hbus h_commit
+      obtain ⟨h1, h2, h3⟩ := romAir_ledger hsize hrows hp hopens
+      exact ⟨h1, by simpa using h2, h3⟩ }
+
+end
 
 end Zisk

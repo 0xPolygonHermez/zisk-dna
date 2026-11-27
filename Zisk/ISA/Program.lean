@@ -1,4 +1,5 @@
 import Mathlib.Data.List.Find
+import Zisk.ISA.MemoryMap
 import Zisk.ISA.Operations
 
 /-!
@@ -10,9 +11,23 @@ of memory or the previous result, and `b` may also be loaded from an address rel
 instruction may store `c` to memory, at a fixed address or one relative to `a`, and then jumps by
 one of two offsets, the first if the flag is set, or, for a computed jump, to `c` plus the first.
 A valid program is one the machine can run (`Program.Valid`).
+
+A program also has data, in rows of four 64-bit words, as ZisK packs it into its ROM: read-only
+data in the ROM's region, and read-write data, the RAM's initial contents (`DataRow`).
+
+The run starts at the instruction at `BOOT_ADDR` and ends at the one at `END_PC_ADDR`. The first
+instruction makes no memory access: in ZisK, the program's data is written into memory at the
+store of the first step, after its loads, and ZisK's BIOS starts with an instruction that only
+jumps.
 -/
 
 namespace Zisk
+
+/-- The address of the first instruction. -/
+def BOOT_ADDR : ℕ := 0x1000
+
+/-- The address the run ends at. -/
+def END_PC_ADDR : ℕ := 0x1004
 
 /-- An instruction of the program. -/
 structure Instr where
@@ -82,7 +97,40 @@ structure Instr.Valid (ins : Instr) : Prop where
   /-- The offset of an indirect store is below `2³²` in size. -/
   storeIndOffset : ins.storeIndOffset.natAbs < 2 ^ 32
 
-/-- What a program is: a sequence of instructions, each at a specific address. -/
+/-- A row of a program's data. -/
+structure DataRow where
+  /-- The byte address of the first word. -/
+  addr : ℕ
+  /-- Whether the data is read-only (`true`), or read-write (`false`). -/
+  rom : Bool
+  /-- The first word. -/
+  w0 : ℕ
+  /-- The second word, at `addr + 8`. -/
+  w1 : ℕ
+  /-- The third word, at `addr + 16`. -/
+  w2 : ℕ
+  /-- The fourth word, at `addr + 24`. -/
+  w3 : ℕ
+deriving DecidableEq
+
+/-- The words of a data row, at their byte addresses. -/
+def DataRow.words (d : DataRow) : List (ℕ × ℕ) :=
+  [(d.addr, d.w0), (d.addr + 8, d.w1), (d.addr + 16, d.w2), (d.addr + 24, d.w3)]
+
+/-- A valid data row. -/
+def DataRow.Valid (d : DataRow) : Prop :=
+  d.addr % 8 = 0 ∧
+    (if d.rom then ROM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ ROM_ADDR + ROM_SIZE
+      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_SIZE) ∧
+    d.w0 < 2 ^ 64 ∧ d.w1 < 2 ^ 64 ∧ d.w2 < 2 ^ 64 ∧ d.w3 < 2 ^ 64
+
+/-- Whether a data row is valid is decidable. -/
+instance (d : DataRow) : Decidable d.Valid := by unfold DataRow.Valid; infer_instance
+
+/-- The rows of the ROM a program may fill: its instructions and its data rows. -/
+def MAX_PROGRAM_ROWS : ℕ := 2 ^ 21
+
+/-- What a program is: a sequence of instructions, each at a specific address, and its data. -/
 structure Program where
   /-- The number of instructions. -/
   size : ℕ
@@ -90,6 +138,28 @@ structure Program where
   addr : ℕ → ℕ
   /-- Each instruction. -/
   instr : ℕ → Instr
+  /-- Its data. -/
+  data : List DataRow := []
+
+/-- The words of a program's data, at their byte addresses. -/
+def Program.dataWords (prog : Program) : List (ℕ × ℕ) := prog.data.flatMap DataRow.words
+
+/-- The byte at the byte address `a` of a program's data: of the word that holds it, or 0. -/
+def Program.dataByte (prog : Program) (a : ℕ) : ℕ :=
+  match prog.dataWords.find? (fun x => decide (x.1 ≤ a ∧ a < x.1 + 8)) with
+  | some (b, v) => v / 256 ^ (a - b) % 256
+  | none => 0
+
+/-- Whether the instruction accesses memory. -/
+def Instr.accessesMemory (ins : Instr) : Bool :=
+  ins.aSrcMem || ins.bSrcMem || ins.bSrcInd || ins.storeMem || ins.storeInd
+
+/-- The instruction at `pc`. -/
+def Program.at {p : ℕ} (prog : Program) (pc : ZMod p) : Instr :=
+  match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
+  | some r => prog.instr r
+  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
+    8⟩
 
 /-- A valid program: one the machine can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
@@ -99,15 +169,16 @@ structure Program.Valid (prog : Program) (p : ℕ) : Prop where
   addr : ∀ r < prog.size, ∀ s < prog.size, (prog.addr r : ZMod p) = prog.addr s → r = s
   /-- Every instruction of the program is valid. -/
   instr : ∀ r < prog.size, (prog.instr r).Valid
+  /-- The first instruction makes no memory access. -/
+  boot : (prog.at (BOOT_ADDR : ZMod p)).accessesMemory = false
+  /-- The instructions and the data rows fit in the ROM. -/
+  rows : prog.size + prog.data.length ≤ MAX_PROGRAM_ROWS
+  /-- Every data row is valid. -/
+  data : ∀ d ∈ prog.data, d.Valid
+  /-- No two words of the data share an address. -/
+  dataAddr : (prog.dataWords.map Prod.fst).Nodup
 
 variable {p : ℕ}
-
-/-- The instruction at `pc`. -/
-def Program.at (prog : Program) (pc : ZMod p) : Instr :=
-  match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
-  | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8⟩
 
 /-- When no two instructions share an address, the instruction at the address of instruction `r`
 is instruction `r`. -/

@@ -799,7 +799,7 @@ def inputDataFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p)) {commi
     buses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
     pushes := InputData.pushes N
     pulls := InputData.pulls N
-    holds _ hbus _ _ hc _ := inputDataAir_ledger hp hN hbus hc }
+    holds _ hbus _ _ hc _ _ := inputDataAir_ledger hp hN hbus hc }
 
 end
 

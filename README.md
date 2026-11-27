@@ -24,16 +24,17 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     (accepts :
       (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ n ≤ MAX_STEPS,
-      ((State.step prog)^[n] (State.boot input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
-      ((State.step prog)^[n] (State.boot input : State p)).c = 0 ∧
+      ((State.step prog)^[n] (State.boot prog input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
+      ((State.step prog)^[n] (State.boot prog input : State p)).c = 0 ∧
       OutputsAgree prog publics input n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
         WritesOutput (p := p) prog input k i (publicOutput publics i)
 ```
 
 If the verifier holding the commitment of a valid program accepts the ZisK system, with Main
-instances of `N` rows and Mem and InputData instances of `M` rows, then there is an input such
-that the program, run from its boot address on that input, stops at `END_PC_ADDR` within
+instances of `N` rows and Mem, InputData and RomData instances of `M` rows, then there is an
+input such that the program, run from its boot address on that input and its data, stops at
+`END_PC_ADDR` within
 `MAX_STEPS` steps, and the public outputs are exactly what it writes on the way. The input is the
 prover's, and the verifier never sees it. That holds however many segments the prover splits the run
 into. The system is the same for every program (`ziskSystem_system`): the program reaches the
@@ -81,7 +82,7 @@ Zisk/            ZisK, the goal
   OperationBus.lean  writing on the operation bus, and what its messages mean
   Airs/          the AIRs, one file each, with their PIL in pil/ folders
   System.lean    the system and its soundness
-  Segments.lean  the Main, Mem and InputData segments form chains
+  Segments.lean  the Main, Mem, InputData and RomData segments form chains
   MemoryBus.lean Main's memory accesses resolve to words the memories hold
   Correct.lean   what an accepted proof shows: the run, down to the public inputs
   Programs/      running concrete programs, and some examples
@@ -216,10 +217,13 @@ by range-checking 16-bit limbs, and shows the false push an unchecked result all
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
 ZisK's ISA specification.
 
+- [`MemoryMap.lean`](Zisk/ISA/MemoryMap.lean): the regions of memory: the input data's, the
+  ROM's and the RAM.
 - [`Program.lean`](Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
-  (`Instr.Valid`), a program (`Program`, `Program.Valid`) and the instruction at an address
-  (`Program.at`).
-- [`Machine.lean`](Zisk/ISA/Machine.lean): the state (`State`), memory, one step (`State.step`), and the outputs.
+  (`Instr.Valid`), a program's data (`DataRow`), a program (`Program`, `Program.Valid`) and the
+  instruction at an address (`Program.at`).
+- [`Machine.lean`](Zisk/ISA/Machine.lean): the state (`State`), memory, the memory the run starts
+  with (`bootMem`), one step (`State.step`), and the outputs.
 - [`Opcodes.lean`](Zisk/ISA/Opcodes.lean) and [`Operations.lean`](Zisk/ISA/Operations.lean): the
   op codes, and what each operation computes and says about the public outputs.
 
@@ -242,6 +246,7 @@ docstring. Smallest first:
 | Main | `mainAir` | quoted in [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean) |
 | Mem | `memAir` | [`mem.pil`](Zisk/Airs/Mem/pil/mem.pil) |
 | InputData | `inputDataAir` | [`input_data.pil`](Zisk/Airs/Mem/pil/input_data.pil) |
+| RomData | `romDataAir` | [`rom_data.pil`](Zisk/Airs/Mem/pil/rom_data.pil) |
 | MemAlignByte | `memAlignByteAir` | [`mem_align_byte.pil`](Zisk/Airs/Mem/pil/mem_align_byte.pil) |
 | MemAlign | `memAlignAir`, `memAlignRomAir` | [`mem_align.pil`](Zisk/Airs/Mem/pil/mem_align.pil), [`mem_align_rom.pil`](Zisk/Airs/Mem/pil/mem_align_rom.pil) |
 
@@ -298,8 +303,8 @@ step of the machine.
 **4. The system.**
 
 - `ziskRank` and the `ranked` field of `ziskSystem`: the rank, and what each AIR needs of it.
-- `ziskSystem_segments`, `ziskSystem_memLog` and `ziskSystem_inputs`: the arguments on lists,
-  applied to Main's, Mem's and InputData's segments.
+- `ziskSystem_segments`, `ziskSystem_memLog`, `ziskSystem_inputs` and `ziskSystem_romData`: the
+  arguments on lists, applied to Main's, Mem's, InputData's and RomData's segments.
 - `ziskSystem_resolve`, `load_tree` and `store_tree`: every access of Main resolves through
   MemAlign and MemAlignByte to words the memories hold.
 
@@ -365,10 +370,11 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
   [`PilLean/Axioms.lean`](PilLean/Axioms.lean) check as part of the build.
 - Modelled: a simplified Main (one instruction per row, no registers), the program ROM, the
   operations of Binary, BinaryAdd, BinaryExtension and Arith with their tables, memory through
-  Mem (the RAM), InputData (the inputs), MemAlign and MemAlignByte with their tables, and
-  continuations for Main, Mem and InputData.
-- Not modelled yet: Main's registers and lanes, the ROM data (`RomData`), InputData's free reads
-  (`fcall`s) and its `enable_input_data` flag, and the precompiles. The AIRs are copied by hand from their PIL:
+  Mem (the RAM), InputData (the inputs), RomData (the program's read-only data, which the ROM's
+  data rows tie to the program, with its read-write data written into the RAM), MemAlign and
+  MemAlignByte with their tables, and continuations for Main, Mem, InputData and RomData.
+- Not modelled yet: Main's registers and lanes, InputData's free reads (`fcall`s), the proof values
+  `enable_input_data` and `enable_rom_data`, and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,
   the commitments and Fiat–Shamir are not modelled either.
 

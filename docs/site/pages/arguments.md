@@ -46,7 +46,7 @@ In ZisK, both Main and Mem run in segments. On Main's continuation bus, the inst
 
 {{decl Zisk.ziskSystem_segments}}
 
-Mem's segments chain the same way on the memory continuation bus, from the empty log, without a range check on their numbers ([[Zisk.ziskSystem_memSegments]]), and so do InputData's, on the same bus, apart by their region's `base_address` ([[Zisk.segments_of_counts]], [[Zisk.ziskSystem_inputSegments]]). Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory](#memory) picks up.
+Mem's segments chain the same way on the memory continuation bus, from the empty log, without a range check on their numbers ([[Zisk.ziskSystem_memSegments]]), and so do InputData's, on the same bus, apart by their region's `base_address` ([[Zisk.segments_of_counts]], [[Zisk.ziskSystem_inputSegments]]), and RomData's, on a bus of their own ([[Zisk.ziskSystem_romDataSegments]]). Chained, their accesses form one log from the start ([[Zisk.ziskSystem_memLog]]), which [Memory](#memory) picks up.
 
 ## The Offline Memory Check
 

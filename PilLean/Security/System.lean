@@ -130,6 +130,26 @@ lemma pulled_perm_quad (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
   List.Perm.append_left _ (flatMap_finRange_perm_quad _ h1 h2 h3 h4 h5 h6
     fun j hj hj' hj'' hj''' => by simp [h j hj hj' hj'' hj'''])
 
+/-- If only the instances of the AIRs `ks`, without repetition, push on `bus`, the witness pushes,
+up to order, what the global terms push, then what they push. -/
+lemma pushed_perm_list (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pushes : Fin sys.airs.length → Instance F → List (Array F))
+    (ks : List (Fin sys.airs.length)) (hks : ks.Nodup)
+    (h : ∀ j, j ∉ ks → ∀ inst, pushes j inst = []) :
+    (w.pushed publics bus pushes).Perm (pushesOn bus (sys.globalInteractions publics) ++
+      ks.flatMap fun k => (w.instances k).flatMap (pushes k)) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_list _ ks hks fun j hj => by simp [h j hj])
+
+/-- If only the instances of the AIRs `ks`, without repetition, pull from `bus`, the witness pulls,
+up to order, what the global terms pull, then what they pull. -/
+lemma pulled_perm_list (w : sys.Witness F) (publics : ℕ → F) (bus : ℕ)
+    (pulls : Fin sys.airs.length → Instance F → List (Array F))
+    (ks : List (Fin sys.airs.length)) (hks : ks.Nodup)
+    (h : ∀ j, j ∉ ks → ∀ inst, pulls j inst = []) :
+    (w.pulled publics bus pulls).Perm (pullsOn bus (sys.globalInteractions publics) ++
+      ks.flatMap fun k => (w.instances k).flatMap (pulls k)) :=
+  List.Perm.append_left _ (flatMap_finRange_perm_list _ ks hks fun j hj => by simp [h j hj])
+
 end Witness
 
 /-! ## Formal Systems -/
@@ -234,6 +254,7 @@ instances get their guarantees, the messages pushed are the messages pulled, up 
 global terms and the AIRs' ledgers give them. -/
 theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witness F)
     (constraints : w.ConstraintsHold publics) (balanced : w.Balanced publics)
+    (opens : w.Opens fs.commitment)
     (hguar : ∀ k, ∀ inst ∈ w.instances k, (fs.formal k).air.Guarantees fs.channels publics inst)
     {bus : ℕ} (h_bus : bus ∈ fs.countedBuses) :
     (w.pushed publics bus fun k => (fs.formal k).ledgerPushes bus publics).Perm
@@ -255,6 +276,7 @@ theorem matched (fs : FormalSystem F) (publics : ℕ → F) (w : fs.system.Witne
     intro k hk inst h_inst
     have := (fs.formal k).ledger.holds bus hk publics inst
       (by rw [formal_air]; exact constraints k inst h_inst)
+      (by rw [formal_air]; exact opens k inst h_inst)
       (hguar k inst h_inst)
     rw [← formal_air]
     simpa [FormalAir.ledgerPushes, FormalAir.ledgerPulls, hk] using this
@@ -358,7 +380,7 @@ theorem soundness (fs : FormalSystem F) :
     rw [formal_air] at hx
     exact all x (System.Witness.mem_interactions.2 (.inr ⟨k, inst, h_inst, hx⟩))
   refine ⟨all, fun k inst h_inst => ?_,
-    fun bus h_bus => fs.matched publics w constraints balanced hguar h_bus⟩
+    fun bus h_bus => fs.matched publics w constraints balanced opens hguar h_bus⟩
   -- every spec, from all the guarantees of its instance
   exact (fs.formal_soundness k publics inst
     (by rw [formal_air]; exact constraints k inst h_inst)

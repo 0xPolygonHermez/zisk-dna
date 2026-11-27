@@ -93,4 +93,18 @@ lemma flatMap_finRange_perm_quad {α : Type} {n : ℕ} (f : Fin n → List α)
   simp only [h3, h5, h6, ite_false] at hp
   simpa [List.append_assoc] using hp.append_right (f k''')
 
+/-- If only the indices in `ks`, without repetition, map to non-empty lists, the flattening over
+every index is, up to order, the flattening over `ks`. -/
+lemma flatMap_finRange_perm_list {α : Type} {n : ℕ} (f : Fin n → List α) (ks : List (Fin n))
+    (hks : ks.Nodup) (h : ∀ j, j ∉ ks → f j = []) :
+    ((List.finRange n).flatMap f).Perm (ks.flatMap f) := by
+  have hp : (List.finRange n).Perm (ks ++ (List.finRange n).filter (· ∉ ks)) := by
+    have h1 := List.filter_append_perm (· ∈ ks) (List.finRange n)
+    refine h1.symm.trans (List.Perm.append_right _ ?_)
+    · refine (List.perm_ext_iff_of_nodup ((List.nodup_finRange n).filter _) hks).2 fun x => ?_
+      simp
+  refine (hp.flatMap_right f).trans ?_
+  rw [List.flatMap_append, show ((List.finRange n).filter (· ∉ ks)).flatMap f = [] from
+    List.flatMap_eq_nil_iff.2 fun j hj => h j (by simpa using hj), List.append_nil]
+
 end PilLean.Utils

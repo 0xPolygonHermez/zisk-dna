@@ -1,6 +1,6 @@
 # Memory
 
-Main reads and writes memory through the memory bus. Two memories hold it, as aligned 8-byte words: Mem the RAM, as a log, and InputData the inputs of the run, which it only reads. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to the memories.
+Main reads and writes memory through the memory bus. Three memories hold it, as aligned 8-byte words: Mem the RAM, as a log; InputData the inputs of the run, and RomData the program's read-only data, which it only reads. The ROM's data rows put the program's data in: read-only words into RomData, read-write words into the RAM. MemAlign and MemAlignByte prove every other access, of 1, 2 or 4 bytes or at an offset in its word, from the words it touches. This page follows a load or a store from Main down to the memories.
 
 ## Mem: The Memory as a Log
 
@@ -18,7 +18,7 @@ Three checks keep the log honest. They are ZisK's, with ZisK's parameters:
 
 Mem's soundness theorem states all three as its spec ([[Zisk.memAir_soundness]]).
 
-The RAM's region, `0xA000_0000` to `0xBFFF_FFFF`, and the inputs' lie apart: every address of Mem is a word of the RAM ([[Zisk.Mem.addr_le]]).
+The RAM's region, `0xA000_0000` to `0xBFFF_FFFF`, the inputs' and the ROM's lie apart: every address of Mem is a word of the RAM ([[Zisk.Mem.addr_le]]).
 
 ### Reads the Log Drops
 
@@ -33,6 +33,20 @@ InputData runs in segments too, on the same continuation bus as Mem. Its message
 {{decl Zisk.ziskSystem_inputs}}
 
 Two of ZisK's features are left out for now: free reads at the region's first word (`is_free_read`, the results of `fcall`s), which here reads 0; and the proof value `enable_input_data`, so the chain is always opened.
+
+## The Program's Data
+
+A program comes with data, in rows of four 64-bit words, as ZisK packs it into its ROM ([[Zisk.DataRow]]): read-only data in the ROM's region, from `0x9000_0000`, and read-write data, the RAM's initial contents. The ROM has a row for each, after the instructions, and the commitment binds them with the program. On the memory bus, a data row pulls its four words at step `MEMORY_INIT_STEP = 3` ([[Zisk.Program.dataMsgs]]): a read-only word as an initialization (`MEMORY_ROM_INIT_OP`), a read-write word as a store. Step 3 is the store of the run's first step, after its loads; the program's first instruction makes no memory access ([[Zisk.Program.Valid]]), so nothing reads memory before the data is there.
+
+A read-write word is a store like Main's: a tree of Mem's writes, which is a single write since the word is aligned. So the RAM's log has the program's data written at step 3.
+
+### RomData: The Read-Only Data
+
+[[Zisk.romDataAir]] is ZisK's `RomData`: the reads of the ROM's region, in groups of rows at one word address. A group starts with an initialization at step 3, which RomData pushes and only the ROM's data rows pull, and every other row of the group repeats its address and value, as a load. One instance establishes that each of its rows either starts a group or repeats the row before it ([[Zisk.romDataAir_segment]]); chained on its own continuation bus, every row repeats an initialization ([[Zisk.ziskSystem_romData]]). The ROM pulls each initialization once, so every read of the ROM's region returns a word of the program's data.
+
+{{decl Zisk.ziskSystem_romData}}
+
+RomData deviates from ZisK in its padding: ZisK cancels padding rows with a lookup of multiplicity `-padding_size`, which a counted bus does not allow, so a padding row has `sel = 0`, reaches no bus, and cannot start a group.
 
 ## MemAlignByte: One Byte
 
@@ -84,7 +98,7 @@ MemAlign's ops pull words that need not be Mem's: an op's pulled word may be pus
 
 - **A load is a tree of reads at its step.** Every byte it returns is a byte of a leaf read, at the same address ([[Zisk.load_tree]]).
 - **A store is a leaf, or one or two writes.** Its leaves are reads at its step (and maybe the next) and writes one or two steps later, holding what the store writes ([[Zisk.store_tree]], [[Zisk.Written]]). A write lands two steps later when the word an op writes is itself unaligned and another op writes it in turn.
-- **Never three.** Two unaligned words side by side cannot both be written: the ops that would write them write a common word at the same step, which Mem cannot hold twice ([[Zisk.pair_absurd]]). This is the only place the trees need the memories' keys, and only for writes ([[Zisk.WriteKeys]]): InputData may hold the same read twice.
+- **Never three.** Two unaligned words side by side cannot both be written: the ops that would write them write a common word at the same step, which Mem cannot hold twice ([[Zisk.pair_absurd]]). This is the only place the trees need the memories' keys, and only for writes ([[Zisk.WriteKeys]]): InputData and RomData may hold the same read twice.
 
 {{decl Zisk.store_tree}}
 
@@ -94,10 +108,10 @@ The bytes of a write follow it through the chain of ops. If a word holds what a 
 
 For the ZisK system, the pieces combine as follows:
 
-- What Main and the relays pull is what the memories and the relays push, up to order, and fewer than `p` messages ([[Zisk.ziskSystem_memMsgPerm]]).
+- What Main, the ROM's data rows and the relays pull is what the memories and the relays push, up to order, and fewer than `p` messages ([[Zisk.ziskSystem_memMsgPerm]]).
 - Each op of MemAlign and MemAlignByte means what its spec says ([[Zisk.ziskSystem_ops]]).
-- So each access Main pulls resolves to a tree whose leaves are the memories' messages, each used once. Their other messages are pulled by ops that only feed each other, and none of them is a write ([[Zisk.ziskSystem_resolve]], by [[PilLean.closed_pulls_no_store]]).
-- The memories' messages are word accesses at byte addresses `8n` with `n < 2²⁹` ([[Zisk.ziskSystem_memLeaf]]), and no two writes share an address and a step ([[Zisk.ziskSystem_memKeys]]).
+- So each access Main or the ROM pulls resolves to a tree whose leaves are the memories' messages, each used once. Their other messages are pulled by ops that only feed each other, and none of them is a write ([[Zisk.ziskSystem_resolve]], by [[PilLean.closed_pulls_no_store]]).
+- Mem's and InputData's messages are word accesses at byte addresses `8n` with `n < 2²⁹` ([[Zisk.ziskSystem_memLeaf]]), and no two writes of the memories share an address and a step ([[Zisk.ziskSystem_memKeys]]): RomData never writes.
 
 {{decl Zisk.ziskSystem_resolve}}
 

@@ -17,6 +17,9 @@ def MAIN_CONTINUATION_BUS_ID : ℕ := 1000
 /-- The bus ID of the memory's continuations. -/
 def MEMORY_CONTINUATION_BUS_ID : ℕ := 11
 
+/-- The bus ID of RomData's continuations. -/
+def ROM_DATA_CONTINUATION_BUS_ID : ℕ := 12
+
 /-- The bus ID of the ROM. -/
 def ROM_BUS_ID : ℕ := 7890
 

@@ -7,12 +7,12 @@
 | Area | In ZisK | In our model |
 |---|---|---|
 | Main | Several instructions per row (`lanes_x_row: 4`), registers (`a_src_reg`, `store_reg`, …), `store_pc`, `m32`, `is_precompiled` | One instruction per row; operands from immediates, memory or the previous result |
-| Memory regions | RAM at `0xA000_0000` with `dual_mem` and lanes, `InputData` (free input, free reads for `fcall`s), `RomData` | The RAM at `0xA000_0000`, 512 MB, no dual mode or lanes; `InputData` at `0x1000_0000`, 2 GB, always enabled, without free reads; no `RomData` |
+| Memory regions | RAM at `0xA000_0000` with `dual_mem` and lanes, `InputData` (free input, free reads for `fcall`s), `RomData` | The RAM at `0xA000_0000`, 512 MB, no dual mode or lanes; `InputData` at `0x1000_0000`, 2 GB, always enabled, without free reads; `RomData` at `0x9000_0000`, 128 MB, always enabled, without lanes |
 | Mem details | Reads can share a step with the access before them | Every access needs a strictly later step |
 | Variants | Read-only and write-only `MemAlignByte`, “Large” instances, `BinaryAddHi`, the lanes of `Binary` and `BinaryAdd`, `FrequentOps` virtual tables | Not modelled |
 | Precompiles | `BigIntAdd`, `ArithEq` and `ArithEq384` (256-bit arithmetic, secp256k1, BN254), `TwistedEdwards`, `Keccakf`, `Sha256f`, `Poseidon` and `Poseidon2`, `Blake2` and `Blake3`, the DMA family, `JumpDest` (EVM) | None |
 
-Of these, the memory regions matter most: a proof about a real program needs `RomData` as well as RAM and `InputData`. `InputData` holds the program's input, which the prover supplies: the theorem says the outputs are those of the run on some input, the one InputData's reads return. `RomData` holds the program's read-only data, so the model must tie its contents to the program, as the ROM does for the instructions. Two parts of `InputData` are still missing: free reads at its first word, which give a program the results of its `fcall`s, and the proof value `enable_input_data`, which lets a proof leave the region out.
+Of these, the memory regions matter most: a proof about a real program needs `RomData` as well as RAM and `InputData`. `InputData` holds the program's input, which the prover supplies: the theorem says the outputs are those of the run on some input, the one InputData's reads return. `RomData` holds the program's read-only data, tied to the program by the ROM's data rows, which the commitment binds with the instructions; they also write the program's read-write data into the RAM. The model asks the program's first instruction to make no memory access, as ZisK's BIOS's does not, since the data is written at the store of the first step. Two parts of `InputData` are still missing: free reads at its first word, which give a program the results of its `fcall`s, and the proof value `enable_input_data`, which lets a proof leave the region out.
 
 ## Gaps in the Framework
 

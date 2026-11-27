@@ -143,12 +143,12 @@ structure Rows (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (m : ℕ)
 /-- Row `t` of the run starts from step `t` of the run. -/
 def RowStarts (N : ℕ) (prog : Program) (I : ℕ → Instance (ZMod p)) (input : ℕ → ℕ) (t : ℕ) :
     Prop :=
-  pcVal (I (t / N)) (t % N) = ((State.step prog)^[t] (State.boot input : State p)).pc ∧
+  pcVal (I (t / N)) (t % N) = ((State.step prog)^[t] (State.boot prog input : State p)).pc ∧
     (prevCVal (I (t / N)) (t % N) 0).val < 2 ^ 32 ∧
     (prevCVal (I (t / N)) (t % N) 1).val < 2 ^ 32 ∧
     limbs (prevCVal (I (t / N)) (t % N) 0) (prevCVal (I (t / N)) (t % N) 1) =
-      ((State.step prog)^[t] (State.boot input : State p)).c ∧
-    ∀ a, ((State.step prog)^[t] (State.boot input : State p)).mem a < 256
+      ((State.step prog)^[t] (State.boot prog input : State p)).c ∧
+    ∀ a, ((State.step prog)^[t] (State.boot prog input : State p)).mem a < 256
 
 section
 variable {N : ℕ} {prog : Program} {publics : ℕ → ZMod p} {m : ℕ} {I : ℕ → Instance (ZMod p)}
@@ -276,34 +276,34 @@ omit [Fact (2 ^ 36 < p)] in
 `next_pc` and result, in 32-bit limbs, with the result stored if the row stores it. -/
 theorem rows_step (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : t < m * N)
     (hs : RowStarts N prog I input t)
-    (hload : LoadsFrom ((State.step prog)^[t] (State.boot input : State p)).mem (I (t / N)) (t % N)) :
+    (hload : LoadsFrom ((State.step prog)^[t] (State.boot prog input : State p)).mem (I (t / N)) (t % N)) :
     (cVal (I (t / N)) (t % N) 0).val < 2 ^ 32 ∧ (cVal (I (t / N)) (t % N) 1).val < 2 ^ 32 ∧
-      (State.step prog)^[t + 1] (State.boot input : State p) =
+      (State.step prog)^[t + 1] (State.boot prog input : State p) =
         ⟨nextPcVal (I (t / N)) (t % N), limbs (cVal (I (t / N)) (t % N) 0) (cVal (I (t / N)) (t % N) 1),
           (prog.at (pcVal (I (t / N)) (t % N))).store
             (limbs (aVal (I (t / N)) (t % N) 0) (aVal (I (t / N)) (t % N) 1))
-            ((State.step prog)^[t] (State.boot input : State p)).mem
+            ((State.step prog)^[t] (State.boot prog input : State p)).mem
             (limbs (cVal (I (t / N)) (t % N) 0) (cVal (I (t / N)) (t % N) 1))⟩ ∧
       (⟨pcVal (I (t / N)) (t % N),
           limbs (prevCVal (I (t / N)) (t % N) 0) (prevCVal (I (t / N)) (t % N) 1),
-          ((State.step prog)^[t] (State.boot input : State p)).mem⟩ : State p).OutputAgrees prog publics ∧
+          ((State.step prog)^[t] (State.boot prog input : State p)).mem⟩ : State p).OutputAgrees prog publics ∧
       limbs (aVal (I (t / N)) (t % N) 0) (aVal (I (t / N)) (t % N) 1) =
-        (prog.at (pcVal (I (t / N)) (t % N))).srcA ((State.step prog)^[t] (State.boot input : State p)).c
-          ((State.step prog)^[t] (State.boot input : State p)).mem ∧
+        (prog.at (pcVal (I (t / N)) (t % N))).srcA ((State.step prog)^[t] (State.boot prog input : State p)).c
+          ((State.step prog)^[t] (State.boot prog input : State p)).mem ∧
       limbs (bVal (I (t / N)) (t % N) 0) (bVal (I (t / N)) (t % N) 1) =
         (prog.at (pcVal (I (t / N)) (t % N))).srcB
           (limbs (aVal (I (t / N)) (t % N) 0) (aVal (I (t / N)) (t % N) 1))
-          ((State.step prog)^[t] (State.boot input : State p)).c
-          ((State.step prog)^[t] (State.boot input : State p)).mem ∧
+          ((State.step prog)^[t] (State.boot prog input : State p)).c
+          ((State.step prog)^[t] (State.boot prog input : State p)).mem ∧
       (aVal (I (t / N)) (t % N) 0).val < 2 ^ 32 ∧ (aVal (I (t / N)) (t % N) 1).val < 2 ^ 32 := by
   obtain ⟨hpc, h0, h1, hc, -⟩ := hs
   have hsm : t / N < m := Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht)
   obtain ⟨c0, c1, e, out, ha, hb, xa0, xa1⟩ :=
     (rows.spec _ hsm).step _ (Nat.mod_lt t hN) h0 h1 _ hload
-  have hσ : (State.step prog)^[t] (State.boot input : State p) =
+  have hσ : (State.step prog)^[t] (State.boot prog input : State p) =
       ⟨pcVal (I (t / N)) (t % N),
         limbs (prevCVal (I (t / N)) (t % N) 0) (prevCVal (I (t / N)) (t % N) 1),
-        ((State.step prog)^[t] (State.boot input : State p)).mem⟩ := by
+        ((State.step prog)^[t] (State.boot prog input : State p)).mem⟩ := by
     ext <;> simp [hpc, hc]
   refine ⟨c0, c1, ?_, ?_, ?_, ?_, xa0, xa1⟩
   · rw [Function.iterate_succ_apply', hσ, e]
@@ -315,13 +315,13 @@ omit [Fact (2 ^ 36 < p)] in
 /-- The row after `t` starts from step `t + 1`. -/
 lemma rows_next (rows : Rows N prog publics m I) (hN : 0 < N) {t : ℕ} (ht : t + 1 < m * N)
     (hs : RowStarts N prog I input t)
-    (hload : LoadsFrom ((State.step prog)^[t] (State.boot input : State p)).mem (I (t / N)) (t % N)) :
+    (hload : LoadsFrom ((State.step prog)^[t] (State.boot prog input : State p)).mem (I (t / N)) (t % N)) :
     RowStarts N prog I input (t + 1) := by
   obtain ⟨c0, c1, e, -⟩ := rows_step rows hN (by omega) hs hload
   have hmem := hs.2.2.2.2
   have hsm : t / N < m := Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm]; omega)
   -- the memory still holds bytes
-  have hmem' : ∀ a, ((State.step prog)^[t + 1] (State.boot input : State p)).mem a < 256 := by
+  have hmem' : ∀ a, ((State.step prog)^[t + 1] (State.boot prog input : State p)).mem a < 256 := by
     intro a
     rw [e]
     simp only [Instr.store]
@@ -614,9 +614,10 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     {Mall A : List (MemAccess (ZMod p × ZMod p))}
     (hAll : ∀ x ∈ Mall, x.addr < 2 ^ 29 ∧ x.step < p)
     (hAM : ∀ x ∈ A, x ∈ Mall) (hMA : ∀ x ∈ Mall, x.step < 2 ^ 39 → x ∈ A)
+    (init : ℕ → ZMod p × ZMod p)
     (hlogOf : (∀ x ∈ Mall, x.write = true → x.step < 2 ^ 39) →
-      ∃ R : List (MemAccess (ZMod p × ZMod p)), A.Perm R ∧
-        LogFrom (fun a => split (load8 (inputMem input) (8 * a))) none R)
+      ∃ R : List (MemAccess (ZMod p × ZMod p)), A.Perm R ∧ LogFrom init none R)
+    (hboot0 : rowAccessesW N (I 0) 0 = [])
     {T : List (Array (ZMod p) × List (Array (ZMod p)))}
     (htree : ∀ e ∈ T, Tree e.1 e.2)
     (hTrow : ∀ e ∈ T, ∃ s < m, ∃ j < N, ∃ y ∈ rowAccessesW N (I s) j, e.1 = accessMsgW y.1 y.2)
@@ -624,11 +625,14 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     (hTfst : (T.map Prod.fst).Nodup)
     (hleaf : ∀ e ∈ T, ∀ ℓ ∈ e.2, ∃ x ∈ Mall, ℓ = accessMsg (toBytes x))
     (hnd : WriteKeys (T.flatMap Prod.snd))
-    (hwrites : ∀ x ∈ Mall, x.write = true → ∃ e ∈ T, accessMsg (toBytes x) ∈ e.2) :
+    (hwrites : ∀ x ∈ Mall, x.write = true → (∃ e ∈ T, accessMsg (toBytes x) ∈ e.2) ∨
+      (x.step = MEMORY_INIT_STEP ∧ x.value = split (load8 (bootMem prog input) (8 * x.addr))))
+    (hinitKeep : ∀ a, (∀ x ∈ Mall, x.write = true → x.addr = a → x.step ≠ MEMORY_INIT_STEP) →
+      init a = split (load8 (bootMem prog input) (8 * a))) :
     (∀ t < m * N, RowStarts N prog I input t ∧
-      LoadsFrom ((State.step prog)^[t] (State.boot input : State p)).mem (I (t / N)) (t % N)) ∧
-    ((State.step prog)^[m * N] (State.boot input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
-    ((State.step prog)^[m * N] (State.boot input : State p)).c = 0 := by
+      LoadsFrom ((State.step prog)^[t] (State.boot prog input : State p)).mem (I (t / N)) (t % N)) ∧
+    ((State.step prog)^[m * N] (State.boot prog input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
+    ((State.step prog)^[m * N] (State.boot prog input : State p)).c = 0 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have hp2 : 2 < p := by omega
   have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAX_STEP_BITS] using hT
@@ -646,8 +650,14 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
       memStepVal N (I (t / N)) (t % N) k = 1 + 4 * t + k := by
     rw [memStepVal, rows.seg _ (hdiv t ht), Nat.div_add_mod']
   -- the memory of the run, and its words
-  set mem : ℕ → ℕ → ℕ := fun t => ((State.step prog)^[t] (State.boot input : State p)).mem with hmemdef
-  set W : ℕ → ℕ → ZMod p × ZMod p := fun t a => split (load8 (mem t) (8 * a)) with hWdef
+  set mem : ℕ → ℕ → ℕ := fun t => ((State.step prog)^[t] (State.boot prog input : State p)).mem with hmemdef
+  set W : ℕ → ℕ → ZMod p × ZMod p :=
+    fun t a => if t = 0 then init a else split (load8 (mem t) (8 * a)) with hWdef
+  have hmem0 : mem 0 = bootMem prog input := rfl
+  -- row 0 makes no access, so it does not store
+  have hsel0 : ¬ (storeMemVal (I 0) 0 + storeIndVal (I 0) 0 = 1) := fun h => by
+    have := mem_rowAccessesW (N := N) (inst := I 0) (j := 0) |>.2 (.inr (.inr ⟨h, rfl⟩))
+    rw [hboot0] at this; exact absurd this (List.not_mem_nil)
   /- The accesses of the rows, and their trees. -/
   -- the row of a tree
   have rowOf : ∀ e ∈ T, ∃ t < m * N, ∃ y ∈ rowAccessesW N (I (t / N)) (t % N),
@@ -803,27 +813,43 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
           · omega
           · omega
         · rw [hxw] at hxr; exact absurd hxr (by simp)
-  -- every write of Mem is a leaf of some row
-  have writeRow (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ Mall) (hxw : x.write = true) :
-      ∃ t < m * N, LeafOf t x := by
-    obtain ⟨e, he, hxl⟩ := hwrites x hx hxw
-    obtain ⟨t, ht, y, hy, hey⟩ := rowOf e he
-    exact ⟨t, ht, e, he, ⟨y, hy, hey⟩, hxl⟩
+  -- row 0 has no trees
+  have noLeaf0 (x : MemAccess (ZMod p × ZMod p)) : ¬ LeafOf 0 x := by
+    rintro ⟨e, -, ⟨y, hy, -⟩, -⟩
+    simp only [Nat.zero_div, Nat.zero_mod, hboot0] at hy
+    exact absurd hy List.not_mem_nil
+  -- every write of the memories is a leaf of some row, or an initialization of the program's data
+  have writeCases (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ Mall) (hxw : x.write = true) :
+      (∃ t < m * N, LeafOf t x) ∨ (x.step = 3 ∧
+        x.value = split (load8 (bootMem prog input) (8 * x.addr))) := by
+    rcases hwrites x hx hxw with ⟨e, he, hxl⟩ | h
+    · obtain ⟨t, ht, y, hy, hey⟩ := rowOf e he
+      exact .inl ⟨t, ht, e, he, ⟨y, hy, hey⟩, hxl⟩
+    · exact .inr h
   -- the leaves are below step `2³⁹`: the log keeps them
   have leafKept (t : ℕ) (ht : t < m * N) (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ Mall)
       (hl : LeafOf t x) : x ∈ A :=
     hMA x hx (by have := (leafWin t ht x hx hl).2.1; omega)
   -- every write of Mem is at a step of the run: Mem's log keeps it
   obtain ⟨R, hperm, hlog⟩ := hlogOf fun x hx hxw => by
-    obtain ⟨t, ht, hl⟩ := writeRow x hx hxw
-    have := (leafWin t ht x hx hl).2.1
-    omega
+    rcases writeCases x hx hxw with ⟨t, ht, hl⟩ | ⟨h3, -⟩
+    · have := (leafWin t ht x hx hl).2.1
+      omega
+    · omega
   /- Row by row. -/
   -- the reads of row `t`: the reads of its trees
   let rd : ℕ → MemAccess (ZMod p × ZMod p) → Prop := fun t y => y ∈ A ∧ y.write = false ∧ LeafOf t y
+  -- after row 0, the words of a row are the run's memory
+  have toSplit (t : ℕ) (hreads : ∀ y, rd t y → y.value = W t y.addr) :
+      ∀ y, rd t y → y.value = split (load8 (mem t) (8 * y.addr)) := by
+    intro y hy
+    rcases Nat.eq_zero_or_pos t with rfl | ht0
+    · exact absurd hy.2.2 (noLeaf0 y)
+    · rw [hreads y hy]; simp [hWdef, ht0.ne']
   -- the reads of a row's trees return its memory: its loads read it
   have readsMem (t : ℕ) (ht : t < m * N) (hmemB : ∀ a, mem t a < 256)
-      (hreads : ∀ y, rd t y → y.value = W t y.addr) (y : MemAccess (ZMod p × ZMod p) × ZMod p)
+      (hreads : ∀ y, rd t y → y.value = split (load8 (mem t) (8 * y.addr)))
+      (y : MemAccess (ZMod p × ZMod p) × ZMod p)
       (hy : y ∈ rowAccessesW N (I (t / N)) (t % N)) (hr : y.1.write = false) :
       ReadsMem (mem t) y := by
     obtain ⟨L, hL⟩ := hrowT _ (hdiv t ht) _ (Nat.mod_lt t hN) y hy
@@ -842,47 +868,55 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     obtain ⟨c0, c1⟩ := gc.1 hc
     exact ⟨hA ▸ ha, c0, c1, by rw [← gn, hnum, hA, hW]⟩
   have rowLoads (t : ℕ) (ht : t < m * N) (hmemB : ∀ a, mem t a < 256)
-      (hreads : ∀ y, rd t y → y.value = W t y.addr) : LoadsFrom (mem t) (I (t / N)) (t % N) :=
+      (hreads : ∀ y, rd t y → y.value = split (load8 (mem t) (8 * y.addr))) :
+      LoadsFrom (mem t) (I (t / N)) (t % N) :=
     loadsFrom_of_reads ((rows.spec _ (hdiv t ht)).reads _ (Nat.mod_lt t hN))
       (readsMem t ht hmemB hreads)
   -- the first row starts from the start of the run
-  have hboot : ∀ a, inputMem input a < 256 := fun a => by
-    unfold inputMem
+  have hboot : ∀ a, bootMem prog input a < 256 := fun a => by
+    unfold bootMem Program.dataByte
     split_ifs
     · exact hin a
-    · norm_num
+    · split
+      · exact Nat.mod_lt _ (by norm_num)
+      · norm_num
   have start : RowStarts N prog I input 0 := by
     simp [RowStarts, rows.startPc, rows.startC 0 (by norm_num), rows.startC 1 (by norm_num),
       State.boot, limbs, hboot]
   -- the rows up to `t` start from their steps, if the reads before `t` read the memory
   have starts (t : ℕ) (ht : t < m * N)
-      (hreads : ∀ t' < t, ∀ y, rd t' y → y.value = W t' y.addr) : RowStarts N prog I input t := by
+      (hreads : ∀ t' < t, ∀ y, rd t' y → y.value = split (load8 (mem t') (8 * y.addr))) :
+      RowStarts N prog I input t := by
     induction t with
     | zero => exact start
     | succ t ih =>
       have hs := ih (by omega) fun t' ht' => hreads t' (by omega)
       exact rows_next rows hN ht hs (rowLoads t (by omega) hs.2.2.2.2 (hreads t (by omega)))
   -- every read of the rows returns its row's memory
-  have hloads := reads_of_rows (fun a => split (load8 (inputMem input) (8 * a))) hperm hlog
-    (m * N) W rd
+  have hloads := reads_of_rows init hperm hlog (m * N) W rd
     (fun t ht y ⟨hyA, hyr, hl⟩ => by
       have hyM := hAM y hyA
       obtain ⟨h1, -, -, h4⟩ := leafWin t ht y hyM hl
       have h4 := h4 hyr
+      have ht0 : 0 < t := Nat.pos_of_ne_zero fun h => noLeaf0 y (h ▸ hl)
       refine ⟨hyA, hyr, h1, h4, fun x hx hxw hxa hxs => ?_⟩
-      obtain ⟨t', ht', hlx⟩ := writeRow x (hAM x hx) hxw
-      obtain ⟨-, g2, g3, -⟩ := leafWin t' ht' x (hAM x hx) hlx
-      have g3 := g3 hxw
-      rcases Nat.lt_trichotomy t' t with h | rfl | h
-      · omega
-      · have := readBefore t' ht x y (hAM x hx) hyM hlx hl hxw hyr; omega
+      rcases writeCases x (hAM x hx) hxw with ⟨t', ht', hlx⟩ | ⟨h3, -⟩
+      · obtain ⟨-, g2, g3, -⟩ := leafWin t' ht' x (hAM x hx) hlx
+        have g3 := g3 hxw
+        rcases Nat.lt_trichotomy t' t with h | rfl | h
+        · omega
+        · have := readBefore t' ht x y (hAM x hx) hyM hlx hl hxw hyr; omega
+        · omega
       · omega)
     (fun x hx hxw => by
-      obtain ⟨t, ht, hl⟩ := writeRow x (hAM x hx) hxw
-      obtain ⟨-, h2, h3, -⟩ := leafWin t ht x (hAM x hx) hl
-      exact ⟨t, ht, h3 hxw, h2⟩)
-    (by intro a; simp [hWdef, hmemdef, State.boot])
-    (fun r hr hreads => by
+      rcases writeCases x (hAM x hx) hxw with ⟨t, ht, hl⟩ | ⟨h3, -⟩
+      · obtain ⟨-, h2, h3, -⟩ := leafWin t ht x (hAM x hx) hl
+        exact ⟨t, ht, h3 hxw, h2⟩
+      · exact ⟨0, Nat.mul_pos hm hN, by omega, by omega⟩)
+    (by intro a; simp [hWdef])
+    (fun r hr hreads₀ => by
+      have hreads : ∀ t ≤ r, ∀ y, rd t y → y.value = split (load8 (mem t) (8 * y.addr)) :=
+        fun t ht => toSplit t (hreads₀ t ht)
       have hs := starts r hr fun t' ht' => hreads t' (by omega)
       have hmemB := hs.2.2.2.2
       obtain ⟨c0, c1, e, -, -, -, xa0, -⟩ := rows_step rows hN hr hs
@@ -893,12 +927,34 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
           (limbs (aVal (I (r / N)) (r % N) 0) (aVal (I (r / N)) (r % N) 1)) (mem r)
           (limbs (cVal (I (r / N)) (r % N) 0) (cVal (I (r / N)) (r % N) 1)) := by
         simp only [hmemdef, e]
+      rcases Nat.eq_zero_or_pos r with rfl | hr0
+      · -- row 0 makes no access: the initializations of the program's data write their words
+        have hmem1 : mem 1 = mem 0 := by
+          simp only [Nat.zero_div, Nat.zero_mod] at hmemE hrr xa0
+          rw [hmemE, store_eq (N := N) (by omega) hrr xa0 (fun x hx => by
+            simp [rowAccesses, hboot0] at hx)]
+          simp only [hsel0, ↓reduceIte]
+        refine ⟨fun x hx hxw h1 h2 => ?_, fun a hno => ?_⟩
+        · rcases writeCases x (hAM x hx) hxw with ⟨t', ht', hl⟩ | ⟨-, hv⟩
+          · obtain ⟨-, -, g3, -⟩ := leafWin t' ht' x (hAM x hx) hl
+            have := g3 hxw
+            obtain rfl : t' = 0 := by omega
+            exact absurd hl (noLeaf0 x)
+          · rw [hv]
+            simp [hWdef, hmem1, hmem0]
+        · have hk := hinitKeep a fun x hx hxw hxa h3 => by
+            unfold MEMORY_INIT_STEP at h3
+            exact hno x (hMA x hx (by omega)) hxw hxa (by omega)
+          simp [hWdef, hmem1, hmem0, hk]
+      have eW (t : ℕ) (ht : 0 < t) : W t = fun a => split (load8 (mem t) (8 * a)) := by
+        funext a; simp [hWdef, ht.ne']
+      rw [eW (r + 1) (by omega), eW r hr0]
       -- a write of the log in row `r`'s window is a leaf of a tree of row `r`'s store
       have writeOf (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ A) (hxw : x.write = true)
           (h1 : 4 * r + 3 ≤ x.step) (h2 : x.step ≤ 4 * r + 5) :
           ∃ e ∈ T, ∃ y ∈ rowAccessesW N (I (r / N)) (r % N), y.1.write = true ∧
             e.1 = accessMsgW y.1 y.2 ∧ accessMsg (toBytes x) ∈ e.2 := by
-        obtain ⟨t', ht', hl⟩ := writeRow x (hAM x hx) hxw
+        obtain ⟨t', ht', hl⟩ := (writeCases x (hAM x hx) hxw).resolve_right fun h => by omega
         obtain ⟨-, g2', g3', -⟩ := leafWin t' ht' x (hAM x hx) hl
         have := g3' hxw
         obtain rfl : t' = r := by omega
@@ -966,7 +1022,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
           show _ = split (load8 (mem (r + 1)) (8 * x.addr))
           rw [hmem1, hA', gn]
         · -- a word it does not write
-          simp only [hWdef, hmem1]
+          simp only [hmem1]
           congr 1
           rw [← hA', show limbs (cVal (I (r / N)) (r % N) 0) (cVal (I (r / N)) (r % N) 1) =
             msgNum (accessMsgW yst.1 yst.2) by rw [gn]]
@@ -996,7 +1052,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
         have hmem1 : mem (r + 1) = mem r := by
           rw [hmemE, store_eq (by omega) hrr xa0 hb]
           simp only [hsel, ↓reduceIte]
-        refine ⟨fun x hx hxw h1 h2 => ?_, fun a _ => by simp only [hWdef, hmem1]⟩
+        refine ⟨fun x hx hxw h1 h2 => ?_, fun a _ => by simp only [hmem1]⟩
         obtain ⟨e', he', y, hy, hyw, -, -⟩ := writeOf x hx hxw h1 h2
         rcases mem_rowAccessesW.1 hy with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨h, rfl⟩
         · simp at hyw
@@ -1004,10 +1060,10 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
         · exact absurd h hsel)
   -- so every row starts from its step, and reads the memory
   have all : ∀ t < m * N, RowStarts N prog I input t ∧
-      LoadsFrom ((State.step prog)^[t] (State.boot input : State p)).mem (I (t / N)) (t % N) := by
+      LoadsFrom ((State.step prog)^[t] (State.boot prog input : State p)).mem (I (t / N)) (t % N) := by
     intro t ht
-    have hs := starts t ht fun t' ht' => hloads t' (by omega)
-    exact ⟨hs, rowLoads t ht hs.2.2.2.2 (hloads t ht)⟩
+    have hs := starts t ht fun t' ht' => toSplit t' (hloads t' (by omega))
+    exact ⟨hs, rowLoads t ht hs.2.2.2.2 (toSplit t (hloads t ht))⟩
   refine ⟨all, ?_⟩
   -- the last row ends the run
   have hlast : m * N - 1 < m * N := by
@@ -1108,6 +1164,131 @@ theorem mainMsgs_nodup (hp40 : 2 ^ 40 < p) {N m : ℕ} (hT : m * N ≤ MAX_STEPS
 end
 
 
+/-! ## The Program's Data
+
+Where the program's data sits in the memory the run starts with: each word of a data row, at its
+address, in the ROM's region or the RAM (`load8_bootMem_data`); and 0 at an address of 8 bytes that
+holds none (`load8_bootMem_noData`).
+-/
+
+section
+variable {prog : Program} {input : ℕ → ℕ}
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A word of a data row of a valid program: at an address of 8 bytes, 64-bit, inside the row's
+region. -/
+lemma rowWord_facts (hprog : prog.Valid p) {d : DataRow} (hd : d ∈ prog.data) {wd : ℕ × ℕ}
+    (hwd : wd ∈ d.words) :
+    wd.1 % 8 = 0 ∧ wd.2 < 2 ^ 64 ∧
+      (d.rom = true → ROM_ADDR ≤ wd.1 ∧ wd.1 + 8 ≤ ROM_ADDR + ROM_SIZE) ∧
+      (d.rom = false → RAM_ADDR ≤ wd.1 ∧ wd.1 + 8 ≤ RAM_ADDR + RAM_SIZE) := by
+  obtain ⟨h8, hreg, h0, h1, h2, h3⟩ := hprog.data d hd
+  simp only [DataRow.words, List.mem_cons, List.not_mem_nil, or_false] at hwd
+  cases hr : d.rom <;> simp only [hr, Bool.false_eq_true, ↓reduceIte] at hreg <;>
+    rcases hwd with rfl | rfl | rfl | rfl <;> simp <;> omega
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A word of a valid program's data: at an address of 8 bytes, 64-bit, inside its row's region. -/
+lemma dataWord_facts (hprog : prog.Valid p) {a v : ℕ} (hw : (a, v) ∈ prog.dataWords) :
+    ∃ d ∈ prog.data, (a, v) ∈ d.words ∧ a % 8 = 0 ∧ v < 2 ^ 64 ∧
+      (d.rom = true → ROM_ADDR ≤ a ∧ a + 8 ≤ ROM_ADDR + ROM_SIZE) ∧
+      (d.rom = false → RAM_ADDR ≤ a ∧ a + 8 ≤ RAM_ADDR + RAM_SIZE) := by
+  obtain ⟨d, hd, hwd⟩ := List.mem_flatMap.1 hw
+  obtain ⟨h8, hreg, h0, h1, h2, h3⟩ := hprog.data d hd
+  refine ⟨d, hd, hwd, ?_⟩
+  simp only [DataRow.words, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hwd
+  cases hr : d.rom <;> simp only [hr, Bool.false_eq_true, ↓reduceIte] at hreg <;>
+    rcases hwd with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    simp <;> omega
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The byte `k` of a word of a valid program's data, at its address plus `k`, is the byte `k` of
+the word: no other word holds it. -/
+lemma dataByte_of_word (hprog : prog.Valid p) {a v : ℕ} (hw : (a, v) ∈ prog.dataWords) {k : ℕ}
+    (hk : k < 8) : prog.dataByte (a + k) = v / 256 ^ k % 256 := by
+  obtain ⟨-, -, -, ha, -⟩ := dataWord_facts hprog hw
+  unfold Program.dataByte
+  cases hf : prog.dataWords.find? (fun x => decide (x.1 ≤ a + k ∧ a + k < x.1 + 8)) with
+  | none =>
+    rw [List.find?_eq_none] at hf
+    exact absurd (by simp; omega) (hf _ hw)
+  | some x =>
+    obtain ⟨b, v'⟩ := x
+    have hx := List.mem_of_find?_eq_some hf
+    have hpx := List.find?_some hf
+    simp only [decide_eq_true_eq] at hpx
+    obtain ⟨-, -, -, hb, -⟩ := dataWord_facts hprog hx
+    obtain rfl : b = a := by omega
+    obtain rfl : v' = v := by
+      have := List.inj_on_of_nodup_map hprog.dataAddr hx hw rfl
+      simp only [Prod.mk.injEq] at this
+      exact this.2
+    simp
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- A byte that no word of a valid program's data holds is 0. -/
+lemma dataByte_of_none (hprog : prog.Valid p) {a k : ℕ} (ha : a % 8 = 0) (hk : k < 8)
+    (hno : ∀ v, (a, v) ∉ prog.dataWords) : prog.dataByte (a + k) = 0 := by
+  unfold Program.dataByte
+  cases hf : prog.dataWords.find? (fun x => decide (x.1 ≤ a + k ∧ a + k < x.1 + 8)) with
+  | none => rfl
+  | some x =>
+    obtain ⟨b, v'⟩ := x
+    have hx := List.mem_of_find?_eq_some hf
+    have hpx := List.find?_some hf
+    simp only [decide_eq_true_eq] at hpx
+    obtain ⟨-, -, -, hb, -⟩ := dataWord_facts hprog hx
+    obtain rfl : b = a := by omega
+    exact absurd hx (hno v')
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The memory the run starts with holds each word of the program's data at its address. -/
+lemma load8_bootMem_data (hprog : prog.Valid p) {a v : ℕ} (hw : (a, v) ∈ prog.dataWords) :
+    load8 (bootMem prog input) a = v := by
+  obtain ⟨d, -, -, -, hv, hrom, hram⟩ := dataWord_facts hprog hw
+  have hreg : INPUT_ADDR + MAX_INPUT_SIZE ≤ a := by
+    cases hr : d.rom
+    · have := hram hr; simp only [RAM_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+    · have := hrom hr; simp only [ROM_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+  rw [load8_eq_bytesN, ← Nat.mod_eq_of_lt (show v < 256 ^ 8 by simpa using hv), ← bytesN_bytes]
+  refine bytesN_congr fun k hk => ?_
+  have : ¬ (INPUT_ADDR ≤ a + k ∧ a + k < INPUT_ADDR + MAX_INPUT_SIZE) := by omega
+  simp only [bootMem, this, ↓reduceIte]
+  exact dataByte_of_word hprog hw hk
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The memory the run starts with holds 0 at an address of 8 bytes, past the input data, that
+holds no word of the program's data. -/
+lemma load8_bootMem_noData (hprog : prog.Valid p) {a : ℕ} (ha : a % 8 = 0)
+    (hreg : INPUT_ADDR + MAX_INPUT_SIZE ≤ a) (hno : ∀ v, (a, v) ∉ prog.dataWords) :
+    load8 (bootMem prog input) a = 0 := by
+  rw [load8_eq_bytesN]
+  refine bytesN_zeros fun k hk => ?_
+  have : ¬ (INPUT_ADDR ≤ a + k ∧ a + k < INPUT_ADDR + MAX_INPUT_SIZE) := by omega
+  simp only [bootMem, this, ↓reduceIte]
+  exact dataByte_of_none hprog ha hk hno
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The messages the ROM pulls are the words of the program's data, each written by its row's
+operation at the store of the first step. -/
+lemma mem_dataMsgs {m : Array (ZMod p)} :
+    m ∈ prog.dataMsgs ↔ ∃ d ∈ prog.data, ∃ wd ∈ d.words, m = d.wordMsg wd := by
+  simp only [Program.dataMsgs, List.mem_flatMap, List.mem_map]
+  constructor
+  · rintro ⟨d, hd, wd, hwd, rfl⟩; exact ⟨d, hd, wd, hwd, rfl⟩
+  · rintro ⟨d, hd, wd, hwd, rfl⟩; exact ⟨d, hd, wd, hwd, rfl⟩
+
+omit [Fact (2 ^ 36 < p)] in
+/-- The fields of the message of a word of data. -/
+@[simp] lemma DataRow.wordMsg_get (d : DataRow) (wd : ℕ × ℕ) :
+    (d.wordMsg (p := p) wd)[0]! = (d.op : ZMod p) ∧ (d.wordMsg (p := p) wd)[1]! = (wd.1 : ZMod p) ∧
+      (d.wordMsg (p := p) wd)[2]! = (MEMORY_INIT_STEP : ZMod p) ∧ (d.wordMsg (p := p) wd)[3]! = 8 ∧
+      (d.wordMsg (p := p) wd)[4]! = ((wd.2 % 2 ^ 32 : ℕ) : ZMod p) ∧
+      (d.wordMsg (p := p) wd)[5]! = ((wd.2 / 2 ^ 32 : ℕ) : ZMod p) := by
+  simp [DataRow.wordMsg]
+
+end
+
 /-! ## What an Accepted Proof Shows -/
 
 /-- **What an accepted proof shows.** If the verifier holding the commitment of a valid program's
@@ -1129,8 +1310,8 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     (accepts :
       (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ n ≤ MAX_STEPS,
-      ((State.step prog)^[n] (State.boot input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
-      ((State.step prog)^[n] (State.boot input : State p)).c = 0 ∧
+      ((State.step prog)^[n] (State.boot prog input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
+      ((State.step prog)^[n] (State.boot prog input : State p)).c = 0 ∧
       OutputsAgree prog publics input n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
         WritesOutput (p := p) prog input k i (publicOutput publics i) := by
@@ -1204,9 +1385,6 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
           · omega
           · simp [Nat.add_mul]
       _ ≤ MAX_STEPS := this
-  -- the memory bus, resolved: each access of a row is a tree of ops down to the memories'
-  -- accesses
-  obtain ⟨T, G, hTf, htree, hMem, hG⟩ := ziskSystem_resolve accepts
   have hpM38 : M * 2 ^ 38 + 2 ^ 40 < p :=
     Nat.lt_of_le_of_lt (Nat.add_le_add_right (Nat.mul_le_mul_left _ (by norm_num)) _) hpM
   have hpM34 : M * 2 ^ 38 + 2 ^ 34 < p :=
@@ -1214,10 +1392,15 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
   have hpM24 : M * 2 ^ 24 + 2 ^ 34 < p := by nlinarith
   have hb := internal_addrs
   have hib := input_internal_addrs
+  have hp2 : 2 < p := by omega
+  -- small numbers are distinct in the field
+  have hne {a b : ℕ} (ha : a < 8) (hb : b < 8) (hab : a ≠ b) : (a : ZMod p) ≠ b :=
+    fun h => hab (natCast_inj (by omega) (by omega) h)
   set Ram := (w.instances (memIndex N M hM prog hprog)).flatMap (Mem.accesses M) with hRam
   set Inp := (w.instances (inputDataIndex N M hM prog hprog)).flatMap (InputData.accesses M)
     with hInp
-  set Mall := Ram ++ Inp with hMall
+  set Rd := (w.instances (romDataIndex N M hM prog hprog)).flatMap (RomData.reads M) with hRd
+  set Mall := Ram ++ Inp ++ Rd with hMall
   -- the RAM's accesses: at its words
   have hRamA : ∀ x ∈ Ram, INTERNAL_BASE_ADDR ≤ x.addr ∧ x.addr ≤ INTERNAL_END_ADDR := by
     intro x hx
@@ -1228,53 +1411,6 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     exact Mem.addr_le hpM34 hM (accepts.1 _ inst hinst) hb' hr i (List.mem_range.1 hi)
   -- the inputs' reads: at its words, and the same value at the same address
   obtain ⟨hInpA, hInpV⟩ := ziskSystem_inputs N M hM prog hprog hpM24 publics w accepts
-  -- the memories' accesses: at word addresses below `2²⁹`, at steps below `p`
-  have hAll : ∀ x ∈ Mall, x.addr < 2 ^ 29 ∧ x.step < p := by
-    intro x hx
-    rcases List.mem_append.1 hx with h | h
-    · obtain ⟨inst, -, hxi⟩ := List.mem_flatMap.1 h
-      obtain ⟨i, -, rfl⟩ := List.mem_map.1 hxi
-      have := hRamA _ h
-      exact ⟨by omega, by simp only [Mem.access, Mem.stepVal]; exact ZMod.val_lt _⟩
-    · obtain ⟨inst, -, hxi⟩ := List.mem_flatMap.1 h
-      obtain ⟨i, -, rfl⟩ := List.mem_map.1 hxi
-      have := hInpA _ h
-      exact ⟨by omega, by simp only [InputData.access]; exact ZMod.val_lt _⟩
-  -- the leaves of the trees are the memories' accesses, no two writes at one address and step
-  have hleafT : ∀ e ∈ T, ∀ ℓ ∈ e.2, ∃ x ∈ Mall, ℓ = accessMsg (toBytes x) := by
-    intro e he ℓ hℓ
-    have := hMem.symm.subset (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, hℓ⟩))
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 this
-    exact ⟨x, hx, rfl⟩
-  have hnd : WriteKeys (T.flatMap Prod.snd) := by
-    have hk := ziskSystem_memKeys (w := w) hpM accepts
-    unfold WriteKeys at hk ⊢
-    have := ((hMem.filter _).map leafKey).nodup_iff.1 hk
-    rw [List.filter_append, List.map_append] at this
-    exact this.sublist (List.sublist_append_left _ _)
-  -- every write of the memories is a leaf of a tree
-  have hwrites : ∀ x ∈ Mall, x.write = true → ∃ e ∈ T, accessMsg (toBytes x) ∈ e.2 := by
-    intro x hx hxw
-    rcases List.mem_append.1 (hMem.subset (List.mem_map_of_mem hx)) with h | h
-    · exact List.mem_flatMap.1 h
-    · exact absurd (by rw [(accessMsg_get x).1, hxw]; rfl) (hG _ h)
-  -- the trees: one per access of a row
-  have hTrow : ∀ e ∈ T, ∃ s < m, ∃ j < N, ∃ y ∈ rowAccessesW N (I s) j,
-      e.1 = accessMsgW y.1 y.2 := by
-    intro e he
-    have := hTf.subset (List.mem_map_of_mem (f := Prod.fst) he)
-    obtain ⟨inst, hinst, hm'⟩ := List.mem_flatMap.1 this
-    obtain ⟨j, hj, hm'⟩ := List.mem_flatMap.1 hm'
-    obtain ⟨y, hy, e'⟩ := List.mem_map.1 hm'
-    exact ⟨_, hlt inst hinst, j, List.mem_range.1 hj, y, huniqI inst hinst ▸ hy, e'.symm⟩
-  have hrowT : ∀ s < m, ∀ j < N, ∀ y ∈ rowAccessesW N (I s) j,
-      ∃ Lt, (accessMsgW y.1 y.2, Lt) ∈ T := by
-    intro s hs j hj y hy
-    have : accessMsgW y.1 y.2 ∈ mainMsgs w := List.mem_flatMap.2 ⟨I s, (hI s hs).1,
-      List.mem_flatMap.2 ⟨j, List.mem_range.2 hj, List.mem_map.2 ⟨y, hy, rfl⟩⟩⟩
-    obtain ⟨e, he, e1⟩ := List.mem_map.1 (hTf.symm.subset this)
-    exact ⟨e.2, by rw [← e1]; exact he⟩
-  have hTfst : (T.map Prod.fst).Nodup := hTf.nodup_iff.2 (mainMsgs_nodup hp hT hperm hmap)
   /- The input: the value the reads of the inputs return at each word, in bytes. -/
   classical
   set word : ℕ → ℕ := fun a =>
@@ -1282,7 +1418,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
   set input : ℕ → ℕ := fun b => word (b / 8) / 256 ^ (b % 8) % 256 with hinput
   have hin : ∀ b, input b < 256 := fun b => Nat.mod_lt _ (by norm_num)
   -- a read of the inputs returns the word of the input at its address
-  have hread : ∀ x ∈ Inp, split (load8 (inputMem input) (8 * x.addr)) = x.value := by
+  have hread : ∀ x ∈ Inp, split (load8 (bootMem prog input) (8 * x.addr)) = x.value := by
     intro x hx
     have hex : ∃ y ∈ Inp, y.addr = x.addr := ⟨x, hx, rfl⟩
     obtain ⟨hy, hya⟩ := hex.choose_spec
@@ -1291,25 +1427,376 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     have hw : word x.addr = limbs x.value.1 x.value.2 := by
       simp only [hword, hex, ↓reduceDIte, hv]
     have hlt : word x.addr < 256 ^ 8 := by rw [hw]; simp only [limbs]; omega
-    have hload : load8 (inputMem input) (8 * x.addr) = word x.addr := by
+    have hload : load8 (bootMem prog input) (8 * x.addr) = word x.addr := by
       rw [load8_eq_bytesN, ← Nat.mod_eq_of_lt hlt, ← bytesN_bytes]
       refine bytesN_congr fun k hk => ?_
       have hreg : INPUT_ADDR ≤ 8 * x.addr + k ∧ 8 * x.addr + k < INPUT_ADDR + MAX_INPUT_SIZE := by
         simp only [INPUT_ADDR, MAX_INPUT_SIZE]; omega
-      simp only [inputMem, hreg, and_self, ↓reduceIte, hinput]
+      simp only [bootMem, hreg, and_self, ↓reduceIte, hinput]
       rw [show (8 * x.addr + k) / 8 = x.addr by omega, show (8 * x.addr + k) % 8 = k by omega]
     rw [hload, hw, split_limbs c0]
-  -- a word of the RAM starts at 0
-  have hzero : ∀ a, INTERNAL_BASE_ADDR ≤ a →
-      split (p := p) (load8 (inputMem input) (8 * a)) = (0, 0) := by
-    intro a ha
-    have : load8 (inputMem input) (8 * a) = 0 := by
-      rw [load8_eq_bytesN]
-      refine bytesN_zeros fun k _ => ?_
-      have hreg : ¬ (INPUT_ADDR ≤ 8 * a + k ∧ 8 * a + k < INPUT_ADDR + MAX_INPUT_SIZE) := by
-        simp only [INPUT_ADDR, MAX_INPUT_SIZE]; omega
-      simp only [inputMem, hreg, ↓reduceIte]
-    simp [this, split]
+  /- The program's data, through the memory bus. -/
+  obtain ⟨hbus, -⟩ := ziskSystem_memMsgPerm accepts
+  obtain ⟨O, -, -, hOpull⟩ := ziskSystem_ops accepts
+  -- Main and the relays pull loads and stores
+  have pullOps : ∀ msg ∈ mainMsgs w ++ relayPulls w publics,
+      msg[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ msg[0]! = (MEMORY_STORE_OP : ZMod p) := by
+    intro msg hmsg
+    rcases List.mem_append.1 hmsg with h | h
+    · obtain ⟨inst, -, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨j, -, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨y, -, rfl⟩ := List.mem_map.1 h
+      rw [(accessMsgW_get y.1 y.2).1]
+      split_ifs <;> simp
+    · obtain ⟨o, -, h⟩ := List.mem_flatMap.1 (hOpull.subset h)
+      exact MemOp.pulls_op o msg h
+  -- an initialization RomData pushes is a word of the program's read-only data
+  have hinitData : ∀ msg ∈ (w.instances (romDataIndex N M hM prog hprog)).flatMap (RomData.msgs M),
+      msg[0]! = (MEMORY_ROM_INIT_OP : ZMod p) →
+      ∃ d ∈ prog.data, d.rom = true ∧ ∃ wd ∈ d.words, msg = d.wordMsg wd := by
+    intro msg hmsg h4
+    have hnot : ¬ (msg[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ msg[0]! = (MEMORY_STORE_OP : ZMod p)) := by
+      rw [h4]; rintro (h | h)
+      · exact hne (a := 4) (b := 1) (by norm_num) (by norm_num) (by norm_num) h
+      · exact hne (a := 4) (b := 2) (by norm_num) (by norm_num) (by norm_num) h
+    have hm' := hbus.symm.subset (List.mem_append_left _ (List.mem_append_right _ hmsg))
+    rcases List.mem_append.1 hm' with h | h
+    · rcases List.mem_append.1 h with h | h
+      · exact absurd (pullOps msg (List.mem_append_left _ h)) hnot
+      · obtain ⟨-, -, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨d, hd, wd, hwd, rfl⟩ := mem_dataMsgs.1 h
+        refine ⟨d, hd, ?_, wd, hwd, rfl⟩
+        cases hr : d.rom
+        · rw [(DataRow.wordMsg_get d wd).1] at h4
+          simp only [DataRow.op, hr, Bool.false_eq_true, ↓reduceIte] at h4
+          exact absurd h4 (hne (by decide) (by decide) (by decide))
+        · rfl
+    · exact absurd (pullOps msg (List.mem_append_right _ h)) hnot
+  -- RomData's loads read words of the program's read-only data
+  have hRdData : ∀ x ∈ Rd, x.write = false ∧ ∃ d ∈ prog.data, d.rom = true ∧ ∃ wd ∈ d.words,
+      8 * x.addr = wd.1 ∧ x.value = split wd.2 := by
+    intro x hx
+    obtain ⟨inst, hinst, hx⟩ := List.mem_flatMap.1 hx
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨hi, -⟩ := List.mem_filter.1 hi
+    obtain ⟨inst', hinst', j, hj, ⟨hac, hsel, -⟩, hentry⟩ :=
+      ziskSystem_romData N M hM prog hprog publics w accepts inst hinst i (List.mem_range.1 hi)
+    have hmsg : RomData.rowMsg inst' j ∈
+        (w.instances (romDataIndex N M hM prog hprog)).flatMap (RomData.msgs M) :=
+      List.mem_flatMap.2 ⟨inst', hinst', List.mem_map.2 ⟨j, List.mem_filter.2
+        ⟨List.mem_range.2 hj, by simp [hsel]⟩, rfl⟩⟩
+    obtain ⟨d, hd, hrom, wd, hwd, e⟩ := hinitData _ hmsg (by
+      simp only [RomData.rowMsg, hac, MEMORY_ROM_INIT_OP]; norm_num)
+    obtain ⟨ha8, -, hreg, -⟩ := rowWord_facts hprog hd hwd
+    have hreg := hreg hrom
+    have e1 : inst'.witness 1 j * 8 = (wd.1 : ZMod p) := by
+      simpa [RomData.rowMsg] using congrArg (·[1]!) e
+    have e3 : inst'.witness 3 j = ((wd.2 % 2 ^ 32 : ℕ) : ZMod p) := by
+      simpa [RomData.rowMsg] using congrArg (·[4]!) e
+    have e4 : inst'.witness 4 j = ((wd.2 / 2 ^ 32 : ℕ) : ZMod p) := by
+      simpa [RomData.rowMsg] using congrArg (·[5]!) e
+    simp only [RomData.entry, Prod.mk.injEq] at hentry
+    obtain ⟨ea, ev0, ev1⟩ := hentry
+    -- the word address: `wd.1 / 8`
+    have h8 : (8 : ZMod p) ≠ 0 := by
+      have := natCast_inj (p := p) (m := 8) (n := 0) (by omega) (by omega)
+      simpa using fun h => absurd (this (by simpa using h)) (by norm_num)
+    have hw1 : inst.witness 1 i = ((wd.1 / 8 : ℕ) : ZMod p) := by
+      refine mul_right_cancel₀ h8 ?_
+      rw [← ea, e1, ← Nat.cast_ofNat (R := ZMod p) (n := 8), ← Nat.cast_mul, Nat.div_mul_cancel
+        (Nat.dvd_of_mod_eq_zero ha8)]
+    refine ⟨rfl, d, hd, hrom, wd, hwd, ?_, ?_⟩
+    · simp only [RomData.read, hw1]
+      rw [ZMod.val_natCast_of_lt (by simp only [ROM_ADDR, ROM_SIZE] at hreg; omega)]
+      omega
+    · simp only [RomData.read, split, ← ev0, ← ev1, e3, e4]
+  -- the memories' accesses: at word addresses below `2²⁹`, at steps below `p`
+  have hAll : ∀ x ∈ Mall, x.addr < 2 ^ 29 ∧ x.step < p := by
+    intro x hx
+    rcases List.mem_append.1 hx with hx | hx
+    · rcases List.mem_append.1 hx with h | h
+      · obtain ⟨inst, -, hxi⟩ := List.mem_flatMap.1 h
+        obtain ⟨i, -, rfl⟩ := List.mem_map.1 hxi
+        have := hRamA _ h
+        exact ⟨by omega, by simp only [Mem.access, Mem.stepVal]; exact ZMod.val_lt _⟩
+      · obtain ⟨inst, -, hxi⟩ := List.mem_flatMap.1 h
+        obtain ⟨i, -, rfl⟩ := List.mem_map.1 hxi
+        have := hInpA _ h
+        exact ⟨by omega, by simp only [InputData.access]; exact ZMod.val_lt _⟩
+    · obtain ⟨-, d, hd, hrom, wd, hwd, ha, -⟩ := hRdData x hx
+      obtain ⟨-, -, hreg, -⟩ := rowWord_facts hprog hd hwd
+      have := hreg hrom
+      obtain ⟨inst, -, hxi⟩ := List.mem_flatMap.1 hx
+      obtain ⟨i, -, rfl⟩ := List.mem_map.1 hxi
+      simp only [ROM_ADDR, ROM_SIZE] at this
+      exact ⟨by omega, by simp only [RomData.read]; exact ZMod.val_lt _⟩
+  /- The trees: Main's, and the ROM's. -/
+  -- the steps of Main's messages are not the step of the initializations
+  have hboot0 : rowAccessesW N (I 0) 0 = [] := by
+    obtain ⟨-, -, -, hAMv, hBMv, hSMv, -, -, -, hBIv, hSIv, -, -⟩ := (rows.spec 0 hm).reads 0 hN
+    have hboot := hprog.boot
+    rw [← rows.startPc] at hboot
+    simp only [Instr.accessesMemory, Bool.or_eq_false_iff] at hboot
+    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hboot
+    rw [List.eq_nil_iff_forall_not_mem]
+    intro y hy
+    rcases mem_rowAccessesW.1 hy with ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩
+    · rw [hAMv, h1] at h; simp at h
+    · rw [hBMv, hBIv, h2, h3] at h; simp at h
+    · rw [hSMv, hSIv, h4, h5] at h; simp at h
+  have mainStep : ∀ msg ∈ mainMsgs w, msg[2]! ≠ (MEMORY_INIT_STEP : ZMod p) := by
+    intro msg hmsg h3
+    obtain ⟨inst, hinst, h⟩ := List.mem_flatMap.1 hmsg
+    obtain ⟨j, hj, h⟩ := List.mem_flatMap.1 h
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
+    rw [(accessMsgW_get y.1 y.2).2.2.1] at h3
+    have hj' := List.mem_range.1 hj
+    have hs := hlt inst hinst
+    have hsn : (inst.airval 1).val * N + j < m * N := by
+      calc (inst.airval 1).val * N + j < (inst.airval 1).val * N + N := by omega
+        _ = ((inst.airval 1).val + 1) * N := by ring
+        _ ≤ m * N := Nat.mul_le_mul_right N hs
+    have hTb : m * N ≤ 2 ^ 36 := by simpa [MAX_STEPS, MAX_STEP_BITS] using hT
+    rcases mem_rowAccessesW.1 hy with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;>
+      simp only [memStepVal] at h3 <;>
+      have := natCast_inj (p := p) (by omega) (by simp [MEMORY_INIT_STEP]; omega) h3 <;>
+      simp only [MEMORY_INIT_STEP] at this
+    · omega
+    · omega
+    · -- the store of the first row: there is none
+      have h0 : (inst.airval 1).val = 0 ∧ j = 0 := by
+        constructor
+        · by_contra h; have := Nat.mul_le_mul_right N (Nat.one_le_iff_ne_zero.2 h); omega
+        · omega
+      have e := huniqI inst hinst
+      rw [h0.1] at e
+      rw [e, h0.2, hboot0] at hy
+      exact absurd hy List.not_mem_nil
+  have romStep : ∀ msg ∈ romPulls w, msg[2]! = (MEMORY_INIT_STEP : ZMod p) := by
+    intro msg hmsg
+    obtain ⟨-, -, h⟩ := List.mem_flatMap.1 hmsg
+    obtain ⟨d, -, wd, -, rfl⟩ := mem_dataMsgs.1 h
+    exact (DataRow.wordMsg_get d wd).2.2.1
+  obtain ⟨T, G, hTf, htree, hMem, hG⟩ := ziskSystem_resolve accepts
+  set Tm := T.filter fun e => decide (e.1[2]! ≠ (MEMORY_INIT_STEP : ZMod p)) with hTm
+  have hTmf : (Tm.map Prod.fst).Perm (mainMsgs w) := by
+    have := hTf.filter (fun msg => decide (msg[2]! ≠ (MEMORY_INIT_STEP : ZMod p)))
+    rw [List.filter_map, List.filter_append,
+      (List.filter_eq_self (l := mainMsgs w)).2 (fun msg hm => by simpa using mainStep msg hm),
+      (List.filter_eq_nil_iff (l := romPulls w)).2 (fun msg hm => by simpa using romStep msg hm),
+      List.append_nil]
+      at this
+    simpa [hTm, Function.comp_def] using this
+  have hTmT : ∀ e ∈ Tm, e ∈ T := fun e he => (List.mem_filter.1 he).1
+  -- the leaves of a tree of loads and stores: the memories' accesses
+  have leafOK : ∀ e ∈ T, (e.1[0]! = (MEMORY_LOAD_OP : ZMod p) ∨
+      e.1[0]! = (MEMORY_STORE_OP : ZMod p)) → ∀ ℓ ∈ e.2,
+      LeafMsg ℓ ∧ ∃ x ∈ Mall, ℓ = accessMsg (toBytes x) := by
+    intro e he hop ℓ hℓ
+    have hops := Tree.leaf_ops (htree e he) hop ℓ hℓ
+    have hmem : ℓ ∈ memMsgs w :=
+      hMem.symm.subset (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, hℓ⟩))
+    obtain ⟨x, hx, rfl⟩ : ∃ x ∈ Mall, ℓ = accessMsg (toBytes x) := by
+      rcases List.mem_append.1 hmem with h | h
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+        exact ⟨x, List.mem_append_left _ hx, rfl⟩
+      · obtain ⟨inst, hinst, h⟩ := List.mem_flatMap.1 h
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
+        obtain ⟨hi, hsel⟩ := List.mem_filter.1 hi
+        have hi' := List.mem_range.1 hi
+        have hac := RomData.eval_bool (accepts.1 _ inst hinst) (x := RomData.addrChange)
+          (by simp [romDataAir]) hi'
+        simp only [RomData.addrChange,
+          Air.eval_witness_cur _ _ (show i < (romDataAir M).N from hi')] at hac
+        rcases hac with h0 | h1
+        · refine ⟨RomData.read inst i, List.mem_append_right _ (List.mem_flatMap.2 ⟨inst, hinst,
+            List.mem_map.2 ⟨i, List.mem_filter.2 ⟨hi, by simpa [h0] using hsel⟩, rfl⟩⟩), ?_⟩
+          simp [RomData.rowMsg, RomData.read, accessMsg, toBytes, h0, MEMORY_LOAD_OP, mul_comm]
+        · exfalso
+          simp only [RomData.rowMsg, h1] at hops
+          norm_num at hops
+          rcases hops with h | h
+          · exact hne (a := 4) (b := 1) (by norm_num) (by norm_num) (by norm_num)
+              (by simpa [MEMORY_LOAD_OP] using h)
+          · exact hne (a := 4) (b := 2) (by norm_num) (by norm_num) (by norm_num)
+              (by simpa [MEMORY_STORE_OP] using h)
+    exact ⟨leafMsg_access (hAll x hx).1, x, hx, rfl⟩
+  have hleafT : ∀ e ∈ Tm, ∀ ℓ ∈ e.2, ∃ x ∈ Mall, ℓ = accessMsg (toBytes x) := by
+    intro e he ℓ hℓ
+    have hmain : e.1 ∈ mainMsgs w := hTmf.subset (List.mem_map_of_mem he)
+    exact (leafOK e (hTmT e he) (pullOps e.1 (List.mem_append_left _ hmain)) ℓ hℓ).2
+  -- no two writes among the leaves at one address and step
+  have hndT : WriteKeys (T.flatMap Prod.snd) := by
+    have hk := ziskSystem_memKeys (w := w) hpM accepts
+    unfold WriteKeys at hk ⊢
+    have := ((hMem.filter _).map leafKey).nodup_iff.1 hk
+    rw [List.filter_append, List.map_append] at this
+    exact this.sublist (List.sublist_append_left _ _)
+  have hsubT : ∀ (l : List (Array (ZMod p) × List (Array (ZMod p)))) (e : Array (ZMod p) ×
+      List (Array (ZMod p))), e ∈ l → e.2.Sublist (l.flatMap Prod.snd) := by
+    intro l
+    induction l with
+    | nil => intro e he; exact absurd he List.not_mem_nil
+    | cons a l ih =>
+      intro e he
+      rw [List.flatMap_cons]
+      rcases List.mem_cons.1 he with rfl | he
+      · exact List.sublist_append_left _ _
+      · exact (ih e he).trans (List.sublist_append_right _ _)
+  have hndTe : ∀ e ∈ T, WriteKeys e.2 := fun e he => hndT.sublist (hsubT T e he)
+  have hnd : WriteKeys (Tm.flatMap Prod.snd) := hndT.sublist ((List.filter_sublist).flatMap _)
+  -- a write of the RAM whose message is a word of the program's read-write data: its
+  -- initialization, at the store of the first step
+  have initFields (x : MemAccess (ZMod p × ZMod p)) (hx : x ∈ Mall) (d : DataRow)
+      (hd : d ∈ prog.data) (wd : ℕ × ℕ) (hwd : wd ∈ d.words)
+      (e : accessMsg (toBytes x) = d.wordMsg wd) :
+      d.rom = false ∧ x.write = true ∧ 8 * x.addr = wd.1 ∧ x.step = MEMORY_INIT_STEP ∧
+        x.value = split (load8 (bootMem prog input) (8 * x.addr)) := by
+    obtain ⟨ha8, hv, hrom, hram⟩ := rowWord_facts hprog hd hwd
+    have e0 := congrArg (·[0]!) e
+    have e1 := congrArg (·[1]!) e
+    have e2 := congrArg (·[2]!) e
+    have e4 := congrArg (·[4]!) e
+    have e5 := congrArg (·[5]!) e
+    simp only [(accessMsg_get x).1, (accessMsg_get x).2.1, (accessMsg_get x).2.2.1,
+      (DataRow.wordMsg_get d wd).1, (DataRow.wordMsg_get d wd).2.1,
+      (DataRow.wordMsg_get d wd).2.2.1] at e0 e1 e2
+    have hxw : x.write = true ∧ d.rom = false := by
+      cases hw : x.write <;> cases hr : d.rom <;>
+        simp only [hw, hr, DataRow.op, Bool.false_eq_true, ↓reduceIte] at e0 <;>
+        first
+        | exact ⟨rfl, rfl⟩
+        | exact absurd e0 (hne (by decide) (by decide) (by decide))
+    have hreg := hram hxw.2
+    simp only [RAM_ADDR, RAM_SIZE] at hreg
+    have ha : 8 * x.addr = wd.1 :=
+      natCast_inj (p := p) (by have := (hAll x hx).1; omega) (by omega) e1
+    have hs : x.step = MEMORY_INIT_STEP :=
+      natCast_inj (p := p) (hAll x hx).2 (by simp [MEMORY_INIT_STEP]; omega) e2
+    refine ⟨hxw.2, hxw.1, ha, hs, ?_⟩
+    rw [ha, load8_bootMem_data hprog
+      (show (wd.1, wd.2) ∈ prog.dataWords from List.mem_flatMap.2 ⟨d, hd, hwd⟩)]
+    simp only [accessMsg, toBytes, DataRow.wordMsg] at e4 e5
+    simp only [split]
+    exact Prod.ext (by simpa using e4) (by simpa using e5)
+  -- the ROM's trees: an initialization is a leaf, and so is a word of the RAM, an aligned store
+  have romTree : ∀ e ∈ T, e.1 ∈ romPulls w → e.2 = [e.1] ∧
+      ∃ d ∈ prog.data, ∃ wd ∈ d.words, e.1 = d.wordMsg wd := by
+    intro e he hrom
+    obtain ⟨-, -, h⟩ := List.mem_flatMap.1 hrom
+    obtain ⟨d, hd, wd, hwd, hde⟩ := mem_dataMsgs.1 h
+    refine ⟨?_, d, hd, wd, hwd, hde⟩
+    obtain ⟨ha8, -, hreg, hreg'⟩ := rowWord_facts hprog hd hwd
+    cases hr : d.rom
+    · -- a word of the RAM: an aligned store of 8 bytes
+      have hreg := hreg' hr
+      simp only [RAM_ADDR, RAM_SIZE] at hreg
+      have h0 : e.1[0]! = (MEMORY_STORE_OP : ZMod p) := by
+        rw [hde, (DataRow.wordMsg_get d wd).1]; simp [DataRow.op, hr]
+      refine aligned_store_leaf hp (htree e he) h0 (by rw [hde]; simp)
+        (fun ℓ hℓ => (leafOK e he (.inr h0) ℓ hℓ).1) (hndTe e he) (k := wd.1 / 8) (by omega) ?_
+      rw [hde, (DataRow.wordMsg_get d wd).2.1, ← Nat.cast_ofNat (R := ZMod p) (n := 8),
+        ← Nat.cast_mul, Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero ha8)]
+    · -- an initialization of the ROM's data: no op pushes it
+      have h0 : e.1[0]! = (MEMORY_ROM_INIT_OP : ZMod p) := by
+        rw [hde, (DataRow.wordMsg_get d wd).1]; simp [DataRow.op, hr]
+      exact Tree.eq_leaf (htree e he) (by rw [h0]; exact hne (by decide) (by decide) (by decide))
+        (by rw [h0]; exact hne (by decide) (by decide) (by decide))
+  -- every write of the memories is a leaf of a Main tree, or an initialization of the RAM
+  have hwrites : ∀ x ∈ Mall, x.write = true → (∃ e ∈ Tm, accessMsg (toBytes x) ∈ e.2) ∨
+      (x.step = MEMORY_INIT_STEP ∧ x.value = split (load8 (bootMem prog input) (8 * x.addr))) := by
+    intro x hx hxw
+    have hxR : x ∈ Ram := by
+      rcases List.mem_append.1 hx with hx | hx
+      · rcases List.mem_append.1 hx with h | h
+        · exact h
+        · exact absurd hxw (by rw [(hInpA x h).1]; simp)
+      · exact absurd hxw (by rw [(hRdData x hx).1]; simp)
+    have hm : accessMsg (toBytes x) ∈ memMsgs w :=
+      List.mem_append_left _ (List.mem_map_of_mem (List.mem_append_left _ hxR))
+    rcases List.mem_append.1 (hMem.subset hm) with h | h
+    · obtain ⟨e, he, hxl⟩ := List.mem_flatMap.1 h
+      by_cases hs : e.1[2]! = (MEMORY_INIT_STEP : ZMod p)
+      · -- a tree of the ROM: the word itself
+        have hrom : e.1 ∈ romPulls w := by
+          rcases List.mem_append.1 (hTf.subset (List.mem_map_of_mem he)) with h' | h'
+          · exact absurd hs (mainStep _ h')
+          · exact h'
+        obtain ⟨hL, d, hd, wd, hwd, hde⟩ := romTree e he hrom
+        rw [hL, List.mem_singleton, hde] at hxl
+        obtain ⟨-, -, -, h3, hv⟩ := initFields x hx d hd wd hwd hxl
+        exact .inr ⟨h3, hv⟩
+      · exact .inl ⟨e, List.mem_filter.2 ⟨he, by simpa using hs⟩, hxl⟩
+    · exact absurd (by rw [(accessMsg_get x).1, hxw]; rfl) (hG _ h)
+  -- the trees: one per access of a row
+  have hTrow : ∀ e ∈ Tm, ∃ s < m, ∃ j < N, ∃ y ∈ rowAccessesW N (I s) j,
+      e.1 = accessMsgW y.1 y.2 := by
+    intro e he
+    have := hTmf.subset (List.mem_map_of_mem (f := Prod.fst) he)
+    obtain ⟨inst, hinst, hm'⟩ := List.mem_flatMap.1 this
+    obtain ⟨j, hj, hm'⟩ := List.mem_flatMap.1 hm'
+    obtain ⟨y, hy, e'⟩ := List.mem_map.1 hm'
+    exact ⟨_, hlt inst hinst, j, List.mem_range.1 hj, y, huniqI inst hinst ▸ hy, e'.symm⟩
+  have hrowT : ∀ s < m, ∀ j < N, ∀ y ∈ rowAccessesW N (I s) j,
+      ∃ Lt, (accessMsgW y.1 y.2, Lt) ∈ Tm := by
+    intro s hs j hj y hy
+    have : accessMsgW y.1 y.2 ∈ mainMsgs w := List.mem_flatMap.2 ⟨I s, (hI s hs).1,
+      List.mem_flatMap.2 ⟨j, List.mem_range.2 hj, List.mem_map.2 ⟨y, hy, rfl⟩⟩⟩
+    obtain ⟨e, he, e1⟩ := List.mem_map.1 (hTmf.symm.subset this)
+    exact ⟨e.2, by rw [← e1]; exact he⟩
+  have hTfst : (Tm.map Prod.fst).Nodup := hTmf.nodup_iff.2 (mainMsgs_nodup hp hT hperm hmap)
+  /- The log: from the input and the read-only data, and an empty RAM. -/
+  set init : ℕ → ZMod p × ZMod p := fun a =>
+    if INTERNAL_BASE_ADDR ≤ a then (0, 0) else split (load8 (bootMem prog input) (8 * a))
+    with hinitdef
+  -- the ROM: there is one, so it pulls the words of the program's data
+  obtain ⟨r, hr⟩ := ziskSystem_rom_instance N M hM prog hprog hN publics w accepts (hI 0 hm).1
+  -- a word of the RAM no initialization writes holds no data
+  have hinitKeep : ∀ a, (∀ x ∈ Mall, x.write = true → x.addr = a → x.step ≠ MEMORY_INIT_STEP) →
+      init a = split (load8 (bootMem prog input) (8 * a)) := by
+    intro a hno
+    by_cases ha : INTERNAL_BASE_ADDR ≤ a
+    · have hra : RAM_ADDR ≤ 8 * a := by rw [hb.1] at ha; simp only [RAM_ADDR]; omega
+      rw [load8_bootMem_noData hprog (by omega)
+        (by simp only [INPUT_ADDR, MAX_INPUT_SIZE, RAM_ADDR] at hra ⊢; omega) fun v hv => ?_]
+      · simp [hinitdef, ha, split]
+      · -- a word of the RAM's data there: its initialization writes it
+        obtain ⟨d, hd, hwd, -, -, hrom, -⟩ := dataWord_facts hprog hv
+        have hpull : d.wordMsg (8 * a, v) ∈ romPulls w :=
+          List.mem_flatMap.2 ⟨r, hr, mem_dataMsgs.2 ⟨d, hd, _, hwd, rfl⟩⟩
+        obtain ⟨e, he, he1⟩ := List.mem_map.1 (hTf.symm.subset (List.mem_append_right _ hpull))
+        obtain ⟨hL, -⟩ := romTree e he (he1 ▸ hpull)
+        have hm : e.1 ∈ memMsgs w :=
+          hMem.symm.subset (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, by simp [hL]⟩))
+        rw [he1] at hm
+        rcases List.mem_append.1 hm with h | h
+        · obtain ⟨x, hx, hxe⟩ := List.mem_map.1 h
+          have hx' : x ∈ Mall := List.mem_append_left _ hx
+          obtain ⟨-, hxw, ha', hs, -⟩ := initFields x hx' d hd _ hwd hxe
+          exact hno x hx' hxw (by simp only at ha'; omega) hs
+        · -- RomData does not store
+          exfalso
+          obtain ⟨inst, hinst, h⟩ := List.mem_flatMap.1 h
+          obtain ⟨i, hi, he'⟩ := List.mem_map.1 h
+          obtain ⟨hi, -⟩ := List.mem_filter.1 hi
+          have hi' := List.mem_range.1 hi
+          have hac := RomData.eval_bool (accepts.1 _ inst hinst) (x := RomData.addrChange)
+            (by simp [romDataAir]) hi'
+          simp only [RomData.addrChange,
+            Air.eval_witness_cur _ _ (show i < (romDataAir M).N from hi')] at hac
+          have e0 := congrArg (·[0]!) he'
+          simp only [RomData.rowMsg, (DataRow.wordMsg_get d (8 * a, v)).1] at e0
+          have hd' : d.rom = false := by
+            cases hr' : d.rom
+            · rfl
+            · have := hrom hr'; simp only [ROM_ADDR, ROM_SIZE, RAM_ADDR] at this hra; omega
+          simp only [DataRow.op, hd', Bool.false_eq_true, ↓reduceIte] at e0
+          rcases hac with h | h <;> rw [h] at e0 <;> norm_num at e0
+          · exact hne (a := 1) (b := 2) (by norm_num) (by norm_num) (by norm_num)
+              (by simpa [MEMORY_STORE_OP] using e0)
+          · exact hne (a := 4) (b := 2) (by norm_num) (by norm_num) (by norm_num)
+              (by simpa [MEMORY_STORE_OP] using e0)
+    · simp [hinitdef, ha]
   -- the RAM's accesses the log keeps
   have hkept : ∀ x ∈ (w.instances (memIndex N M hM prog hprog)).flatMap (Mem.keptAccesses M),
       x ∈ Ram := by
@@ -1320,17 +1807,31 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     have hk' : Mem.Kept inst i := of_decide_eq_true hk
     exact List.mem_flatMap.2 ⟨inst, hinst, List.mem_map.2 ⟨i, List.mem_filter.2 ⟨hi,
       decide_eq_true hk'.1⟩, rfl⟩⟩
-  -- the log: the inputs' reads, sorted, then the RAM's accesses below step `2³⁹`, once its
-  -- writes are
+  -- a load of the ROM's data reads the word there, which the run starts with
+  have hRdInit : ∀ x ∈ Rd, x.write = false ∧ x.value = init x.addr ∧
+      ROM_ADDR ≤ 8 * x.addr ∧ 8 * x.addr + 8 ≤ ROM_ADDR + ROM_SIZE := by
+    intro x hx
+    obtain ⟨hxw, d, hd, hrom, wd, hwd, ha, hv⟩ := hRdData x hx
+    obtain ⟨-, -, hreg, -⟩ := rowWord_facts hprog hd hwd
+    have hreg := hreg hrom
+    have hlow : ¬ INTERNAL_BASE_ADDR ≤ x.addr := by
+      rw [hb.1]; simp only [ROM_ADDR, ROM_SIZE] at hreg; omega
+    refine ⟨hxw, ?_, by omega, by omega⟩
+    simp only [hinitdef, hlow, ↓reduceIte, ha, hv]
+    rw [load8_bootMem_data hprog
+      (show (wd.1, wd.2) ∈ prog.dataWords from List.mem_flatMap.2 ⟨d, hd, hwd⟩)]
+  -- the log: the inputs' reads, sorted, then the ROM's data's, then the RAM's accesses below step
+  -- `2³⁹`, once its writes are
   have hlogOf : (∀ x ∈ Mall, x.write = true → x.step < 2 ^ 39) →
       ∃ R : List (MemAccess (ZMod p × ZMod p)),
-        (Inp.dedup ++ (w.instances (memIndex N M hM prog hprog)).flatMap (Mem.keptAccesses M)).Perm
-          R ∧ LogFrom (fun a => split (load8 (inputMem input) (8 * a))) none R := by
+        (Inp.dedup ++ Rd.dedup ++
+          (w.instances (memIndex N M hM prog hprog)).flatMap (Mem.keptAccesses M)).Perm R ∧
+        LogFrom init none R := by
     intro hwr
     have mem_ram (inst : Instance (ZMod p)) (hinst : inst ∈ w.instances (memIndex N M hM prog hprog))
         (i : ℕ) (hi : i < M) (hs : inst.witness 6 i = 1) : Mem.access inst i ∈ Mall :=
-      List.mem_append_left _ (List.mem_flatMap.2 ⟨inst, hinst, List.mem_map.2
-        ⟨i, List.mem_filter.2 ⟨List.mem_range.2 hi, by simpa using hs⟩, rfl⟩⟩)
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨inst, hinst,
+        List.mem_map.2 ⟨i, List.mem_filter.2 ⟨List.mem_range.2 hi, by simpa using hs⟩, rfl⟩⟩))
     obtain ⟨orderMem, hpermMem, hlog⟩ := ziskSystem_memLog N M hM prog hprog hpM38 publics w
       accepts (fun inst hinst i hi hs => by
         have := (hAll _ (mem_ram inst hinst i hi hs)).1
@@ -1339,11 +1840,13 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
       (fun inst hinst i hi hs hw => by
         have := hwr _ (mem_ram inst hinst i hi hs) (by simp [Mem.access, hw])
         simpa [Mem.access] using this)
+    have hramAddr (z : MemAccess (ZMod p × ZMod p))
+        (hz : z ∈ orderMem.flatMap (Mem.keptAccesses M)) :
+        INTERNAL_BASE_ADDR ≤ z.addr :=
+      (hRamA z (hkept z ((hpermMem.flatMap_right _).symm.subset hz))).1
     -- the RAM's log starts at 0 at every word
-    have hRlog : LogFrom (fun a => split (load8 (inputMem input) (8 * a))) none
-        (orderMem.flatMap (Mem.keptAccesses M)) := by
-      refine hlog.congr_init fun z hz => hzero _ ?_
-      exact (hRamA z (hkept z ((hpermMem.flatMap_right _).symm.subset hz))).1
+    have hRlog : LogFrom init none (orderMem.flatMap (Mem.keptAccesses M)) :=
+      hlog.congr_init fun z hz => by simp [hinitdef, hramAddr z hz]
     -- the inputs' reads, sorted, are a log
     obtain ⟨S, hS, hSs⟩ := exists_sorted Inp.dedup (List.nodup_dedup _) fun x hx y hy ha hs => by
       have hx' := List.mem_dedup.1 hx
@@ -1355,48 +1858,81 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
       obtain ⟨yw, ya, ys, yv⟩ := y
       simp only at hxw hyw ha hs hv
       rw [hxw, hyw, ha, hs, hv]
-    have hSlog : LogFrom (fun a => split (load8 (inputMem input) (8 * a))) none S :=
-      logFrom_of_reads hSs fun z hz => by
-        have hz' := List.mem_dedup.1 (hS.symm.subset hz)
-        exact ⟨(hInpA z hz').1, (hread z hz').symm⟩
-    refine ⟨S ++ orderMem.flatMap (Mem.keptAccesses M), hS.append (hpermMem.flatMap_right _), ?_⟩
+    have hSlog : LogFrom init none S := logFrom_of_reads hSs fun z hz => by
+      have hz' := List.mem_dedup.1 (hS.symm.subset hz)
+      obtain ⟨hzw, -, hza, -⟩ := hInpA z hz'
+      have hlow : ¬ INTERNAL_BASE_ADDR ≤ z.addr := by rw [hb.1, hib.2] at *; omega
+      exact ⟨hzw, by simp only [hinitdef, hlow, ↓reduceIte]; exact (hread z hz').symm⟩
+    -- the ROM's data's reads, sorted, are a log
+    obtain ⟨S', hS', hS's⟩ := exists_sorted Rd.dedup (List.nodup_dedup _) fun x hx y hy ha hs => by
+      obtain ⟨hxw, hxv, -⟩ := hRdInit x (List.mem_dedup.1 hx)
+      obtain ⟨hyw, hyv, -⟩ := hRdInit y (List.mem_dedup.1 hy)
+      obtain ⟨xw, xa, xs, xv⟩ := x
+      obtain ⟨yw, ya, ys, yv⟩ := y
+      simp only at hxw hyw ha hs hxv hyv
+      rw [hxw, hyw, hxv, hyv, ha, hs]
+    have hS'log : LogFrom init none S' := logFrom_of_reads hS's fun z hz => by
+      obtain ⟨hzw, hzv, -⟩ := hRdInit z (List.mem_dedup.1 (hS'.symm.subset hz))
+      exact ⟨hzw, hzv⟩
+    refine ⟨S ++ (S' ++ orderMem.flatMap (Mem.keptAccesses M)), ?_, ?_⟩
+    · rw [List.append_assoc]
+      exact hS.append (hS'.append (hpermMem.flatMap_right _))
+    -- the regions in order: the inputs, the ROM's data, the RAM
+    have hrest : LogFrom init none (S' ++ orderMem.flatMap (Mem.keptAccesses M)) := by
+      rw [logFrom_append]
+      refine ⟨hS'log, ?_⟩
+      cases hl : S'.getLast? with
+      | none => simpa using hRlog
+      | some x =>
+        simp only [Option.some_or]
+        obtain ⟨-, -, -, hx8⟩ := hRdInit x (List.mem_dedup.1 (hS'.symm.subset
+          (List.mem_of_getLast? hl)))
+        exact hRlog.after fun z hz => by
+          have := hramAddr z hz
+          rw [hb.1] at this; simp only [ROM_ADDR, ROM_SIZE] at hx8; omega
     rw [logFrom_append]
     refine ⟨hSlog, ?_⟩
     cases hl : S.getLast? with
-    | none => simpa using hRlog
+    | none => simpa using hrest
     | some x =>
-      -- the inputs lie below the RAM
       simp only [Option.some_or]
       have hx := List.mem_dedup.1 (hS.symm.subset (List.mem_of_getLast? hl))
       have hxa := (hInpA x hx).2.2.1
-      have hlt := input_end_lt_base
-      exact hRlog.after fun z hz => by
-        have := (hRamA z (hkept z ((hpermMem.flatMap_right _).symm.subset hz))).1
-        omega
-  have hAM : ∀ x ∈ Inp.dedup ++ (w.instances (memIndex N M hM prog hprog)).flatMap
+      exact hrest.after fun z hz => by
+        rcases List.mem_append.1 hz with hz | hz
+        · obtain ⟨-, -, hz8, -⟩ := hRdInit z (List.mem_dedup.1 (hS'.symm.subset hz))
+          rw [hib.2] at hxa; simp only [ROM_ADDR] at hz8; omega
+        · have := hramAddr z hz
+          rw [hib.2] at hxa; rw [hb.1] at this; omega
+  have hAM : ∀ x ∈ Inp.dedup ++ Rd.dedup ++ (w.instances (memIndex N M hM prog hprog)).flatMap
       (Mem.keptAccesses M), x ∈ Mall := by
     intro x hx
     rcases List.mem_append.1 hx with h | h
-    · exact List.mem_append_right _ (List.mem_dedup.1 h)
-    · exact List.mem_append_left _ (hkept x h)
+    · rcases List.mem_append.1 h with h | h
+      · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_dedup.1 h))
+      · exact List.mem_append_right _ (List.mem_dedup.1 h)
+    · exact List.mem_append_left _ (List.mem_append_left _ (hkept x h))
   have hMA : ∀ x ∈ Mall, x.step < 2 ^ 39 →
-      x ∈ Inp.dedup ++ (w.instances (memIndex N M hM prog hprog)).flatMap (Mem.keptAccesses M) := by
+      x ∈ Inp.dedup ++ Rd.dedup ++ (w.instances (memIndex N M hM prog hprog)).flatMap
+        (Mem.keptAccesses M) := by
     intro x hx hs
     rcases List.mem_append.1 hx with h | h
-    · obtain ⟨inst, hinst, hx⟩ := List.mem_flatMap.1 h
-      obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨hi, hsel⟩ := List.mem_filter.1 hi
-      exact List.mem_append_right _ (List.mem_flatMap.2 ⟨inst, hinst, List.mem_map.2 ⟨i,
-        List.mem_filter.2 ⟨hi, decide_eq_true (⟨of_decide_eq_true hsel, hs⟩ : Mem.Kept inst i)⟩,
-        rfl⟩⟩)
-    · exact List.mem_append_left _ (List.mem_dedup.2 h)
-  obtain ⟨hrows, hpc, hc⟩ := run_of_rows (input := input) rows hN hm hT hp hin hAll hAM hMA
-    hlogOf htree hTrow hrowT hTfst hleafT hnd hwrites
+    · rcases List.mem_append.1 h with h | h
+      · obtain ⟨inst, hinst, hx⟩ := List.mem_flatMap.1 h
+        obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
+        obtain ⟨hi, hsel⟩ := List.mem_filter.1 hi
+        exact List.mem_append_right _ (List.mem_flatMap.2 ⟨inst, hinst, List.mem_map.2 ⟨i,
+          List.mem_filter.2 ⟨hi, decide_eq_true (⟨of_decide_eq_true hsel, hs⟩ : Mem.Kept inst i)⟩,
+          rfl⟩⟩)
+      · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_dedup.2 h))
+    · exact List.mem_append_left _ (List.mem_append_right _ (List.mem_dedup.2 h))
+  obtain ⟨hrows, hpc, hc⟩ := run_of_rows (input := input) rows hN hm hT hp hin hAll hAM hMA init
+    hlogOf hboot0 (fun e he => htree e (hTmT e he)) hTrow hrowT hTfst hleafT hnd hwrites hinitKeep
   -- the state of step `t`, as row `t` reads it
-  have hσ (t : ℕ) (ht : t < m * N) : (State.step prog)^[t] (State.boot input : State p) =
+  have hσ (t : ℕ) (ht : t < m * N) : (State.step prog)^[t] (State.boot prog input : State p) =
       ⟨pcVal (I (t / N)) (t % N),
         limbs (prevCVal (I (t / N)) (t % N) 0) (prevCVal (I (t / N)) (t % N) 1),
-        ((State.step prog)^[t] (State.boot input : State p)).mem⟩ := by
+        ((State.step prog)^[t] (State.boot prog input : State p)).mem⟩ := by
     obtain ⟨⟨hpc, -, -, hc, -⟩, -⟩ := hrows t ht
     ext <;> simp [hpc, hc]
   refine ⟨input, hin, m * N, hT, hpc, hc, ?_, ?_⟩

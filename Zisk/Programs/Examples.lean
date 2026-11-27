@@ -3,9 +3,13 @@ import Zisk.Programs.Run
 /-!
 # Example Programs
 
-What ZisK proves about some example programs.
+What ZisK proves about some example programs. `sumProg`, `maxProg`, `jumpProg` and `dataProg`
+compute their outputs, and their runs are checked by `decide` (`outputs_of_run`); `dataProg` reads
+its data, read-only and read-write, and writes over the latter. `echoProg` writes words of its
+input, which no run can compute before the input is known, but which every accepted proof pins to
+some input (`outputs_of_pubs`). `loopProg` is only checked to be valid.
 
-Each program ends by writing the other public outputs, 1 to 31, as 0, and jumping to
+Each program ends by writing the public outputs it does not use as 0, and jumping to
 `END_PC_ADDR`, where it stays, with `c = 0`. A program keeps what it needs across instructions in
 memory, as ZisK keeps its registers: the loop keeps its counter and its sum in the RAM.
 -/
@@ -82,8 +86,7 @@ omit [Fact p.Prime] in
 /-- `sumProg` is a valid program Main can run. -/
 lemma sumProg_valid : sumProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
-    (by decide)
-    (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
 /-- Every accepted proof of `sumProg` has public output 0 equal to 5, and the others 0. -/
 theorem sumProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
@@ -116,8 +119,7 @@ omit [Fact p.Prime] in
 /-- `maxProg` is a valid program Main can run. -/
 lemma maxProg_valid : maxProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
-    (by decide)
-    (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
 /-- Every accepted proof of `maxProg` has public output 0 equal to 7, and the others 0: the branch
 is taken. -/
@@ -151,8 +153,7 @@ omit [Fact p.Prime] in
 /-- `jumpProg` is a valid program Main can run. -/
 lemma jumpProg_valid : jumpProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
-    (by decide)
-    (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
 /-- Every accepted proof of `jumpProg` has public output 0 equal to `0x3010`, and the others 0:
 the jump lands where the program computed. -/
@@ -167,13 +168,56 @@ theorem jumpProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     (by unfold ReadsNoInput; decide +kernel)
     (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
 
+/-! ## Data -/
+
+/-- A word of read-only data, `5`, added to a word of read-write data, `37`, in place; the sum is
+written to output 0. The data is the program's: the ROM's region holds the first, the RAM the
+second, when the run starts. The first instruction may not access memory, so the program starts by
+jumping over `END_PC_ADDR`.
+
+```
+0x1000: c = COPYB(0);                                       goto 0x1008
+0x1008: mem[RAM_ADDR] = ADD(mem[RAM_ADDR], mem[ROM_ADDR]);  goto 0x2000
+0x2000: PUBOUT(0, mem[RAM_ADDR])
+
+data:   ROM_ADDR: 5, 0, 0, 0 (read-only);  RAM_ADDR: 37, 0, 0, 0 (read-write)
+```
+-/
+def dataProg : Program := Program.ofList
+  ([(BOOT_ADDR, instr OP_COPYB false .c (.imm 0) 0 8),
+    (0x1008, instr OP_ADD true (.mem RAM_ADDR) (.mem ROM_ADDR) 0 (0x2000 - 0x1008)
+      (store := some RAM_ADDR)),
+    (0x2000, instr OP_PUBOUT true (.imm 0) (.mem RAM_ADDR) 0 4)] ++ epilogue)
+  [⟨ROM_ADDR, true, 5, 0, 0, 0⟩, ⟨RAM_ADDR, false, 37, 0, 0, 0⟩]
+
+omit [Fact p.Prime] in
+/-- `dataProg` is a valid program Main can run. -/
+lemma dataProg_valid : dataProg.Valid p :=
+  Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+
+/-- Every accepted proof of `dataProg` has public output 0 equal to `42`, and the others 0: the
+run starts with the program's data in memory. -/
+theorem dataProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM dataProg dataProg_valid).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM dataProg dataProg_valid).system.Accepts publics w
+        dataProg.romCommitment) :
+    ∀ i < NUM_PUBLIC_OUTPUTS, publicOutput publics i = if i = 0 then 42 else 0 :=
+  outputs_of_run dataProg_valid (by decide) _ (n := 35) (by unfold InRange; decide +kernel)
+    (by unfold ReadsNoInput; decide +kernel)
+    (by decide +kernel) (by unfold PuboutOk; decide +kernel) N M hN hN_max hM hpM publics w accepts
+
 /-! ## A Loop -/
 
 /-- The sum `10 + 9 + ⋯ + 1`, by a loop over a counter `i`, kept in memory with the sum `s`, in the
-first two words of the RAM, written to output 0.
+first two words of the RAM, written to output 0. The first instruction may not access memory, so
+the program starts, like ZisK's BIOS, by jumping over `END_PC_ADDR`.
 
 ```
-0x1000: mem[RAM_ADDR] = COPYB(10);                          goto 0x1010     ; i = 10
+0x1000: c = COPYB(0);                                       goto 0x1008
+0x1008: mem[RAM_ADDR] = COPYB(10);                          goto 0x1010     ; i = 10
 0x1010: mem[RAM_ADDR + 8] = COPYB(0)                                        ; s = 0
 0x1014: mem[RAM_ADDR + 8] = ADD(mem[RAM_ADDR + 8], mem[RAM_ADDR])           ; s = s + i
 0x1018: mem[RAM_ADDR] = ADD(mem[RAM_ADDR], 2^64 - 1)                        ; i = i - 1
@@ -182,7 +226,8 @@ first two words of the RAM, written to output 0.
 ```
 -/
 def loopProg : Program := Program.ofList <|
-  [(BOOT_ADDR, instr OP_COPYB false .c (.imm 10) 0 0x10 (store := some RAM_ADDR)),
+  [(BOOT_ADDR, instr OP_COPYB false .c (.imm 0) 0 8),
+    (0x1008, instr OP_COPYB false .c (.imm 10) 0 8 (store := some RAM_ADDR)),
     (0x1010, instr OP_COPYB false .c (.imm 0) 0 4 (store := some (RAM_ADDR + 8))),
     (0x1014, instr OP_ADD true (.mem (RAM_ADDR + 8)) (.mem RAM_ADDR) 0 4
       (store := some (RAM_ADDR + 8))),
@@ -194,11 +239,80 @@ omit [Fact p.Prime] in
 /-- `loopProg` is a valid program Main can run. -/
 lemma loopProg_valid : loopProg.Valid p :=
   Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
-    (by decide)
-    (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
 -- `loopProg_outputs`, that its public output 0 is `55`, is left out for now: checking its 65 steps
 -- by `decide +kernel` evaluates `opResult` at each, which dispatches over every modelled
 -- operation, and since the divisions it takes more than ten minutes.
+
+/-! ## Echoing the Input -/
+
+/-- The first two words of the input, written to outputs 0 and 1, and the others as 0. As in ZisK,
+the input's words start at `INPUT_ADDR + 8`: the region's first word is the free input. The first
+instruction may not access memory, so the program starts by jumping over `END_PC_ADDR`.
+
+```
+0x1000: c = COPYB(0);                     goto 0x1008
+0x1008: PUBOUT(0, mem[INPUT_ADDR + 8])
+0x100c: PUBOUT(1, mem[INPUT_ADDR + 16]);  goto 0x2000
+0x2000: PUBOUT(2, 0) … PUBOUT(31, 0);     goto END_PC_ADDR
+```
+-/
+def echoProg : Program := Program.ofList <|
+  [(BOOT_ADDR, instr OP_COPYB false .c (.imm 0) 0 8),
+    (0x1008, instr OP_PUBOUT true (.imm 0) (.mem (INPUT_ADDR + 8)) 0 4),
+    (0x100c, instr OP_PUBOUT true (.imm 1) (.mem (INPUT_ADDR + 16)) 0 (0x2000 - 0x100c))] ++
+  (List.range 30).map (fun j => (0x2000 + 4 * j, instr OP_PUBOUT true (.imm (j + 2)) (.imm 0) 0 4)) ++
+  [jumpToEnd (0x2000 + 4 * 30), halt]
+
+omit [Fact p.Prime] in
+/-- `echoProg` is a valid program Main can run. -/
+lemma echoProg_valid : echoProg.Valid p :=
+  Program.valid_of_check (by have := (Fact.out : 2 ^ 36 < p); omega) (by decide) (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+
+/-- Every accepted proof of `echoProg` shows, for some input: public outputs 0 and 1 are the first
+two words of the input, and the others 0. -/
+theorem echoProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
+    (hM : 0 < M) (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hM echoProg echoProg_valid).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM echoProg echoProg_valid).system.Accepts publics w
+        echoProg.romCommitment) :
+    ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧
+      publicOutput publics 0 = load8 input (INPUT_ADDR + 8) ∧
+      publicOutput publics 1 = load8 input (INPUT_ADDR + 16) ∧
+      ∀ i, 2 ≤ i → i < NUM_PUBLIC_OUTPUTS → publicOutput publics i = 0 := by
+  obtain ⟨input, hin, h⟩ := outputs_of_pubs echoProg_valid (by decide) (by decide) N M hN hN_max hM
+    hpM publics w accepts
+  -- which `PUBOUT` writes each index, and what
+  have h0 : ∀ r < echoProg.size, (echoProg.instr r).external = true →
+      (echoProg.instr r).op = OP_PUBOUT → (echoProg.instr r).aImm = 0 →
+      (echoProg.instr r).bSrcImm = false ∧ (echoProg.instr r).bImm = INPUT_ADDR + 8 := by
+    decide
+  have h1 : ∀ r < echoProg.size, (echoProg.instr r).external = true →
+      (echoProg.instr r).op = OP_PUBOUT → (echoProg.instr r).aImm = 1 →
+      (echoProg.instr r).bSrcImm = false ∧ (echoProg.instr r).bImm = INPUT_ADDR + 16 := by
+    decide
+  have h2 : ∀ r < echoProg.size, (echoProg.instr r).external = true →
+      (echoProg.instr r).op = OP_PUBOUT → 2 ≤ (echoProg.instr r).aImm →
+      (echoProg.instr r).bSrcImm = true ∧ (echoProg.instr r).bImm = 0 := by
+    decide
+  -- a word of the input, read from its region
+  have word (k : ℕ) (hk : k = 8 ∨ k = 16) :
+      load8 (inputMem input) ((INPUT_ADDR + k) % 2 ^ 32) = load8 input (INPUT_ADDR + k) := by
+    rcases hk with rfl | rfl
+    · rw [Nat.mod_eq_of_lt (by decide)]; exact load8_inputMem (by decide)
+    · rw [Nat.mod_eq_of_lt (by decide)]; exact load8_inputMem (by decide)
+  refine ⟨input, hin, ?_, ?_, fun i hi2 hi => ?_⟩
+  · obtain ⟨r, hr, he, hop, ha, hv⟩ := h 0 (by decide)
+    obtain ⟨hb, hb'⟩ := h0 r hr he hop ha
+    simp only [hv, Instr.pubValue, hb, hb', Bool.false_eq_true, ↓reduceIte, word 8 (.inl rfl)]
+  · obtain ⟨r, hr, he, hop, ha, hv⟩ := h 1 (by decide)
+    obtain ⟨hb, hb'⟩ := h1 r hr he hop ha
+    simp only [hv, Instr.pubValue, hb, hb', Bool.false_eq_true, ↓reduceIte, word 16 (.inr rfl)]
+  · obtain ⟨r, hr, he, hop, ha, hv⟩ := h i hi
+    obtain ⟨hb, hb'⟩ := h2 r hr he hop (ha ▸ hi2)
+    simp only [hv, Instr.pubValue, hb, hb', ↓reduceIte]
 
 end Zisk.Programs

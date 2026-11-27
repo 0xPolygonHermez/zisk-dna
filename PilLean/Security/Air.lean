@@ -181,17 +181,20 @@ theorem Air.soundness_of_cached_nil {channels : Channels F} {air : Air} {rank : 
 /-- What an AIR declares on its counted buses, the buses whose meaning comes from counting their
 messages rather than from a predicate (`Channel.counted`): on each, what its instances push and
 pull, and the proof that they do. -/
-structure Ledger (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) (air : Air) where
+structure Ledger (F : Type) [CommRing F] [DecidableEq F] (channels : Channels F) (air : Air)
+    (commitment : Commitment := fun _ _ => 0) where
   /-- The counted buses. -/
   buses : List ℕ := []
   /-- The messages an instance pushes on each counted bus. -/
   pushes : ℕ → (ℕ → F) → Instance F → List (Array F) := fun _ _ _ => []
   /-- The messages an instance pulls from each counted bus. -/
   pulls : ℕ → (ℕ → F) → Instance F → List (Array F) := fun _ _ _ => []
-  /-- On each counted bus, an instance whose constraints and guarantees hold has multiplicities
-  `0`, `1` and `-1` only, and pushes and pulls there what `pushes` and `pulls` say, up to order. -/
+  /-- On each counted bus, an instance whose constraints and guarantees hold, and that opens the
+  commitment, has multiplicities `0`, `1` and `-1` only, and pushes and pulls there what `pushes`
+  and `pulls` say, up to order. -/
   holds : ∀ bus ∈ buses, ∀ (publics : ℕ → F) (inst : Instance F),
-      air.ConstraintsHold publics inst → air.Guarantees channels publics inst →
+      air.ConstraintsHold publics inst → air.Opens commitment inst →
+      air.Guarantees channels publics inst →
       UnitMultsOn bus (air.interactions publics inst) ∧
       (pushesOn bus (air.interactions publics inst)).Perm (pushes bus publics inst) ∧
       (pullsOn bus (air.interactions publics inst)).Perm (pulls bus publics inst) := by
@@ -213,7 +216,7 @@ structure FormalAir (F : Type) [CommRing F] [DecidableEq F] (channels : Channels
   /-- The soundness proof of the AIR for every appropriate rank. -/
   soundness : ∀ rank, ranks rank → air.Soundness channels rank Spec commitment
   /-- What it pushes and pulls on its counted buses. -/
-  ledger : Ledger F channels air := {}
+  ledger : Ledger F channels air commitment := {}
 
 namespace FormalAir
 

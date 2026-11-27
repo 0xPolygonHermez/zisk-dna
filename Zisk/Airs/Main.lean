@@ -1484,6 +1484,6 @@ def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p)) {commit
     buses := [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID]
     pushes := Main.pushes N
     pulls := Main.pulls N
-    holds _ hbus _ _ hc hg := mainAir_ledger h_rom hprog hbus hc hg }
+    holds _ hbus _ _ hc _ hg := mainAir_ledger h_rom hprog hbus hc hg }
 
 end Zisk

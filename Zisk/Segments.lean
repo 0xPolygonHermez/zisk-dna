@@ -94,7 +94,8 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MAIN_CONTINUATION_BUS_ID
         publics inst = [] :=
     fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide) (absurd · hj)
-      (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) publics
+      (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
+      (fun _ => by decide) publics
   have epush : w.pushed publics MAIN_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
         MAIN_CONTINUATION_BUS_ID publics) =
@@ -105,7 +106,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
         [segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0)] := by
       simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-        Mem.memoryStart, InputData.inputStart, publicOutputTerm, segStartMsg, System.globalEnv,
+        Mem.memoryStart, InputData.inputStart, RomData.romDataStart, ROM_DATA_CONTINUATION_BUS_ID, publicOutputTerm, segStartMsg, System.globalEnv,
         one_ne.symm,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
@@ -127,7 +128,7 @@ theorem ziskSystem_segments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : p
         [segEndMsg ((END_PC_ADDR : ZMod p), 0, 0)] := by
       simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-        Mem.memoryStart, InputData.inputStart, publicOutputTerm, segEndMsg, System.globalEnv, one_ne,
+        Mem.memoryStart, InputData.inputStart, RomData.romDataStart, ROM_DATA_CONTINUATION_BUS_ID, publicOutputTerm, segEndMsg, System.globalEnv, one_ne,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hM prog hprog).formal
         (mainIndex N M hM prog hprog)).ledgerPulls MAIN_CONTINUATION_BUS_ID publics =
@@ -362,20 +363,21 @@ theorem ziskSystem_contCounts (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog :
       ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls MEMORY_CONTINUATION_BUS_ID
         publics inst = [] :=
     fun j hj hj' => ziskSystem_ledger_eq_nil N M hM prog hprog j (absurd · hj) (fun _ => by decide)
-      (fun _ => by decide) (fun _ => by decide) (absurd · hj') publics
+      (fun _ => by decide) (fun _ => by decide) (absurd · hj') (fun _ => by decide)
+      (fun _ => by decide) publics
   have hg1 : pushesOn MEMORY_CONTINUATION_BUS_ID
       ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
       [contMsg BASE_ADDRESS 0 (1, (INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0),
         contMsg INPUT_BASE_ADDRESS 0 (1, (INPUT_INTERNAL_BASE_ADDR : ZMod p), 0, 0, 0)] := by
     simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
       Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-      Mem.memoryStart, InputData.inputStart, publicOutputTerm, contMsg, System.globalEnv,
+      Mem.memoryStart, InputData.inputStart, RomData.romDataStart, ROM_DATA_CONTINUATION_BUS_ID, publicOutputTerm, contMsg, System.globalEnv,
       MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
   have hg2 : pullsOn MEMORY_CONTINUATION_BUS_ID
       ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) = [] := by
     simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
       Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
-      Mem.memoryStart, InputData.inputStart, publicOutputTerm, one_ne, MAIN_CONTINUATION_BUS_ID,
+      Mem.memoryStart, InputData.inputStart, RomData.romDataStart, ROM_DATA_CONTINUATION_BUS_ID, publicOutputTerm, one_ne, MAIN_CONTINUATION_BUS_ID,
       MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
   have hlm : ((ziskSystem (p := p) N M hM prog hprog).formal
       (memIndex N M hM prog hprog)).ledgerPushes MEMORY_CONTINUATION_BUS_ID publics = fun inst =>
@@ -829,5 +831,200 @@ theorem ziskSystem_inputs (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
     refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨inst, hperm.subset hinst, ?_⟩)
     exact List.mem_map.2 ⟨i, List.mem_range.2 hi, rfl⟩
   exact InputData.same_value hch (hin x hx) (hin y hy) hxy
+
+/-! ## The ROM's Data -/
+
+/-- `[k, is_first, addr, ...value]`: RomData segment `k` starts with `b`: whether it is the first,
+and the address and value of the row before it. -/
+def romDataMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
+  #[(k : ZMod p), b.1, b.2.1, b.2.2.1, b.2.2.2]
+
+/-- The RomData segments of an accepted proof form one chain: its RomData instances are numbered
+`0, …, n - 1`, one each; segment 0 is the first; and each other starts where the one before ended,
+its address and value. -/
+theorem ziskSystem_romDataSegments (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
+    ∃ n, 0 < n ∧
+      (∀ inst ∈ w.instances (romDataIndex N M hM prog hprog), (inst.airval 0).val < n) ∧
+      (∀ k < n, ∃ inst ∈ w.instances (romDataIndex N M hM prog hprog), (inst.airval 0).val = k) ∧
+      (∀ k, (w.instances (romDataIndex N M hM prog hprog)).countP
+        (fun inst => (inst.airval 0).val = k) ≤ 1) ∧
+      (∀ inst ∈ w.instances (romDataIndex N M hM prog hprog), (inst.airval 0).val = 0 →
+        inst.airval 1 = 1) ∧
+      (∀ i ∈ w.instances (romDataIndex N M hM prog hprog),
+        ∀ j ∈ w.instances (romDataIndex N M hM prog hprog),
+        (j.airval 0).val = (i.airval 0).val + 1 →
+        j.airval 5 = i.airval 8 ∧ j.airval 3 = i.airval 6 ∧ j.airval 4 = i.airval 7) := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  set L := w.instances (romDataIndex N M hM prog hprog) with hL
+  have one_ne := one_ne_neg_one (p := p) (by omega)
+  have hseg : ∀ inst ∈ L, (inst.airval 0).val ≤ p - 1 := by
+    intro inst _
+    have := ZMod.val_lt (inst.airval 0)
+    omega
+  -- by the ledgers, only RomData pushes and pulls on its continuation bus
+  have hother : ∀ j, j ≠ romDataIndex N M hM prog hprog → ∀ inst,
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPushes ROM_DATA_CONTINUATION_BUS_ID
+        publics inst = [] ∧
+      ((ziskSystem (p := p) N M hM prog hprog).formal j).ledgerPulls ROM_DATA_CONTINUATION_BUS_ID
+        publics inst = [] :=
+    fun j hj => ziskSystem_ledger_eq_nil N M hM prog hprog j (fun _ => by decide)
+      (fun _ => by decide) (fun _ => by decide) (fun _ => by decide) (fun _ => by decide)
+      (fun _ => by decide) (absurd · hj) publics
+  have hg1 : pushesOn ROM_DATA_CONTINUATION_BUS_ID
+      ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) =
+      [romDataMsg 0 (1, 0, 0, 0)] := by
+    simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+      Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+      Mem.memoryStart, InputData.inputStart, RomData.romDataStart, publicOutputTerm, romDataMsg,
+      System.globalEnv, MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID,
+      ROM_DATA_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
+  have hg2 : pullsOn ROM_DATA_CONTINUATION_BUS_ID
+      ((ziskSystem (p := p) N M hM prog hprog).system.globalInteractions publics) = [] := by
+    simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
+      Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
+      Mem.memoryStart, InputData.inputStart, RomData.romDataStart, publicOutputTerm, one_ne,
+      MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, ROM_DATA_CONTINUATION_BUS_ID,
+      OPERATION_BUS_ID]
+  -- what each instance pulls and pushes
+  have hpull (inst : Instance (ZMod p)) :
+      (RomData.pullStart.eval ((romDataAir M).env publics inst) 0).msg =
+        romDataMsg (inst.airval 0).val (inst.airval 1, inst.airval 5, inst.airval 3, inst.airval 4) := by
+    simp [BusTerm.eval, RomData.pullStart, romDataMsg, RomData.segmentId, RomData.isFirst,
+      RomData.previousSegmentAddr, RomData.previousSegmentValue]
+  have hpush (inst : Instance (ZMod p)) :
+      (RomData.pushEnd.eval ((romDataAir M).env publics inst) 0).msg =
+        romDataMsg ((inst.airval 0).val + 1) (0, inst.airval 8, inst.airval 6, inst.airval 7) := by
+    simp [BusTerm.eval, RomData.pushEnd, romDataMsg, RomData.segmentId, RomData.segmentLastAddr,
+      RomData.segmentLastValue]
+  have hl1 : ((ziskSystem (p := p) N M hM prog hprog).formal
+      (romDataIndex N M hM prog hprog)).ledgerPushes ROM_DATA_CONTINUATION_BUS_ID publics =
+      fun inst => if inst.airval 2 = 1 then [] else
+        [romDataMsg ((inst.airval 0).val + 1) (0, inst.airval 8, inst.airval 6, inst.airval 7)] := by
+    funext inst
+    by_cases h : inst.airval 2 = 1 <;>
+      simp [FormalAir.ledgerPushes, (ziskSystem_formal_romData N M hM prog hprog).1,
+        (ziskSystem_formal_romData N M hM prog hprog).2.1, RomData.pushes, h, hpush,
+        MEMORY_BUS_ID, ROM_DATA_CONTINUATION_BUS_ID]
+  have hl2 : ((ziskSystem (p := p) N M hM prog hprog).formal
+      (romDataIndex N M hM prog hprog)).ledgerPulls ROM_DATA_CONTINUATION_BUS_ID publics =
+      fun inst =>
+        [romDataMsg (inst.airval 0).val (inst.airval 1, inst.airval 5, inst.airval 3, inst.airval 4)] := by
+    funext inst
+    simp [FormalAir.ledgerPulls, (ziskSystem_formal_romData N M hM prog hprog).1,
+      (ziskSystem_formal_romData N M hM prog hprog).2.2, RomData.pulls, hpull]
+  have epush : w.pushed publics ROM_DATA_CONTINUATION_BUS_ID (fun k =>
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPushes
+        ROM_DATA_CONTINUATION_BUS_ID publics) =
+      romDataMsg 0 (1, 0, 0, 0) :: L.flatMap fun inst => if inst.airval 2 = 1 then [] else
+        [romDataMsg ((inst.airval 0).val + 1) (0, inst.airval 8, inst.airval 6, inst.airval 7)] := by
+    rw [System.Witness.pushed_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).1, hg1, hl1]
+    rfl
+  have epull : w.pulled publics ROM_DATA_CONTINUATION_BUS_ID (fun k =>
+      ((ziskSystem (p := p) N M hM prog hprog).formal k).ledgerPulls
+        ROM_DATA_CONTINUATION_BUS_ID publics) =
+      L.flatMap fun inst =>
+        [romDataMsg (inst.airval 0).val (inst.airval 1, inst.airval 5, inst.airval 3, inst.airval 4)] := by
+    rw [System.Witness.pulled_eq_single _ _ _ _ _ fun j hj inst => (hother j hj inst).2, hg2, hl2,
+      List.nil_append]
+  obtain ⟨h, hlen⟩ := ziskSystem_matched accepts (bus := ROM_DATA_CONTINUATION_BUS_ID) (by simp)
+  rw [epush, epull] at h
+  rw [epull] at hlen
+  have hcount : ∀ m : Array (ZMod p),
+      (if romDataMsg 0 (1, 0, 0, 0) = m then 1 else 0) +
+          L.countP (fun inst => decide (inst.airval 2 = 1) = false ∧
+            romDataMsg ((inst.airval 0).val + 1) (0, inst.airval 8, inst.airval 6, inst.airval 7) =
+              m) =
+        L.countP (fun inst =>
+          romDataMsg (inst.airval 0).val (inst.airval 1, inst.airval 5, inst.airval 3,
+            inst.airval 4) = m) := by
+    intro m
+    have hc := h.count_eq m
+    simp only [List.count_cons, count_flatMap_ite, count_flatMap_single, beq_iff_eq] at hc
+    split_ifs at hc ⊢ <;> omega
+  have hinj : ∀ k ≤ p - 1, ∀ k' ≤ p - 1, ∀ b b' : ZMod p × ZMod p × ZMod p × ZMod p,
+      romDataMsg k b = romDataMsg k' b' → k = k' ∧ b = b' := by
+    intro k hk k' hk' b b' h
+    simp only [romDataMsg, Array.mk.injEq, List.cons.injEq, and_true] at h
+    obtain ⟨h1, h2, h3, h4, h5⟩ := h
+    exact ⟨natCast_inj (by omega) (by omega) h1, Prod.ext h2 (Prod.ext h3 (Prod.ext h4 h5))⟩
+  have hwrap : ∀ b : ZMod p × ZMod p × ZMod p × ZMod p,
+      romDataMsg (p - 1 + 1) b = romDataMsg 0 b := by
+    intro b
+    have : p - 1 + 1 = p := by omega
+    simp [romDataMsg, this]
+  obtain ⟨n, hn0, hlt, hex, huniq, h0, hlink, -⟩ := chain_of_counts_mod L (p - 1)
+    (fun inst => (inst.airval 0).val) (fun inst => decide (inst.airval 2 = 1))
+    (fun inst => (inst.airval 1, inst.airval 5, inst.airval 3, inst.airval 4))
+    (fun inst => (0, inst.airval 8, inst.airval 6, inst.airval 7))
+    romDataMsg _ _ (1, 0, 0, 0) hseg (by rw [length_flatMap_single] at hlen; omega) hinj hwrap
+    (fun _ _ => rfl) (fun _ _ => rfl) hcount
+  refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_⟩
+  · have := h0 inst hinst hs
+    simp only [Prod.ext_iff] at this
+    exact this.1
+  · have := (hlink i hi j hj hs).2
+    simp only [Prod.ext_iff] at this
+    exact this.2
+
+/-- **The ROM's data, read.** In an accepted proof, every row of every RomData instance repeats an
+initialization: a row of some RomData instance at `MEMORY_INIT_STEP`, with `addr_change = 1` and
+`sel = 1`, and the same address and value. -/
+theorem ziskSystem_romData (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (accepts :
+      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
+    ∀ inst ∈ w.instances (romDataIndex N M hM prog hprog), ∀ i < M,
+      ∃ inst' ∈ w.instances (romDataIndex N M hM prog hprog), ∃ j < M,
+        RomData.IsInit inst' j ∧ RomData.entry inst' j = RomData.entry inst i := by
+  set L := w.instances (romDataIndex N M hM prog hprog) with hL
+  obtain ⟨n, -, hlt, hex, huniq, h0, hlink⟩ :=
+    ziskSystem_romDataSegments N M hM prog hprog publics w accepts
+  obtain ⟨order, hperm, hmap⟩ :=
+    exists_perm_of_segments _ (fun inst : Instance (ZMod p) => (inst.airval 0).val) n hlt hex huniq
+  have hseg : ∀ k (hk : k < order.length), (order[k].airval 0).val = k := by
+    intro k hk
+    have := congrArg (·[k]?) hmap
+    have hn : k < n := by
+      have := congrArg List.length hmap
+      simp only [List.length_map, List.length_range] at this
+      omega
+    simpa [hk, hn] using this
+  have hmem : ∀ k (hk : k < order.length), order[k] ∈ L :=
+    fun k hk => hperm.symm.subset (List.getElem_mem hk)
+  -- an address and value some initialization holds
+  let Grounded (e : ZMod p × ZMod p × ZMod p) : Prop :=
+    ∃ inst' ∈ L, ∃ j < M, RomData.IsInit inst' j ∧ RomData.entry inst' j = e
+  -- segment by segment
+  have key : ∀ k (hk : k < order.length), ∀ i < M, Grounded (RomData.entry order[k] i) := by
+    intro k
+    induction k with
+    | zero =>
+      intro hk i hi
+      have hfirst := h0 _ (hmem 0 hk) (hseg 0 hk)
+      rcases (romDataAir_segment hM (accepts.1 _ _ (hmem 0 hk))).1 i hi with ⟨j, hj, hji, e⟩ |
+        ⟨h1, -⟩
+      · exact ⟨_, hmem 0 hk, j, hj, hji, e⟩
+      · rw [hfirst] at h1; exact absurd h1 one_ne_zero
+    | succ k ih =>
+      intro hk i hi
+      have hc := accepts.1 _ _ (hmem (k + 1) hk)
+      obtain ⟨hrows, -⟩ := romDataAir_segment hM hc
+      rcases hrows i hi with ⟨j, hj, hji, e⟩ | ⟨-, e⟩
+      · exact ⟨_, hmem (k + 1) hk, j, hj, hji, e⟩
+      · -- the start of the segment: where the one before ended, its last row
+        obtain ⟨e5, e3, e4⟩ := hlink _ (hmem k (by omega)) _ (hmem (k + 1) hk)
+          (by rw [hseg, hseg])
+        obtain ⟨-, hlast⟩ := romDataAir_segment hM (accepts.1 _ _ (hmem k (by omega)))
+        rw [e]
+        have : RomData.start order[k + 1] = RomData.entry order[k] (M - 1) := by
+          rw [hlast]; simp [RomData.start, RomData.last, e5, e3, e4]
+        rw [this]
+        exact ih (by omega) (M - 1) (by omega)
+  intro inst hinst i hi
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem (hperm.subset hinst)
+  exact key k hk i hi
 
 end Zisk

@@ -83,6 +83,12 @@ def MEMORY_LOAD_OP : ℕ := 1
 /-- A memory write. -/
 def MEMORY_STORE_OP : ℕ := 2
 
+/-- An initialization of a word of the ROM's data, by the ROM. -/
+def MEMORY_ROM_INIT_OP : ℕ := 4
+
+/-- The memory step of the initializations of the program's data: the store of the first step. -/
+def MEMORY_INIT_STEP : ℕ := 3
+
 /-- The memory steps before the first main step's. -/
 def RESERVED_MEM_STEPS : ℕ := 1
 
@@ -1516,7 +1522,7 @@ def memFormal (N : ℕ) (hN : 0 < N) (channels : Channels (ZMod p)) {commitment 
     buses := [MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID]
     pushes := Mem.pushes N
     pulls := Mem.pulls N
-    holds _ hbus _ _ hc _ := memAir_ledger hp hN hbus hc }
+    holds _ hbus _ _ hc _ _ := memAir_ledger hp hN hbus hc }
 
 end
 

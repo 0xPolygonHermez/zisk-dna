@@ -169,7 +169,7 @@ def segmentFormal (hp : 2 < p) : FormalAir (ZMod p) channels where
     pushes _ _ := pushes
     pulls _ _ := pulls
     holds := by
-      intro bus hbus publics inst hc _
+      intro bus hbus publics inst hc _ _
       simp only [List.mem_singleton] at hbus
       subst hbus
       exact segmentAir_ledger hp publics inst hc }
