@@ -1,5 +1,5 @@
 name = "PilLean"
-version = "0.1.0"
+version = "0.2.0"
 defaultTargets = ["PilLean", "Zisk", "Examples"]
 # Mathlib uses the module system, and this package does not yet: say so, rather than warn on every
 # file that imports Mathlib.
