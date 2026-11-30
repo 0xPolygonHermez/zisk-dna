@@ -89,7 +89,7 @@ def Instr.flags (ins : Instr) : ℕ :=
     2 ^ 4 * ins.bSrcMem.toNat + 2 ^ 5 * ins.external.toNat + 2 ^ 6 * ins.storeMem.toNat +
     2 ^ 7 * ins.setPc.toNat + 2 ^ 8 * ins.storeInd.toNat + 2 ^ 9 * ins.bSrcInd.toNat +
     2 ^ 10 * ins.aSrcReg.toNat + 2 ^ 11 * ins.bSrcReg.toNat + 2 ^ 12 * ins.storeReg.toNat +
-    2 ^ 13 * ins.storePc.toNat
+    2 ^ 13 * ins.storePc.toNat + 2 ^ 14 * ins.m32.toNat
 
 variable {p : ℕ}
 
@@ -138,15 +138,16 @@ lemma limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
   exact ⟨Nat.mod_add_div n (2 ^ 32), hlo, hhi⟩
 
 /-- Unpacking `rom_flags`: boolean flags packed one per bit are the instruction's flags. -/
-lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 14 < p) (ins : Instr)
-    {x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 : ZMod p}
+lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 15 < p) (ins : Instr)
+    {x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 : ZMod p}
     (h1 : x1 * (1 - x1) = 0) (h2 : x2 * (1 - x2) = 0) (h3 : x3 * (1 - x3) = 0)
     (h4 : x4 * (1 - x4) = 0) (h5 : x5 * (1 - x5) = 0) (h6 : x6 * (1 - x6) = 0)
     (h7 : x7 * (1 - x7) = 0) (h8 : x8 * (1 - x8) = 0) (h9 : x9 * (1 - x9) = 0)
     (h10 : x10 * (1 - x10) = 0) (h11 : x11 * (1 - x11) = 0) (h12 : x12 * (1 - x12) = 0)
-    (h13 : x13 * (1 - x13) = 0)
+    (h13 : x13 * (1 - x13) = 0) (h14 : x14 * (1 - x14) = 0)
     (h : 1 + 2 * x1 + 4 * x2 + 8 * x3 + 16 * x4 + 32 * x5 + 64 * x6 + 128 * x7 + 256 * x8 +
-      512 * x9 + 1024 * x10 + 2048 * x11 + 4096 * x12 + 8192 * x13 = (ins.flags : ZMod p)) :
+      512 * x9 + 1024 * x10 + 2048 * x11 + 4096 * x12 + 8192 * x13 + 16384 * x14 =
+        (ins.flags : ZMod p)) :
     x1 = (ins.aSrcImm.toNat : ZMod p) ∧
       x2 = (ins.aSrcMem.toNat : ZMod p) ∧
       x3 = (ins.bSrcImm.toNat : ZMod p) ∧
@@ -159,7 +160,8 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 14 < p) (ins : Instr)
       x10 = (ins.aSrcReg.toNat : ZMod p) ∧
       x11 = (ins.bSrcReg.toNat : ZMod p) ∧
       x12 = (ins.storeReg.toNat : ZMod p) ∧
-      x13 = (ins.storePc.toNat : ZMod p) := by
+      x13 = (ins.storePc.toNat : ZMod p) ∧
+      x14 = (ins.m32.toNat : ZMod p) := by
   have b1 := val_le_one_of_bool h1
   have b2 := val_le_one_of_bool h2
   have b3 := val_le_one_of_bool h3
@@ -173,6 +175,7 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 14 < p) (ins : Instr)
   have b11 := val_le_one_of_bool h11
   have b12 := val_le_one_of_bool h12
   have b13 := val_le_one_of_bool h13
+  have b14 := val_le_one_of_bool h14
   have t1 := Bool.toNat_le ins.aSrcImm
   have t2 := Bool.toNat_le ins.aSrcMem
   have t3 := Bool.toNat_le ins.bSrcImm
@@ -186,21 +189,22 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 14 < p) (ins : Instr)
   have t11 := Bool.toNat_le ins.bSrcReg
   have t12 := Bool.toNat_le ins.storeReg
   have t13 := Bool.toNat_le ins.storePc
-  -- as numbers, both sides are below `2¹⁴`
+  have t14 := Bool.toNat_le ins.m32
+  -- as numbers, both sides are below `2¹⁵`
   have hm : 1 + 2 * x1.val + 4 * x2.val + 8 * x3.val + 16 * x4.val + 32 * x5.val + 64 * x6.val +
       128 * x7.val + 256 * x8.val + 512 * x9.val + 1024 * x10.val + 2048 * x11.val +
-      4096 * x12.val + 8192 * x13.val < p := by omega
+      4096 * x12.val + 8192 * x13.val + 16384 * x14.val < p := by omega
   have hn : ins.flags < p := by unfold Instr.flags; omega
   have e : 1 + 2 * x1.val + 4 * x2.val + 8 * x3.val + 16 * x4.val + 32 * x5.val + 64 * x6.val +
       128 * x7.val + 256 * x8.val + 512 * x9.val + 1024 * x10.val + 2048 * x11.val +
-      4096 * x12.val + 8192 * x13.val = ins.flags := by
+      4096 * x12.val + 8192 * x13.val + 16384 * x14.val = ins.flags := by
     refine natCast_inj hm hn ?_
     push_cast
     simp only [ZMod.natCast_zmod_val]
     exact h
   -- and a number has only one binary representation
   unfold Instr.flags at e
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← ZMod.natCast_zmod_val x1, show x1.val = ins.aSrcImm.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x2, show x2.val = ins.aSrcMem.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x3, show x3.val = ins.bSrcImm.toNat by omega]
@@ -214,6 +218,7 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 14 < p) (ins : Instr)
   · rw [← ZMod.natCast_zmod_val x11, show x11.val = ins.bSrcReg.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x12, show x12.val = ins.storeReg.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x13, show x13.val = ins.storePc.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x14, show x14.val = ins.m32.toNat by omega]
 
 /-! ## Looking Up the ROM -/
 

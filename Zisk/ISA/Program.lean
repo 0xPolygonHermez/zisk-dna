@@ -77,6 +77,8 @@ structure Instr where
   storeReg : Bool
   /-- Whether the value stored is the return address `pc + jmp2`, rather than the result. -/
   storePc : Bool
+  /-- Whether the operation is a 32-bit one. -/
+  m32 : Bool
 
 /-- The operations the machine runs itself, not external. -/
 def mainOps : List ℕ := [OP_FLAG, OP_COPYB, OP_FCALL_PARAM, OP_FCALL, OP_FCALL_GET, OP_HALT]
@@ -119,6 +121,8 @@ structure Instr.Valid (ins : Instr) : Prop where
   /-- A store to a register is the only store, and names one of `r1` to `r39`. -/
   storeRegKind : ins.storeReg = true →
     ins.storeMem = false ∧ ins.storeInd = false ∧ 1 ≤ ins.storeOffset ∧ ins.storeOffset ≤ 39
+  /-- Whether the operation is 32-bits. -/
+  m32 : ins.m32 = true → ins.external = true ∧ ins.op ∈ m32Ops
 
 /-- A row of a program's data. -/
 structure DataRow where
@@ -182,7 +186,7 @@ def Program.at {p : ℕ} (prog : Program) (pc : ZMod p) : Instr :=
   match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
   | some r => prog.instr r
   | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8, false, false, false, false⟩
+    8, false, false, false, false, false⟩
 
 /-- A valid program: one the machine can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where

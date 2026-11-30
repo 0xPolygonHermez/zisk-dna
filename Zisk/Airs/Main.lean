@@ -65,7 +65,7 @@ airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0,
     col witness b_src_imm, b_src_reg, b_src_mem, b_offset_imm0, b_imm1;
     col witness b_src_ind, ind_width;
     col witness store_mem, store_ind, store_offset, store_reg, store_pc;
-    col witness is_external_op, op;
+    col witness is_external_op, op, m32;
     col witness set_pc, jmp_offset1, jmp_offset2;
 
     col witness a_reg_prev_mem_step, b_reg_prev_mem_step, store_reg_prev_mem_step;
@@ -129,17 +129,20 @@ airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0,
     b_src_reg * (1 - b_src_reg) === 0;
     store_reg * (1 - store_reg) === 0;
     store_pc * (1 - store_pc) === 0;
+    m32 * (1 - m32) === 0;
 
     // Main follows the program
     const expr rom_flags = 1 + 2 * a_src_imm + 2**2 * a_src_mem + 2**3 * b_src_imm
         + 2**4 * b_src_mem + 2**5 * is_external_op + 2**6 * store_mem + 2**7 * set_pc
         + 2**8 * store_ind + 2**9 * b_src_ind + 2**10 * a_src_reg + 2**11 * b_src_reg
-        + 2**12 * store_reg + 2**13 * store_pc;
+        + 2**12 * store_reg + 2**13 * store_pc + 2**14 * m32;
     lookup_assumes(ROM_BUS_ID, [pc, a_offset_imm0, a_imm1, b_offset_imm0, b_imm1, ind_width, op,
         store_offset, jmp_offset1, jmp_offset2, rom_flags]);
 
-    // If the instruction is an external operation, delegate it to the corresponding operation handler
-    assumes_operation(op, a, b, c, flag, sel: is_external_op);
+    // If the instruction is an external operation, delegate it to its operation handler.
+    // A 32-bit operation reads only the low halves of `a` and `b`.
+    assumes_operation(op, a: [a[0], (1 - m32) * a[1]], b: [b[0], (1 - m32) * b[1]], c, flag,
+        sel: is_external_op);
 
     // Memory: the loads of `a` and `b`, and the store, at their slots within the main step.
     const expr a_mem_step = main_step_to_mem_step(STEP, 0);
@@ -334,6 +337,9 @@ def storeRegPrev : Expr := .witness 32 0
 /-- Witness columns `store_reg_prev_value[k]`: the `k`-th limb of the value the register stored to
 held before. -/
 def storeRegPrevValue (k : ℕ) : Expr := .witness (33 + k) 0
+/-- Witness column `m32`: `1` on a 32-bit operation, whose `a` and `b` Main sends to the operation
+bus with their high limbs zeroed. -/
+def m32 : Expr := .witness 35 0
 
 /-- `'c[k]`: the previous row. -/
 def cPrev (k : ℕ) : Expr := .witness (4 + k) (-1)
@@ -403,14 +409,14 @@ def expectedPc : Expr :=
 
 /-- `rom_flags = 1 + 2 * a_src_imm + 2**2 * a_src_mem + 2**3 * b_src_imm + 2**4 * b_src_mem +
 2**5 * is_external_op + 2**6 * store_mem + 2**7 * set_pc + 2**8 * store_ind + 2**9 * b_src_ind +
-2**10 * a_src_reg + 2**11 * b_src_reg + 2**12 * store_reg + 2**13 * store_pc` -/
+2**10 * a_src_reg + 2**11 * b_src_reg + 2**12 * store_reg + 2**13 * store_pc + 2**14 * m32` -/
 def romFlags : Expr :=
-  .add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.const 1)
+  .add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.const 1)
     (.mul (.const 2) aSrcImm)) (.mul (.const 4) aSrcMem)) (.mul (.const 8) bSrcImm))
     (.mul (.const 16) bSrcMem)) (.mul (.const 32) isExternalOp)) (.mul (.const 64) storeMem))
     (.mul (.const 128) setPc)) (.mul (.const 256) storeInd)) (.mul (.const 512) bSrcInd))
     (.mul (.const 1024) aSrcReg)) (.mul (.const 2048) bSrcReg)) (.mul (.const 4096) storeReg))
-    (.mul (.const 8192) storePc)
+    (.mul (.const 8192) storePc)) (.mul (.const 16384) m32)
 
 /-- `store_value[0] = store_pc * (pc + jmp_offset2 - c[0]) + c[0]` and
 `store_value[1] = (1 - store_pc) * c[1]`: the value stored, the return address `pc + jmp_offset2`,
@@ -479,9 +485,11 @@ store_offset, jmp_offset1, jmp_offset2, rom_flags])` -/
 def readRom : BusTerm :=
   romLookup pc (aImm 0) (aImm 1) (bImm 0) (bImm 1) indWidth op storeOffset jmp1 jmp2 romFlags
 
-/-- `assumes_operation(op, a, b, c, flag, sel: is_external_op)` -/
+/-- `assumes_operation(op, a: [a[0], (1 - m32) * a[1]], b: [b[0], (1 - m32) * b[1]], c, flag,
+sel: is_external_op)`. -/
 def assumeOp : BusTerm :=
-  assumesOperation op [a 0, a 1] [b 0, b 1] [c 0, c 1] flag isExternalOp
+  assumesOperation op [a 0, .mul (.sub (.const 1) m32) (a 1)] [b 0, .mul (.sub (.const 1) m32) (b 1)]
+    [c 0, c 1] flag isExternalOp
 
 /-- `mem_load(addr: a_offset_imm0, mem_step: a_mem_step, value: a,
 sel: a_src_mem)` -/
@@ -675,6 +683,8 @@ def bRegPrevVal (inst : Instance F) (i : ℕ) : F := inst.witness 31 i
 def storeRegPrevVal (inst : Instance F) (i : ℕ) : F := inst.witness 32 i
 /-- `store_reg_prev_value[k]` on row `i`. -/
 def storeRegPrevValueVal (inst : Instance F) (i k : ℕ) : F := inst.witness (33 + k) i
+/-- `m32` on row `i`. -/
+def m32Val (inst : Instance F) (i : ℕ) : F := inst.witness 35 i
 /-- `store_value[k]` on row `i`: the value stored, the return address or `c`. -/
 def storeValueVal (inst : Instance F) (i k : ℕ) : F :=
   if k = 0 then storePcVal inst i * (pcVal inst i + jmp2Val inst i - cVal inst i 0) + cVal inst i 0
@@ -719,7 +729,8 @@ def RowReads {p : ℕ} (prog : Program) (inst : Instance (ZMod p)) (i : ℕ) : P
     aSrcRegVal inst i = ((prog.at (pcVal inst i)).aSrcReg.toNat : ZMod p) ∧
     bSrcRegVal inst i = ((prog.at (pcVal inst i)).bSrcReg.toNat : ZMod p) ∧
     storeRegVal inst i = ((prog.at (pcVal inst i)).storeReg.toNat : ZMod p) ∧
-    storePcVal inst i = ((prog.at (pcVal inst i)).storePc.toNat : ZMod p)
+    storePcVal inst i = ((prog.at (pcVal inst i)).storePc.toNat : ZMod p) ∧
+    m32Val inst i = ((prog.at (pcVal inst i)).m32.toNat : ZMod p)
 
 /-- Row `i` loads what the memories and the registers hold, `memA` for `a` and `memB` for `b`: if it
 loads `a`, its limbs are 32-bit and stand for the word of the 8 bytes at its byte address in `memA`,
@@ -756,7 +767,7 @@ def mainAir (N : ℕ) : Air where
     "set_pc", "jmp_offset1", "jmp_offset2", "a_src_mem", "b_src_mem", "store_mem", "store_offset",
     "b_src_ind", "store_ind", "ind_width", "a_src_reg", "b_src_reg", "store_reg", "store_pc",
     "a_reg_prev_mem_step", "b_reg_prev_mem_step", "store_reg_prev_mem_step",
-    "store_reg_prev_value[0]", "store_reg_prev_value[1]"]
+    "store_reg_prev_value[0]", "store_reg_prev_value[1]", "m32"]
   fixed := [firstRow, { name := "SEGMENT_STEP", value := fun r => r }]
   airvals := ["is_last_segment", "segment_number", "segment_initial_pc", "segment_previous_c[0]",
     "segment_previous_c[1]", "segment_next_pc", "segment_last_c[0]", "segment_last_c[1]"] ++
@@ -769,7 +780,7 @@ def mainAir (N : ℕ) : Air where
     boolean flag, boolean aSrcImm, boolean bSrcImm, boolean isExternalOp, boolean setPc,
     initialPc, lastPc, lastC 0, lastC 1, boolean isLastSegment,
     boolean aSrcMem, boolean bSrcMem, boolean storeMem, boolean bSrcInd, boolean storeInd, indHigh,
-    boolean aSrcReg, boolean bSrcReg, boolean storeReg, boolean storePc]
+    boolean aSrcReg, boolean bSrcReg, boolean storeReg, boolean storePc, boolean m32]
   busTerms := [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom, loadA N, loadB N,
     storeC N, regPreA, regA N, regPreB, regB N, regPreStore, regStore N,
     regRange N 0 aRegPrev aSrcReg, regRange N 1 bRegPrev bSrcReg,
@@ -1031,13 +1042,15 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   have b11 := bool bSrcReg (by simp [mainAir])
   have b12 := bool storeReg (by simp [mainAir])
   have b13 := bool storePc (by simp [mainAir])
+  have b14 := bool m32 (by simp [mainAir])
   simp only [romFlags, Expr.eval_add', Expr.eval_mul', Expr.eval_const, Int.cast_one,
     Int.cast_ofNat] at hfl
-  obtain ⟨dA, dAM, dB, dBM, dE, dSM, dS, dSI, dBI, dAR, dBR, dSR, dSP⟩ :=
-    (prog.instr r).flags_decode (by omega) b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 hfl
+  obtain ⟨dA, dAM, dB, dBM, dE, dSM, dS, dSI, dBI, dAR, dBR, dSR, dSP, dM⟩ :=
+    (prog.instr r).flags_decode (by omega) b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 hfl
   simp only [aSrcImm, aSrcMem, bSrcImm, bSrcMem, isExternalOp, storeMem, setPc, storeInd, bSrcInd,
     Air.eval_witness_cur _ _ hi'] at dA dAM dB dBM dE dSM dS dSI dBI
   simp only [aSrcReg, bSrcReg, storeReg, storePc, Air.eval_witness_cur _ _ hi'] at dAR dBR dSR dSP
+  simp only [m32, Air.eval_witness_cur _ _ hi'] at dM
   -- the operands
   have row (e : Expr) (he : e ∈ (mainAir N).constraints) := holds e he
   have sa0 := row (srcA 0) (by simp [mainAir])
@@ -1167,15 +1180,36 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       (by simpa [assumeOp] using dE') rfl
       (Air.guarantees_of_rowTerm hg (t := assumeOp) (by simp [Air.rowTerms, mainAir, assumeOp])
         hi' trivial)
-    simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
-      Air.eval_witness_cur _ _ hi'] at g
     have hmod := mem_supportedOps_of_instructionOps (hv.external hext)
     rw [Instr.romOp_of_mem (hv.external hext)] at hop
-    obtain ⟨gc0, gc1, gspec⟩ := g (by
-      rw [hop, val_natCast_of_lt (by have := lt_of_mem_supportedOps hmod; omega)]; exact hmod)
-      xa0 xa1 xb0 xb1
-    rw [hop] at gspec
-    exact ⟨gc0, gc1, (opSpec_iff (by omega) hmod).1 gspec⟩
+    have hop' : (inst.witness 15 i).val ∈ supportedOps := by
+      rw [hop, val_natCast_of_lt (by have := lt_of_mem_supportedOps hmod; omega)]; exact hmod
+    cases hm : (prog.instr r).m32
+    · -- a 64-bit operation: Main sends `a` and `b` as they are
+      rw [hm, Bool.toNat_false, Nat.cast_zero] at dM
+      simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag, m32, dM,
+        Air.eval_witness_cur _ _ hi'] at g
+      obtain ⟨gc0, gc1, gspec⟩ := g hop' xa0 xa1 xb0 xb1
+      rw [hop] at gspec
+      exact ⟨gc0, gc1, (opSpec_iff (by omega) hmod).1 gspec⟩
+    · -- a 32-bit operation: Main sends the low halves of `a` and `b`, all the operation reads
+      rw [hm, Bool.toNat_true, Nat.cast_one] at dM
+      simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag, m32, dM,
+        Air.eval_witness_cur _ _ hi'] at g
+      obtain ⟨-, hmop⟩ := hv.m32 hm
+      obtain ⟨gc0, gc1, gspec⟩ := g hop' xa0 xb0
+      rw [hop] at gspec
+      obtain ⟨e1, e2, -⟩ := (opSpec_iff (by omega) hmod).1 gspec
+      have low (x0 x1 : ZMod p) (h0 : x0.val < 2 ^ 32) : limbs x0 0 = limbs x0 x1 % 2 ^ 32 := by
+        simp only [limbs, ZMod.val_zero, mul_zero, add_zero]
+        omega
+      rw [low _ (inst.witness 1 i) xa0, low _ (inst.witness (2 + 1) i) xb0] at e1 e2
+      rw [(opResult_m32 hmop _ _).1] at e1
+      rw [(opResult_m32 hmop _ _).2] at e2
+      refine ⟨gc0, gc1, e1, e2, opPublic_of_ne fun h => ?_⟩
+      rw [h] at hmop
+      revert hmop
+      decide
   -- the result and the flag
   have hres : (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
       (prog.instr r).result (limbs (inst.witness 0 i) (inst.witness 1 i))
@@ -1300,7 +1334,7 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       sub_zero] using e
   simp only [romFlags, Expr.eval_add', Expr.eval_mul', Expr.eval_const, Int.cast_one,
     Int.cast_ofNat] at hfl
-  obtain ⟨-, dAM, -, dBM, dE, dSM, -, dSI, dBI, dAR, dBR, dSR, dSP⟩ :=
+  obtain ⟨-, dAM, -, dBM, dE, dSM, -, dSI, dBI, dAR, dBR, dSR, dSP, dM⟩ :=
     (prog.instr r).flags_decode (by omega)
     (bool aSrcImm (by simp [mainAir])) (bool aSrcMem (by simp [mainAir]))
     (bool bSrcImm (by simp [mainAir])) (bool bSrcMem (by simp [mainAir]))
@@ -1308,10 +1342,11 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (bool setPc (by simp [mainAir])) (bool storeInd (by simp [mainAir]))
     (bool bSrcInd (by simp [mainAir])) (bool aSrcReg (by simp [mainAir]))
     (bool bSrcReg (by simp [mainAir])) (bool storeReg (by simp [mainAir]))
-    (bool storePc (by simp [mainAir])) hfl
+    (bool storePc (by simp [mainAir])) (bool m32 (by simp [mainAir])) hfl
   simp only [aSrcMem, bSrcMem, isExternalOp, storeMem, storeInd, bSrcInd,
     Air.eval_witness_cur _ _ hi'] at dAM dBM dE dSM dSI dBI
   simp only [aSrcReg, bSrcReg, storeReg, storePc, Air.eval_witness_cur _ _ hi'] at dAR dBR dSR dSP
+  simp only [m32, Air.eval_witness_cur _ _ hi'] at dM
   -- an indirect access has `a[1] = 0`
   have ih := hc indHigh (by simp [mainAir]) i hi'
   simp only [indHigh, Main.a, storeInd, bSrcInd, Expr.eval_sub', Expr.eval_mul', Expr.eval_add',
@@ -1331,7 +1366,25 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     exact (mul_eq_zero.1 ih).resolve_left hpos
   rw [RowReads, hat]
   exact ⟨hprog.instr r hr, dE, hop, dAM, dBM, dSM, ha0, hb0, hst, dBI, dSI, hw, hind, dAR, dBR,
-    dSR, dSP⟩
+    dSR, dSP, dM⟩
+
+/-- A row that runs `PUBOUT` is not a 32-bit one. -/
+lemma Main.m32_of_pubout {prog : Program} {inst : Instance (ZMod p)} {i : ℕ}
+    (hr : Main.RowReads prog inst i) (hop : Main.opVal inst i = (OP_PUBOUT : ZMod p)) :
+    Main.m32Val inst i = 0 := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  obtain ⟨hv, -, hop', -, -, -, -, -, -, -, -, -, -, -, -, -, -, hM⟩ := hr
+  cases hm : (prog.at (Main.pcVal inst i)).m32
+  · rw [hM, hm, Bool.toNat_false, Nat.cast_zero]
+  · exfalso
+    obtain ⟨hext, hmop⟩ := hv.m32 hm
+    have hins := hv.external hext
+    rw [Instr.romOp_of_mem hins, hop] at hop'
+    have hlt := lt_of_mem_supportedOps (mem_supportedOps_of_instructionOps hins)
+    have e := natCast_inj (p := p) (by simp [OP_PUBOUT]; omega) (by omega) hop'
+    rw [← e] at hmop
+    revert hmop
+    decide
 
 /-! ## What an Instance Establishes -/
 

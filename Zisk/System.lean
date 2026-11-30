@@ -1015,6 +1015,11 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : 
     obtain ⟨hop, ha0, ha1, hb0, hb1, -⟩ := hxmsg
     have hsel := assumeOp_sel (accepts.1 _ inst hinst) hj
     simp [assumeOp, isExternalOp, Air.eval_witness_cur _ _ hj'] at hsel
+    -- a `PUBOUT` sends its operands whole
+    have hm := Main.m32_of_pubout ((ziskSystem_main_spec accepts inst hinst).reads j hj) hop
+    simp only [Main.m32Val] at hm
+    simp only [Main.m32, Air.eval_witness_cur _ _ hj', hm, sub_zero, one_mul, one_ne_zero,
+      false_or] at ha1 hb1
     exact ⟨inst, hinst, j, hj, hsel.resolve_left hxmult, hop,
       by simp [limbs, aVal, ha0, ha1, val_natCast_of_lt (show i < p by omega)],
       by simp [publicOutput, bVal, hb0, hb1]⟩

@@ -74,17 +74,6 @@ eq[7] = -2¹⁶·np + d3 + carry[6]    = -65536 + 65535 + 1   =  0
 The low columns are negative, since `fab = -1`, and borrow from the next; the term `2⁶⁴ · b` of
 `|a| = 2⁶⁴ - a` pays the borrow back in column 4; and column 7 absorbs the `2¹²⁸` of the two's
 complement.
-
-## Differences from ZisK
-
-* A 32-bit operation has one more constraint, `m32 · (a[2] + a[3] + d[2] + d[3]) = 0`: the quotient
-  and the remainder of a 32-bit division have no high half, as for an honest prover. ZisK leaves
-  the remainder's high half to its remainder check: for a negative remainder, the high limb Arith
-  sends to Binary is `d[2] + 2¹⁶ d[3] + 0xFFFFFFFF`, which a comparison of bytes can only match if
-  the high half is 0. That makes Arith's soundness depend on how Binary encodes its operands, which
-  the meaning of the operation bus does not say. Were the high limb compared not 32-bit, a
-  remainder with a high half would pass, and a wrong quotient with it: `DIV_W(-7, 4) = -(2³⁰ + 1)`,
-  with the remainder `-3` and a high half of 1.
 -/
 
 namespace Zisk

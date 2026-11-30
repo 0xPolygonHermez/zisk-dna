@@ -58,12 +58,13 @@ def Src.val : Src → ℕ
 
 /-- An instruction of the program: operation `op`, external or not, operands `a` and `b`, the
 jumps, the address the result is stored at, if any, whether it jumps to the result, and the
-register the result is stored to, if any. -/
+register the result is stored to, if any. It is marked `m32` if its operation is a 32-bit one, as
+ZisK's instruction builder marks it. -/
 def instr (op : ℕ) (external : Bool) (a b : Src) (jmp1 jmp2 : ℤ) (store : Option ℕ := none)
     (setPc : Bool := false) (toReg : Option ℕ := none) : Instr :=
   ⟨op, external, a.isImm, a.isMem, a.val, b.isImm, b.isMem, b.val, store.isSome,
     store.getD (toReg.getD 0), jmp1, jmp2, setPc, false, 0, false, 0, 8, a.isReg, b.isReg,
-    toReg.isSome, false⟩
+    toReg.isSome, false, decide (op ∈ m32Ops)⟩
 
 /-- Public outputs 1 to 31 written as 0 from address `start`. -/
 def zeroOutputs (start : ℕ) : List (ℕ × Instr) :=

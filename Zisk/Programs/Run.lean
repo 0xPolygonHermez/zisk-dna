@@ -32,7 +32,7 @@ variable {p : ℕ}
 put. -/
 instance : Inhabited Instr :=
   ⟨⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8, false,
-    false, false, false⟩⟩
+    false, false, false, false⟩⟩
 
 /-- A program from its instructions at their addresses, and its data. -/
 def Program.ofList (l : List (ℕ × Instr)) (data : List DataRow := []) : Program where
@@ -46,7 +46,7 @@ def Program.atNat (prog : Program) (pc : ℕ) : Instr :=
   match (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) with
   | some r => prog.instr r
   | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8, false, false, false, false⟩
+    8, false, false, false, false, false⟩
 
 /-- With addresses below `p`, the instruction at `pc` is the one at the natural number `pc`. -/
 lemma Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)
@@ -535,15 +535,16 @@ def Instr.validB (ins : Instr) : Bool :=
     (!ins.bSrcReg || (!ins.bSrcImm && !ins.bSrcMem && !ins.bSrcInd &&
       decide (1 ≤ ins.bImm ∧ ins.bImm ≤ 39))) &&
     (!ins.storeReg || (!ins.storeMem && !ins.storeInd &&
-      decide (1 ≤ ins.storeOffset ∧ ins.storeOffset ≤ 39)))
+      decide (1 ≤ ins.storeOffset ∧ ins.storeOffset ≤ 39))) &&
+    (!ins.m32 || (ins.external && decide (ins.op ∈ m32Ops)))
 
 /-- An instruction whose check passes is valid. -/
 lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
   simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩,
-    h15⟩ := h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩,
+    h14⟩, h15⟩, h16⟩ := h
   refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun hi => ?_,
-    fun hs => ?_, h10, h11, h12, fun hr => ?_, fun hr => ?_, fun hr => ?_⟩
+    fun hs => ?_, h10, h11, h12, fun hr => ?_, fun hr => ?_, fun hr => ?_, fun hm => ?_⟩
   · rcases h1 with h | h
     · simp [he] at h
     · exact h
@@ -571,6 +572,9 @@ lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid :=
   · rcases h15 with h | h
     · simp [hr] at h
     · exact ⟨h.1.1, h.1.2, h.2⟩
+  · rcases h16 with h | h
+    · simp [hm] at h
+    · exact h
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A program is valid if its addresses are distinct and below `p`, its instructions are valid,
