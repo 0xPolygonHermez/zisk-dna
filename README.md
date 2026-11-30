@@ -23,19 +23,20 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
     (accepts :
       (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
-    ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ n ≤ MAX_STEPS,
-      ((State.step prog)^[n] (State.boot prog input : State p)).pc = (END_PC_ADDR : ZMod p) ∧
-      ((State.step prog)^[n] (State.boot prog input : State p)).c = 0 ∧
-      NoHalt (p := p) prog input n ∧ OutputsAgree prog publics input n ∧
+    ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ free : ℕ → ℕ × ℕ, ∃ n ≤ MAX_STEPS,
+      (State.run (p := p) prog input free n).pc = (END_PC_ADDR : ZMod p) ∧
+      (State.run (p := p) prog input free n).c = 0 ∧
+      NoHalt (p := p) prog input free n ∧ OutputsAgree prog publics input free n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
-        WritesOutput (p := p) prog input k i (publicOutput publics i)
+        WritesOutput (p := p) prog input free k i (publicOutput publics i)
 ```
 
 If the verifier holding the commitment of a valid program accepts the ZisK system, with Main
-instances of `N` rows and Mem, InputData and RomData instances of `M` rows, then there is an
-input such that the program, run from its boot address on that input and its data, stops at
-`END_PC_ADDR` within `MAX_STEPS` steps, without halting on an error, and the public outputs are exactly what it writes on the way. The input is the
-prover's, and the verifier never sees it. That holds however many segments the prover splits the run
+instances of `N` rows and Mem, InputData and RomData instances of `M` rows, then there are an
+input and free values such that the program, run from its boot address on them and its data,
+stops at `END_PC_ADDR` within `MAX_STEPS` steps, without halting on an error, and the public
+outputs are exactly what it writes on the way. The input and the free values, the results of
+`fcall`s, are the prover's, and the verifier never sees them. That holds however many segments the prover splits the run
 into. The system is the same for every program (`ziskSystem_system`): the program reaches the
 verifier only through the commitment of its ROM, made once per program in preprocessing. The field only needs room
 for the row counts: Goldilocks meets `M · 2³⁹ + 2⁴⁰ < p` for `M ≤ 2²⁴`.
@@ -372,7 +373,7 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
   Mem (the RAM), InputData (the inputs), RomData (the program's read-only data, which the ROM's
   data rows tie to the program, with its read-write data written into the RAM), MemAlign and
   MemAlignByte with their tables, and continuations for Main, Mem, InputData and RomData.
-- Not modelled yet: Main's registers and lanes, InputData's free reads (`fcall`s), the proof values
+- Not modelled yet: Main's registers and lanes, the proof values
   `enable_input_data` and `enable_rom_data`, and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,
   the commitments and Fiat–Shamir are not modelled either.

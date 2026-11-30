@@ -127,6 +127,9 @@ lemma load8_storeN_byte {mem : ℕ → ℕ} (h : ∀ x, mem x < 256) (a : ℕ) {
 
 /-! ## A Step -/
 
+/-- The memory a load sees. -/
+def withFree (mem : ℕ → ℕ) (v : ℕ) : ℕ → ℕ := store8 mem FREE_INPUT_ADDR v
+
 /-- The memory the run starts with. -/
 def bootMem (prog : Program) (input : ℕ → ℕ) : ℕ → ℕ :=
   fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else prog.dataByte a
@@ -169,40 +172,48 @@ def nextPc (ins : Instr) (pc : ZMod p) (c flag : ℕ) : ZMod p :=
     (1 - (ins.setPc.toNat : ZMod p)) * (pc + (ins.jmp2 : ZMod p)) +
     (flag : ZMod p) * ((ins.jmp1 : ZMod p) - (ins.jmp2 : ZMod p))
 
-/-- One step: run the instruction at `pc` on its operands, store its result if it does, and move to
-the next instruction with its result. -/
-def State.step (prog : Program) (s : State p) : State p :=
+/-- One step, whose loads of `a` and `b` see the free values `f`: run the instruction at `pc` on
+its operands, store its result if it does, and move to the next instruction with its result. -/
+def State.step (prog : Program) (f : ℕ × ℕ) (s : State p) : State p :=
   let ins := prog.at s.pc
-  let a := ins.srcA s.c s.mem
-  let b := ins.srcB a s.c s.mem
+  let a := ins.srcA s.c (withFree s.mem f.1)
+  let b := ins.srcB a s.c (withFree s.mem f.2)
   let c := ins.result a b
   ⟨nextPc ins s.pc c (ins.flag a b), c, ins.store a s.mem c⟩
 
+/-- The run of `prog` on the input `input`, with the free values `free t` at step `t`. -/
+def State.run (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) : ℕ → State p
+  | 0 => State.boot prog input
+  | t + 1 => State.step prog (free t) (State.run prog input free t)
+
 /-- The first `n` steps of the run of `prog` on the input `input` run no `HALT`. -/
-def NoHalt (prog : Program) (input : ℕ → ℕ) (n : ℕ) : Prop :=
-  ∀ k < n, (prog.at ((State.step prog)^[k] (State.boot prog input : State p)).pc).halts = false
+def NoHalt (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
+  ∀ k < n, (prog.at (State.run (p := p) prog input free k).pc).halts = false
 
 /-! ## Public Outputs -/
 
 /-- The step from `s` writes only the public outputs the public inputs hold: if it runs a
 `PUBOUT`, its index is below `NUM_PUBLIC_OUTPUTS` and its value is that public output. -/
-def State.OutputAgrees (prog : Program) (publics : ℕ → ZMod p) (s : State p) : Prop :=
+def State.OutputAgrees (prog : Program) (publics : ℕ → ZMod p) (f : ℕ × ℕ) (s : State p) : Prop :=
   (prog.at s.pc).external = true →
-    OpPublic publics (prog.at s.pc).op ((prog.at s.pc).srcA s.c s.mem)
-      ((prog.at s.pc).srcB ((prog.at s.pc).srcA s.c s.mem) s.c s.mem)
+    OpPublic publics (prog.at s.pc).op ((prog.at s.pc).srcA s.c (withFree s.mem f.1))
+      ((prog.at s.pc).srcB ((prog.at s.pc).srcA s.c (withFree s.mem f.1)) s.c
+        (withFree s.mem f.2))
 
 /-- The first `n` steps of the run of `prog` write only the public outputs the public inputs
 hold. -/
-def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (input : ℕ → ℕ) (n : ℕ) : Prop :=
-  ∀ k < n, ((State.step prog)^[k] (State.boot prog input)).OutputAgrees prog publics
+def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ)
+    (n : ℕ) : Prop :=
+  ∀ k < n, (State.run prog input free k).OutputAgrees prog publics (free k)
 
 /-- Step `k` of the run of `prog` on the input `input` writes the value `v` to public output
 `i`. -/
-def WritesOutput (prog : Program) (input : ℕ → ℕ) (k i v : ℕ) : Prop :=
-  ∃ s : State p, (State.step prog)^[k] (State.boot prog input) = s ∧
+def WritesOutput (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (k i v : ℕ) : Prop :=
+  ∃ s : State p, State.run prog input free k = s ∧
     (prog.at s.pc).external = true ∧ (prog.at s.pc).op = OP_PUBOUT ∧
-    (prog.at s.pc).srcA s.c s.mem = i ∧
-    (prog.at s.pc).srcB ((prog.at s.pc).srcA s.c s.mem) s.c s.mem = v
+    (prog.at s.pc).srcA s.c (withFree s.mem (free k).1) = i ∧
+    (prog.at s.pc).srcB ((prog.at s.pc).srcA s.c (withFree s.mem (free k).1)) s.c
+      (withFree s.mem (free k).2) = v
 
 end
 

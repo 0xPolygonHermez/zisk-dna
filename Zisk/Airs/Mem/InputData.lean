@@ -13,11 +13,12 @@ every read of the run there as a list sorted by address: the first read of an ad
 the same value, the input there (`inputDataAir_segment`, `Zisk.ziskSystem_inputs`). Unlike the
 RAM's, the steps are not ordered, and no read is ever a write.
 
+The region's first word, at `FREE_INPUT_ADDR`, is the free input: a read of it marked
+`is_free_read` returns any 64-bit value, whatever the reads before it returned, such as the results
+of free-input calls.
+
 Where it deviates from ZisK:
 
-- No free reads (`is_free_read`). In ZisK, the region's first word, at `INPUT_ADDR`, may return a
-  new value on every read: the results of `fcall`s. Here it reads 0, the value of the global
-  start, like any word that repeats it.
 - No `enable_input_data`: the chain of segments is always opened, so every proof has an InputData
   instance, even a program that reads no input. ZisK's flag is a proof value, which the model does
   not have yet.
@@ -73,6 +74,10 @@ def valueWord (k : ℕ) : Expr := .witness (4 + k) 0
 /-- `value[k] = value_word[2k] + 2**16 * value_word[2k + 1]`: the `k`-th limb of the word read. -/
 def value (k : ℕ) : Expr := .add (valueWord (2 * k)) (.mul (.const 65536) (valueWord (2 * k + 1)))
 
+/-- Witness column `is_free_read`: `1` on a free read, of the region's first word, which returns any
+value. -/
+def isFreeRead : Expr := .witness 8 0
+
 /-- `'addr`: the previous row's address. -/
 def addrPrevRow : Expr := .witness 0 (-1)
 /-- `'value[k]` -/
@@ -125,10 +130,15 @@ def boolean (x : Expr) : Expr := .sub (.mul x (.sub (.const 1) x)) (.const 0)
 def firstIsZero : Expr := .sub (.mul isFirst segmentId) (.const 0)
 /-- `(1 - addr_changes) * (addr - previous_addr) === 0` -/
 def sameAddr : Expr := .sub (.mul (.sub (.const 1) addrChanges) (.sub addr previousAddr)) (.const 0)
-/-- `(1 - addr_changes) * (value[k] - previous_value[k]) === 0`: at the same address, the same
-value. -/
+/-- `is_free_read * (internal_base_address - addr) === 0`: a free read is of the region's first
+word. -/
+def freeAtBase : Expr :=
+  .sub (.mul isFreeRead (.sub (.const INPUT_INTERNAL_BASE_ADDR) addr)) (.const 0)
+/-- `(1 - addr_changes) * (1 - is_free_read) * (value[k] - previous_value[k]) === 0`: at the same
+address, the same value, unless the read is free. -/
 def sameValue (k : ℕ) : Expr :=
-  .sub (.mul (.sub (.const 1) addrChanges) (.sub (value k) (previousValue k))) (.const 0)
+  .sub (.mul (.mul (.sub (.const 1) addrChanges) (.sub (.const 1) isFreeRead))
+    (.sub (value k) (previousValue k))) (.const 0)
 /-- `SEGMENT_LAST * (addr - segment_last_addr) === 0` -/
 def lastAddrEq : Expr := .sub (.mul LN (.sub addr segmentLastAddr)) (.const 0)
 /-- `SEGMENT_LAST * (step - segment_last_step) === 0` -/
@@ -183,19 +193,20 @@ def inputStart : BusTerm :=
 end InputData
 
 open InputData in
-/-- InputData on `N` rows, as data: its 8 witness columns, its fixed column `SEGMENT_L1`, its 15 air
+/-- InputData on `N` rows, as data: its 9 witness columns, its fixed column `SEGMENT_L1`, its 15 air
 values, its constraints and its bus terms, transcribed from the PIL in `pil/input_data.pil`. -/
 def inputDataAir (N : ℕ) : Air where
   name := "InputData"
   N := N
   witness := ["addr", "step", "addr_changes", "sel", "value_word[0]", "value_word[1]",
-    "value_word[2]", "value_word[3]"]
+    "value_word[2]", "value_word[3]", "is_free_read"]
   fixed := [firstRow]
   airvals := ["segment_id", "is_first_segment", "is_last_segment", "previous_segment_value[0]",
     "previous_segment_value[1]", "previous_segment_addr", "previous_segment_step",
     "segment_last_value[0]", "segment_last_value[1]", "segment_last_addr", "segment_last_step",
     "distance_base[0]", "distance_base[1]", "distance_end[0]", "distance_end[1]"]
   constraints := [boolean isFirst, boolean isLast, firstIsZero, boolean addrChanges, boolean sel,
+    boolean isFreeRead, freeAtBase,
     lastValueEq 0, lastValueEq 1, lastAddrEq, lastStepEq,
     sameAddr, sameValue 0, sameValue 1,
     regionBase, regionEnd]
@@ -386,9 +397,10 @@ def start (inst : Instance (ZMod p)) : ℕ × (ZMod p × ZMod p) :=
 def before (inst : Instance (ZMod p)) (i : ℕ) : ℕ × (ZMod p × ZMod p) :=
   if i = 0 then start inst else entry inst (i - 1)
 
-/-- `y` may come right after `x` among the inputs: at a higher address, or at the same address,
-with the same value. -/
-def Next (x y : ℕ × (ZMod p × ZMod p)) : Prop := x.1 < y.1 ∨ x = y
+/-- `y` may come right after `x` among the inputs: at a higher address, at the same address with
+the same value, or at the region's first word, a free read. -/
+def Next (x y : ℕ × (ZMod p × ZMod p)) : Prop :=
+  x.1 < y.1 ∨ x = y ∨ (x.1 = y.1 ∧ y.1 = INPUT_INTERNAL_BASE_ADDR)
 
 /-- The read on row `i`: of its value, at its address and step. -/
 def access (inst : Instance (ZMod p)) (i : ℕ) : MemAccess (ZMod p × ZMod p) :=
@@ -420,7 +432,7 @@ lemma eval_before {i : ℕ} (hi : i < N) :
 
 /-- **One row.** A row follows on from where the reads stand before it, at most `2²⁴` higher. -/
 lemma row_next (hc : (inputDataAir N).ConstraintsHold publics inst) (hb : InputBounds N inst)
-    {i : ℕ} (hi : i < N) (hp : (before inst i).1 + 2 ^ 24 < p) :
+    {i : ℕ} (hi : i < N) (hp : (before inst i).1 + 2 ^ 24 < p) (hp34 : 2 ^ 34 < p) :
     Next (before inst i) (entry inst i) ∧ (entry inst i).1 ≤ (before inst i).1 + 2 ^ 24 := by
   have hi' : i < (inputDataAir N).N := hi
   obtain ⟨eA, eV0, eV1⟩ := eval_before (publics := publics) (inst := inst) hi
@@ -428,18 +440,33 @@ lemma row_next (hc : (inputDataAir N).ConstraintsHold publics inst) (hb : InputB
   have hac := eval_bool hc (x := addrChanges) (by simp [inputDataAir]) hi
   simp only [addrChanges, Air.eval_witness_cur _ _ hi'] at hac
   rcases hac with h0 | h1
-  · -- the same address: the same value
+  · -- the same address: the same value, unless the read is free
     have same := hc sameAddr (by simp [inputDataAir]) i hi
-    have v0 := hc (sameValue 0) (by simp [inputDataAir]) i hi
-    have v1 := hc (sameValue 1) (by simp [inputDataAir]) i hi
-    simp only [sameAddr, sameValue, addr, addrChanges, Expr.eval_sub', Expr.eval_mul',
+    simp only [sameAddr, addr, addrChanges, Expr.eval_sub', Expr.eval_mul',
       Expr.eval_const, Int.cast_one, Int.cast_zero, sub_zero, one_mul, h0,
-      Air.eval_witness_cur _ _ hi', eA, eV0, eV1, ev0, ev1, sub_eq_zero] at same v0 v1
-    have e : entry inst i = before inst i := by
-      refine Prod.ext ?_ (Prod.ext v0 v1)
+      Air.eval_witness_cur _ _ hi', eA, sub_eq_zero] at same
+    have ea : (entry inst i).1 = (before inst i).1 := by
       simp only [entry, addrVal, same]
       exact ZMod.val_natCast_of_lt (by omega)
-    exact ⟨.inr e.symm, by rw [e]; omega⟩
+    have hfr := eval_bool hc (x := isFreeRead) (by simp [inputDataAir]) hi
+    simp only [isFreeRead, Air.eval_witness_cur _ _ hi'] at hfr
+    rcases hfr with f0 | f1
+    · have v0 := hc (sameValue 0) (by simp [inputDataAir]) i hi
+      have v1 := hc (sameValue 1) (by simp [inputDataAir]) i hi
+      simp only [sameValue, addrChanges, isFreeRead, Expr.eval_sub', Expr.eval_mul',
+        Expr.eval_const, Int.cast_one, Int.cast_zero, sub_zero, one_mul, h0, f0,
+        Air.eval_witness_cur _ _ hi', eV0, eV1, ev0, ev1, sub_eq_zero] at v0 v1
+      have e : entry inst i = before inst i := Prod.ext ea (Prod.ext v0 v1)
+      exact ⟨.inr (.inl e.symm), by rw [e]; omega⟩
+    · -- a free read: of the region's first word
+      have fb := hc freeAtBase (by simp [inputDataAir]) i hi
+      simp only [freeAtBase, isFreeRead, addr, Expr.eval_sub', Expr.eval_mul', Expr.eval_const,
+        Int.cast_natCast, Int.cast_zero, sub_zero, one_mul, f1, Air.eval_witness_cur _ _ hi',
+        sub_eq_zero] at fb
+      have hb : (entry inst i).1 = INPUT_INTERNAL_BASE_ADDR := by
+        simp only [entry, addrVal, ← fb]
+        exact ZMod.val_natCast_of_lt (by rw [input_internal_addrs.1]; omega)
+      exact ⟨.inr (.inr ⟨ea.symm, hb⟩), by omega⟩
   · -- a new address, higher by at most `2²⁴`
     obtain ⟨d, hd, e⟩ := hb.2 i hi h1
     have eA' := eval_previousAddr (publics := publics) (inst := inst) hi
@@ -483,10 +510,11 @@ theorem _root_.Zisk.inputDataAir_segment (hpN : N * 2 ^ 24 + 2 ^ 34 < p) (hN : 0
       intro hj
       obtain ⟨hch, hlast, hlo, hhi, hall⟩ := ih (by omega)
       have hbj : before inst (j + 1) = entry inst j := by simp [before]
-      obtain ⟨hnext, hup⟩ := row_next hc hb (show j < N by omega) (by nlinarith)
+      obtain ⟨hnext, hup⟩ := row_next hc hb (show j < N by omega) (by nlinarith) (by omega)
       have hle : (before inst j).1 ≤ (entry inst j).1 := by
-        rcases hnext with h | h
+        rcases hnext with h | h | ⟨h, -⟩
         · exact h.le
+        · rw [h]
         · rw [h]
       rw [entries_succ, ← List.cons_append, hbj]
       refine ⟨List.isChain_append.2 ⟨hch, List.isChain_singleton _, fun x hx y hy => ?_⟩,

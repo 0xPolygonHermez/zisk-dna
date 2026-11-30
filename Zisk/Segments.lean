@@ -699,37 +699,47 @@ theorem ziskSystem_memLog (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
 /-! ## The Inputs -/
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- `InputData.Next` is transitive: a higher address stays higher. -/
+/-- `InputData.Next` is transitive: a higher address stays higher, and the region's first word
+stays itself. -/
 lemma InputData.next_trans {x y z : ℕ × (ZMod p × ZMod p)} (h1 : InputData.Next x y)
     (h2 : InputData.Next y z) : InputData.Next x z := by
   unfold InputData.Next at *
-  rcases h1 with h1 | rfl
-  · rcases h2 with h2 | rfl
+  rcases h1 with h1 | rfl | ⟨h1, h1'⟩
+  · rcases h2 with h2 | rfl | ⟨h2, -⟩
     · exact .inl (h1.trans h2)
     · exact .inl h1
+    · exact .inl (h2 ▸ h1)
   · exact h2
+  · rcases h2 with h2 | rfl | ⟨h2, h2'⟩
+    · exact .inl (h1 ▸ h2)
+    · exact .inr (.inr ⟨h1, h1'⟩)
+    · exact .inr (.inr ⟨h1.trans h2, h2'⟩)
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- In a list of rows each following on from the one before, two rows at the same address hold the
-same value. -/
+/-- In a list of rows each following on from the one before, two rows at the same address, other
+than the region's first word, hold the same value. -/
 lemma InputData.same_value {l : List (ℕ × (ZMod p × ZMod p))} (h : l.IsChain InputData.Next)
-    {x y : ℕ × (ZMod p × ZMod p)} (hx : x ∈ l) (hy : y ∈ l) (ha : x.1 = y.1) : x.2 = y.2 := by
+    {x y : ℕ × (ZMod p × ZMod p)} (hx : x ∈ l) (hy : y ∈ l) (ha : x.1 = y.1)
+    (hb : x.1 ≠ INPUT_INTERNAL_BASE_ADDR) : x.2 = y.2 := by
   have : Trans (InputData.Next (p := p)) InputData.Next InputData.Next := ⟨InputData.next_trans⟩
   have hpw := h.pairwise
   obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
   obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hy
   rcases Nat.lt_trichotomy i j with hij | rfl | hij
-  · rcases List.pairwise_iff_getElem.1 hpw i j hi hj hij with h | h
+  · rcases List.pairwise_iff_getElem.1 hpw i j hi hj hij with h | h | ⟨-, h⟩
     · omega
     · rw [h]
+    · exact absurd (ha.trans h) hb
   · rfl
-  · rcases List.pairwise_iff_getElem.1 hpw j i hj hi hij with h | h
+  · rcases List.pairwise_iff_getElem.1 hpw j i hj hi hij with h | h | ⟨-, h⟩
     · omega
     · rw [h]
+    · exact absurd h hb
 
 /-- **The inputs.** In an accepted proof, with `M` rows per InputData instance and
 `M · 2²⁴ + 2³⁴ < p`, every read of InputData is a read, at a word of the inputs, of a value of two
-32-bit limbs; and two reads at the same address return the same value: the input there. -/
+32-bit limbs; and two reads at the same address, other than the region's first word, the free
+input, return the same value: the input there. -/
 theorem ziskSystem_inputs (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p)
     (hpM : M * 2 ^ 24 + 2 ^ 34 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
@@ -740,7 +750,7 @@ theorem ziskSystem_inputs (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
         x.value.1.val < 2 ^ 32 ∧ x.value.2.val < 2 ^ 32) ∧
     ∀ x ∈ (w.instances (inputDataIndex N M hM prog hprog)).flatMap (InputData.accesses M),
       ∀ y ∈ (w.instances (inputDataIndex N M hM prog hprog)).flatMap (InputData.accesses M),
-        x.addr = y.addr → x.value = y.value := by
+        x.addr = y.addr → x.addr ≠ INPUT_INTERNAL_BASE_ADDR → x.value = y.value := by
   have hp := (Fact.out : 2 ^ 36 < p)
   set L := w.instances (inputDataIndex N M hM prog hprog) with hL
   have spec (inst : Instance (ZMod p)) (hinst : inst ∈ L) :
@@ -753,7 +763,7 @@ theorem ziskSystem_inputs (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
     obtain ⟨inst, hinst, hx⟩ := List.mem_flatMap.1 hx
     obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hx
     exact ⟨inst, hinst, i, List.mem_range.1 (List.mem_filter.1 hi).1, rfl⟩
-  refine ⟨fun x hx => ?_, fun x hx y hy hxy => ?_⟩
+  refine ⟨fun x hx => ?_, fun x hx y hy hxy hxb => ?_⟩
   · obtain ⟨inst, hinst, i, hi, rfl⟩ := hacc x hx
     obtain ⟨hb, hr, hc⟩ := spec inst hinst
     obtain ⟨-, -, -, ha⟩ := inputDataAir_segment (by nlinarith) hM hc hb hr
@@ -830,7 +840,7 @@ theorem ziskSystem_inputs (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : pro
     obtain ⟨inst, hinst, i, hi, rfl⟩ := hacc x hx
     refine List.mem_cons_of_mem _ (List.mem_flatMap.2 ⟨inst, hperm.subset hinst, ?_⟩)
     exact List.mem_map.2 ⟨i, List.mem_range.2 hi, rfl⟩
-  exact InputData.same_value hch (hin x hx) (hin y hy) hxy
+  exact InputData.same_value hch (hin x hx) (hin y hy) hxy hxb
 
 /-! ## The ROM's Data -/
 

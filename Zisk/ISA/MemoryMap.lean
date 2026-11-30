@@ -13,6 +13,10 @@ namespace Zisk
 /-- The first byte of the input data. -/
 def INPUT_ADDR : ℕ := 0x1000_0000
 
+/-- The word of free input, the first of the input data: each read of it returns a value the
+prover chooses, such as a result of a free-input call. -/
+def FREE_INPUT_ADDR : ℕ := INPUT_ADDR
+
 /-- The bytes of the input data: 2 GB. -/
 def MAX_INPUT_SIZE : ℕ := 0x8000_0000
 

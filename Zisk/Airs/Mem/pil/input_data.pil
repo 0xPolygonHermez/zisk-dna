@@ -49,6 +49,12 @@ airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
 
     // The inputs are read-only: every access is a read (wr = 0).
 
+    // A free read, of the region's first word (FREE_INPUT_ADDR), returns any well-formed 64-bit
+    // value, however many times it is read: the results of fcalls and other free inputs.
+    col witness is_free_read;
+    is_free_read * (1 - is_free_read) === 0;
+    is_free_read * (internal_base_address - addr) === 0;
+
 
     // CONTINUATIONS
 
@@ -117,9 +123,10 @@ airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
             SEGMENT_L1 * (segment_previous_value[i] - 'value[i]) + 'value[i];
     }
 
-    // The first read of an address is free; every other returns the value before it.
+    // The first read of an address is free; every other returns the value before it, unless it is
+    // a free read.
     for (int i = 0; i < RC; ++i) {
-        (1 - addr_changes) * (value[i] - previous_value[i]) === 0;
+        (1 - addr_changes) * (1 - is_free_read) * (value[i] - previous_value[i]) === 0;
     }
 
     // PADDING: the rows after the last read repeat it, with is_access = 0, and reach no bus.

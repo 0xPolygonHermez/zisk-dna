@@ -15,8 +15,9 @@ So what a program does can be checked by `decide`, and `outputs_of_run` turns th
 accepted proof of it shows: its public outputs.
 
 The natural run starts from a memory that holds the program's data, written as its words, and an
-accepted proof shows the run on some input. A run that never reads a byte of the input data's
-region (`ReadsNoInput`, checked by `decide` too) is the same on every input (`run_eqFrom`).
+accepted proof shows the run on some input and free values. A run that never reads a byte of the
+input data's region (`ReadsNoInput`, checked by `decide` too), the free input's word among them, is
+the same on every input and with every free value (`run_eqFrom`).
 -/
 
 namespace Zisk
@@ -180,15 +181,19 @@ lemma memGetFrom_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) {
 /-- Whether one of the `w` bytes from `x` is in the input data's region. -/
 def hitsInput (x w : ℕ) : Bool := (List.range w).any fun k => decide (InInput (x + k))
 
-/-- The `w` bytes from `x`, none in the input data's region, read the same on every input. -/
-lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) {x w : ℕ}
+/-- The `w` bytes from `x`, none in the input data's region, read the same on every input and with
+every free value: the free input's word is in that region. -/
+lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) (v : ℕ) {x w : ℕ}
     (h : hitsInput x w = false) :
-    loadN (memGetFrom (inputMem input) l) x w = loadN (memGet l) x w := by
+    loadN (withFree (memGetFrom (inputMem input) l) v) x w = loadN (memGet l) x w := by
   unfold loadN
   refine Finset.sum_congr rfl fun k hk => ?_
   have : ¬ InInput (x + k) := by
     have := List.any_eq_false.1 h k (List.mem_range.2 (Finset.mem_range.1 hk))
     simpa using this
+  have hf : ¬ (FREE_INPUT_ADDR ≤ x + k ∧ x + k < FREE_INPUT_ADDR + 8) := by
+    simp only [InInput, FREE_INPUT_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+  simp only [withFree, store8, storeN, hf, ↓reduceIte]
   rw [memGetFrom_inputMem input l this]
 
 /-- Whether the step from `s` reads a byte of the input data's region: an operand loaded from
@@ -200,13 +205,13 @@ def readsInput (prog : Program) (s : NState) : Bool :=
   (!ins.bSrcImm && !ins.bSrcMem && ins.bSrcInd &&
     hitsInput (indAddr (ins.srcA s.c (memGet s.mem)) ins.bIndOffset) ins.indWidth)
 
-/-- A step that reads no input takes the same operands on every input. -/
-lemma operands_inputMem (input : ℕ → ℕ) {prog : Program} {s : NState}
+/-- A step that reads no input takes the same operands on every input and with every free value. -/
+lemma operands_inputMem (input : ℕ → ℕ) (f : ℕ × ℕ) {prog : Program} {s : NState}
     (hr : readsInput prog s = false) :
-    (prog.atNat s.pc).srcA s.c (memGetFrom (inputMem input) s.mem) =
+    (prog.atNat s.pc).srcA s.c (withFree (memGetFrom (inputMem input) s.mem) f.1) =
         (prog.atNat s.pc).srcA s.c (memGet s.mem) ∧
       (prog.atNat s.pc).srcB ((prog.atNat s.pc).srcA s.c (memGet s.mem)) s.c
-          (memGetFrom (inputMem input) s.mem) =
+          (withFree (memGetFrom (inputMem input) s.mem) f.2) =
         (prog.atNat s.pc).srcB ((prog.atNat s.pc).srcA s.c (memGet s.mem)) s.c (memGet s.mem) := by
   simp only [readsInput, Bool.or_eq_false_iff] at hr
   obtain ⟨⟨ha, hb⟩, hi⟩ := hr
@@ -214,13 +219,13 @@ lemma operands_inputMem (input : ℕ → ℕ) {prog : Program} {s : NState}
   · unfold Instr.srcA load8
     split_ifs with h1 h2
     · rfl
-    · rw [loadN_inputMem input s.mem (by simpa [h1, h2] using ha)]
+    · rw [loadN_inputMem input s.mem _ (by simpa [h1, h2] using ha)]
     · rfl
   · unfold Instr.srcB load8
     split_ifs with h1 h2 h3
     · rfl
-    · rw [loadN_inputMem input s.mem (by simpa [h1, h2] using hb)]
-    · rw [loadN_inputMem input s.mem (by simpa [h1, h2, h3] using hi)]
+    · rw [loadN_inputMem input s.mem _ (by simpa [h1, h2] using hb)]
+    · rw [loadN_inputMem input s.mem _ (by simpa [h1, h2, h3] using hi)]
     · rfl
 
 /-- A state over the naturals as a state of the machine on the input `input`: its writes over the
@@ -229,11 +234,12 @@ def toStateFrom (input : ℕ → ℕ) (s : NState) : State p :=
   ⟨(s.pc : ZMod p), s.c, memGetFrom (inputMem input) s.mem⟩
 
 /-- A step that reads no input, from a program counter below `p` to a non-negative one, is the
-natural step, on every input. -/
-lemma step_toStateFrom (input : ℕ → ℕ) {prog : Program} (haddr : ∀ r < prog.size, prog.addr r < p)
-    {s : NState} (hpc : s.pc < p) (hnext : 0 ≤ stepPcInt prog s) (hr : readsInput prog s = false) :
-    State.step prog (toStateFrom (p := p) input s) = toStateFrom input (stepNat prog s) := by
-  obtain ⟨ha, hb⟩ := operands_inputMem input hr
+natural step, on every input and with every free value. -/
+lemma step_toStateFrom (input : ℕ → ℕ) (f : ℕ × ℕ) {prog : Program}
+    (haddr : ∀ r < prog.size, prog.addr r < p) {s : NState} (hpc : s.pc < p)
+    (hnext : 0 ≤ stepPcInt prog s) (hr : readsInput prog s = false) :
+    State.step prog f (toStateFrom (p := p) input s) = toStateFrom input (stepNat prog s) := by
+  obtain ⟨ha, hb⟩ := operands_inputMem input f hr
   simp only [toStateFrom, State.step, prog.at_natCast haddr hpc, ha, hb, stepNat]
   ext
   · simp only
@@ -279,32 +285,26 @@ lemma boot_toStateFrom (input : ℕ → ℕ) {prog : Program} (hdata : ∀ d ∈
   · rw [bootMem, ite_eq_right ha, memGetFrom_inputMem input _ ha, prog.memGet_dataWrites]
 
 /-- **A run that reads no input is the same on every input.** A run that stays in range and reads
-no input for `n` steps and then stops is, on every input, the natural run up to step `n`, and that
-state after it. -/
-lemma run_eqFrom (input : ℕ → ℕ) {prog : Program} (hp : 2 ^ 32 < p)
+no input for `n` steps and then stops is, on every input and with every free value, the natural run
+up to step `n`, and that state after it. -/
+lemma run_eqFrom (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) {prog : Program} (hp : 2 ^ 32 < p)
     (haddr : ∀ r < prog.size, prog.addr r < 2 ^ 32) (hdata : ∀ d ∈ prog.data, d.Valid) {n : ℕ}
     (hrange : InRange prog n) (hno : ReadsNoInput prog n)
     (hfix : stepNat prog ((stepNat prog)^[n] (boot prog)) = (stepNat prog)^[n] (boot prog))
     (k : ℕ) :
-    (State.step prog)^[k] (State.boot prog input : State p) =
+    State.run (p := p) prog input free k =
       toStateFrom input ((stepNat prog)^[min k n] (boot prog)) := by
   have haddr' : ∀ r < prog.size, prog.addr r < p := fun r hr => by have := haddr r hr; omega
-  have run : ∀ k ≤ n, (State.step prog)^[k] (State.boot prog input : State p) =
-      toStateFrom input ((stepNat prog)^[k] (boot prog)) := by
-    intro k
-    induction k with
-    | zero => intro _; exact boot_toStateFrom input hdata
-    | succ k ih =>
-      intro hk
-      obtain ⟨hpc, hnext⟩ := hrange k (by omega)
-      rw [Function.iterate_succ_apply', ih (by omega), Function.iterate_succ_apply',
-        step_toStateFrom input haddr' (by omega) hnext (hno k (by omega))]
-  rcases le_total k n with hk | hk
-  · rw [min_eq_left hk, run k hk]
-  · rw [min_eq_right hk, show k = (k - n) + n by omega, Function.iterate_add_apply, run n le_rfl]
-    obtain ⟨hpc, hnext⟩ := hrange n le_rfl
-    apply Function.iterate_fixed
-    rw [step_toStateFrom input haddr' (by omega) hnext (hno n le_rfl), hfix]
+  induction k with
+  | zero => simpa [State.run] using boot_toStateFrom input hdata
+  | succ k ih =>
+    show State.step prog (free k) (State.run prog input free k) = _
+    obtain ⟨hpc, hnext⟩ := hrange (min k n) (min_le_right _ _)
+    rw [ih, step_toStateFrom input (free k) haddr' (by omega) hnext (hno _ (min_le_right _ _))]
+    congr 1
+    rcases le_or_gt n k with h | h
+    · rw [min_eq_right h, min_eq_right (by omega), hfix]
+    · rw [min_eq_left h.le, min_eq_left (show k + 1 ≤ n by omega), Function.iterate_succ_apply']
 
 /-! ## What a Program Outputs -/
 
@@ -334,15 +334,15 @@ theorem outputs_of_run {prog : Program} (hprog : prog.Valid p)
   intro i hi
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
   -- some step of the run writes the public output `i` to index `i`
-  obtain ⟨input, -, _, -, -, -, -, -, hwrite⟩ :=
+  obtain ⟨input, -, free, _, -, -, -, -, -, hwrite⟩ :=
     ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
   -- that step is a step of the natural run, which reads no input
-  rw [run_eqFrom input (by omega) haddr hprog.data hrange hno hfix k] at hs
+  rw [run_eqFrom input free (by omega) haddr hprog.data hrange hno hfix k] at hs
   subst hs
   have hm := hout (min k n) (min_le_right _ _)
   have hpc := (hrange (min k n) (min_le_right _ _)).1
-  obtain ⟨ea, eb⟩ := operands_inputMem input (hno (min k n) (min_le_right _ _))
+  obtain ⟨ea, eb⟩ := operands_inputMem input (free k) (hno (min k n) (min_le_right _ _))
   simp only [toStateFrom, prog.at_natCast (fun r hr => by have := haddr r hr; omega)
     (show ((stepNat prog)^[min k n] (boot prog)).pc < p by omega), ea, eb] at he hop hA hB
   rw [← hB, hm he hop, hA]
@@ -356,8 +356,10 @@ of the input data's region (`Instr.pubStatic`), and no instruction stores into t
 its `PUBOUT`s writes, on the input of the run (`outputs_of_pubs`).
 -/
 
-/-- Whether the `w` bytes from `x` all lie in the input data's region. -/
-def inInput (x w : ℕ) : Bool := (List.range w).all fun k => decide (InInput (x + k))
+/-- Whether the `w` bytes from `x` all lie in the input data's region, past the free input's
+word. -/
+def inInput (x w : ℕ) : Bool :=
+  (List.range w).all fun k => decide (InInput (x + k) ∧ FREE_INPUT_ADDR + 8 ≤ x + k)
 
 /-- Whether the instruction, if it is a `PUBOUT`, writes a value known before the run: to an
 immediate index, an immediate or a word of the input data's region. -/
@@ -385,15 +387,18 @@ lemma Program.at_cases (prog : Program) (pc : ZMod p) :
   | some r => exact .inl ⟨r, List.mem_range.1 (List.mem_of_find?_eq_some hfind), rfl⟩
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- The 8 bytes from `x`, all in the input data's region, of a memory that holds the input there,
-are the input's. -/
-lemma load8_of_inInput {mem : ℕ → ℕ} {input : ℕ → ℕ} {x : ℕ} (hx : inInput x 8 = true)
+/-- The 8 bytes from `x`, all in the input data's region past the free input's word, of a memory
+that holds the input there, are the input's, whatever the free value. -/
+lemma load8_of_inInput {mem : ℕ → ℕ} {input : ℕ → ℕ} {x : ℕ} (v : ℕ) (hx : inInput x 8 = true)
     (hm : ∀ a, InInput a → mem a = inputMem input a) :
-    load8 mem x = load8 (inputMem input) x := by
+    load8 (withFree mem v) x = load8 (inputMem input) x := by
   unfold load8 loadN
   refine Finset.sum_congr rfl fun k hk => ?_
   have := List.all_eq_true.1 hx k (List.mem_range.2 (Finset.mem_range.1 hk))
-  rw [hm _ (by simpa using this)]
+  simp only [decide_eq_true_eq] at this
+  have hf : ¬ (FREE_INPUT_ADDR ≤ x + k ∧ x + k < FREE_INPUT_ADDR + 8) := by omega
+  simp only [withFree, store8, storeN, hf, ↓reduceIte]
+  rw [hm _ this.1]
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The input, in its region, is the input's bytes. -/
@@ -402,21 +407,22 @@ lemma load8_inputMem {input : ℕ → ℕ} {x : ℕ} (hx : inInput x 8 = true) :
   unfold load8 loadN
   refine Finset.sum_congr rfl fun k hk => ?_
   have := List.all_eq_true.1 hx k (List.mem_range.2 (Finset.mem_range.1 hk))
-  have h : INPUT_ADDR ≤ x + k ∧ x + k < INPUT_ADDR + MAX_INPUT_SIZE := by simpa [InInput] using this
+  have h : INPUT_ADDR ≤ x + k ∧ x + k < INPUT_ADDR + MAX_INPUT_SIZE := by
+    simp only [decide_eq_true_eq] at this; exact this.1
   simp [inputMem, h]
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- A run that never stores into the input data's region keeps the input there. -/
-lemma run_keepsInput (input : ℕ → ℕ) {prog : Program}
+lemma run_keepsInput (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) {prog : Program}
     (hkeep : ∀ r < prog.size, (prog.instr r).keepsInput = true) (k : ℕ) {a : ℕ} (ha : InInput a) :
-    ((State.step prog)^[k] (State.boot prog input : State p)).mem a = inputMem input a := by
+    (State.run (p := p) prog input free k).mem a = inputMem input a := by
   induction k with
   | zero =>
     have ha' : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE := ha
-    simp [State.boot, bootMem, inputMem, ha']
+    simp [State.run, State.boot, bootMem, inputMem, ha']
   | succ k ih =>
-    rw [Function.iterate_succ_apply']
-    set s := (State.step prog)^[k] (State.boot prog input : State p)
+    show (State.step prog (free k) (State.run prog input free k)).mem a = _
+    set s := State.run (p := p) prog input free k
     have hk : (prog.at s.pc).keepsInput = true := by
       rcases prog.at_cases s.pc with ⟨r, hr, e⟩ | e
       · rw [e]; exact hkeep r hr
@@ -453,7 +459,7 @@ theorem outputs_of_pubs {prog : Program} (hprog : prog.Valid p)
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∀ i < NUM_PUBLIC_OUTPUTS, ∃ r < prog.size,
       (prog.instr r).external = true ∧ (prog.instr r).op = OP_PUBOUT ∧ (prog.instr r).aImm = i ∧
         publicOutput publics i = (prog.instr r).pubValue input := by
-  obtain ⟨input, hin, _, -, -, -, -, -, hwrite⟩ :=
+  obtain ⟨input, hin, free, _, -, -, -, -, -, hwrite⟩ :=
     ziskSystem_run N M hN hM hN_max hpM prog hprog publics w accepts
   refine ⟨input, hin, fun i hi => ?_⟩
   obtain ⟨k, -, s, hs, he, hop, hA, hB⟩ := hwrite i hi
@@ -480,7 +486,7 @@ theorem outputs_of_pubs {prog : Program} (hprog : prog.Valid p)
         · rfl
         · simp [this h] at hm
       simp only [Instr.srcB, hb', hm, Bool.false_eq_true, ↓reduceIte]
-      exact load8_of_inInput hx fun a ha => hs ▸ run_keepsInput input hkeep k ha
+      exact load8_of_inInput _ hx fun a ha => hs ▸ run_keepsInput input free hkeep k ha
 
 /-! ## Checking a Program -/
 

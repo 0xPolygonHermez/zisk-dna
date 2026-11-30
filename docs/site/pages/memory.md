@@ -28,11 +28,11 @@ Steps are field elements. Main's accesses are all below `2³⁹`, but MemAlign's
 
 [[Zisk.inputDataAir]] is ZisK's `Mem` template instantiated for the inputs: the read-only region of 64-bit words from `INPUT_ADDR = 0x1000_0000`, 2 GB, so word addresses from `0x0200_0000` to `0x11FF_FFFF`. The inputs are free: the prover chooses them, and the verifier never sees them. Its rows are the reads of the run there, sorted by address: the first read of an address returns any 64-bit value, range-checked in 16-bit chunks, and every other returns the value before it. Its steps are not ordered: the values never change, so the order of the reads at an address does not matter.
 
-InputData runs in segments too, on the same continuation bus as Mem. Its messages start with its region's `base_address`, so the two chains never meet ([[Zisk.ziskSystem_contCounts]], [[Zisk.segments_of_counts]]). One instance establishes that each of its rows either repeats the row before it, address and value, or is at a higher address ([[Zisk.inputDataAir_segment]]). Chained, all the reads of an address return one value: the input there ([[Zisk.ziskSystem_inputs]]).
+InputData runs in segments too, on the same continuation bus as Mem. Its messages start with its region's `base_address`, so the two chains never meet ([[Zisk.ziskSystem_contCounts]], [[Zisk.segments_of_counts]]). One instance establishes that each of its rows either repeats the row before it, address and value, is at a higher address, or is a free read of the region's first word ([[Zisk.inputDataAir_segment]]). Chained, all the reads of an address but the first word return one value: the input there ([[Zisk.ziskSystem_inputs]]).
 
 {{decl Zisk.ziskSystem_inputs}}
 
-Two of ZisK's features are left out for now: free reads at the region's first word (`is_free_read`, the results of `fcall`s), which here reads 0; and the proof value `enable_input_data`, so the chain is always opened.
+The region's first word, at `FREE_INPUT_ADDR`, is the free input. A read of it marked `is_free_read` returns any 64-bit value, whatever the reads before it returned: it is how a program gets the results of its `fcall`s. So the reads of the first word are left out of the log, and the run takes, at each step, the value each of its loads sees there ([[Zisk.withFree]], [[Zisk.rowFree]]). One of ZisK's features is left out for now: the proof value `enable_input_data`, so the chain is always opened.
 
 ## The Program's Data
 
