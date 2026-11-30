@@ -1,4 +1,5 @@
-airtemplate ArithTable(int N = 0) {
+// ArithTable: virtual ArithTable(N: 0, generate_table: 0)
+airtemplate ArithTable(int N = 0, const int generate_table = 0) {
     col fixed OP;
     col fixed FLAGS;
     col fixed RANGE_AB;

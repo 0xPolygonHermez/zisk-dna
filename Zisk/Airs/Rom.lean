@@ -13,7 +13,8 @@ The ZisK ROM: the program, as a table of instructions at their addresses, which 
 up by program counter, and of its data, which the ROM writes into memory before the run.
 
 ```pil
-airtemplate Rom(const int N = 2**21) {
+// Rom: Rom(N: 2**22, stack_enabled: 0)
+airtemplate Rom(const int N = 2**22, int stack_enabled = 0) {
                                        // CODE (is_data = 0)          DATA (is_data = 1)
     col cached is_data;
     col cached line;                   // the address of the instruction

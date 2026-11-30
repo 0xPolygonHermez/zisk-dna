@@ -134,7 +134,7 @@ def DataRow.Valid (d : DataRow) : Prop :=
 instance (d : DataRow) : Decidable d.Valid := by unfold DataRow.Valid; infer_instance
 
 /-- The rows of the ROM a program may fill: its instructions and its data rows. -/
-def MAX_PROGRAM_ROWS : ℕ := 2 ^ 21
+def MAX_PROGRAM_ROWS : ℕ := 2 ^ 22
 
 /-- What a program is: a sequence of instructions, each at a specific address, and its data. -/
 structure Program where

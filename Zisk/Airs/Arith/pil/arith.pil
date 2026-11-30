@@ -1,4 +1,5 @@
-airtemplate Arith(const int N = 2**18) {
+// Arith: Arith(N: 2**21)
+airtemplate Arith(const int N = 2**21) {
     const int CHUNK_SIZE = 2**16;
     const int CHUNKS_INPUT = 4;
     const int CHUNKS_OP = CHUNKS_INPUT * 2;

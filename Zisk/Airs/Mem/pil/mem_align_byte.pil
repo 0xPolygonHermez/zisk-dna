@@ -16,7 +16,8 @@ require "opids.pil";
 // second byte (value_8b) and the remaining 16 bits (value_16b), each range-checked, so it is a
 // 32-bit number with the byte where the selectors say.
 
-airtemplate MemAlignByte(const int N = 2**10, const int read, const int write) {
+// MemAlignByte: MemAlignByte(N: 2**22, read: 1, write: 1)
+airtemplate MemAlignByte(const int N = 2**22, const int read = 1, const int write = 1) {
     assert(read == 0 || read == 1);
     assert(write == 0 || write == 1);
     assert(read == 1 || write == 1); // at least one of read or write must be enabled

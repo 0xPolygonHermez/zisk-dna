@@ -143,10 +143,10 @@ def proveByte : BusTerm :=
 end MemAlignByte
 
 open MemAlignByte in
-/-- ZisK's MemAlignByte, reads and writes, with its default `2¹⁰` rows. -/
+/-- ZisK's MemAlignByte, reads and writes. -/
 def memAlignByteAir : Air where
   name := "MemAlignByte"
-  N := 2 ^ 10
+  N := 2 ^ 22
   witness := ["sel_high_4b", "sel_high_2b", "sel_high_b", "direct_value", "composed_value",
     "written_composed_value", "written_byte_value", "value_16b", "value_8b", "byte_value",
     "addr_w", "step", "is_write", "mem_write_values[0]", "mem_write_values[1]", "bus_byte", "sel"]

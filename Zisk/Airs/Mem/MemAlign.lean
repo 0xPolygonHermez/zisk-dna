@@ -170,10 +170,10 @@ def access : BusTerm :=
 end MemAlign
 
 open MemAlign in
-/-- ZisK's MemAlign, with its default `2¹⁰` rows. -/
+/-- ZisK's MemAlign. -/
 def memAlignAir : Air where
   name := "MemAlign"
-  N := 2 ^ 10
+  N := 2 ^ 21
   witness := ["addr", "offset", "width", "wr", "pc", "reset", "sel_up_to_down", "sel_down_to_up",
     "is_non_aligned_op", "sel_w_lt8", "sel_w_lt4", "sel_w_lt2"] ++
     (List.range 8).map (s!"reg[{·}]") ++ (List.range 8).map (s!"sel[{·}]") ++
@@ -510,7 +510,7 @@ lemma memAlignAir_rowLine {channels : Channels (ZMod p)}
 
 omit [Fact p.Prime] in
 /-- MemAlign has rows. -/
-lemma memAlignAir_pos : 0 < memAlignAir.N := Nat.two_pow_pos 10
+lemma memAlignAir_pos : 0 < memAlignAir.N := Nat.two_pow_pos 21
 
 /-- The rows of an instance and their lines: row `i` is line `L i`. -/
 structure Lines (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) (L : ℕ → ℕ) : Prop where

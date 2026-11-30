@@ -23,7 +23,8 @@ low `ind_width` bytes from `a + offset`. Its operation is either external, prove
 bus, or one Main runs itself.
 
 ```pil
-airtemplate Main(const int N) {
+// Main: Main(N: 2**22, RC: 2, stack_enabled: 0, lanes_x_row: 1)
+airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0, const int lanes_x_row = 1) {
     col fixed SEGMENT_STEP = [0..(N-1)];
     const expr SEGMENT_L1 = get_L1();
     const expr SEGMENT_LAST = SEGMENT_L1';

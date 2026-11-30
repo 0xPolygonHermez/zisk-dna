@@ -1,3 +1,4 @@
+// RomData: RomData(N: 2**22, RC: 2, bytes: 8, base_address: 0x9000_0000, size_mb: 128, enable_flag: 1, lanes_x_row: 1)
 airtemplate RomData(const int N = 2**22, const int RC = 2, const int bytes = 8,
                     const int base_address = 0x9000_0000, const int size_mb = 128,
                     const expr enable_flag = 1, const int lanes_x_row = 1) {
