@@ -704,14 +704,6 @@ lemma popCount_add (n m x : ℕ) : popCount (n + m) x = popCount n x + popCount 
   intro k _
   simp [Nat.testBit_div_two_pow, Nat.add_comm]
 
-/-- A population count over `n` bits reads the low `n` bits only. -/
-lemma popCount_mod (n x : ℕ) : popCount n (x % 2 ^ n) = popCount n x := by
-  simp only [popCount]
-  congr 1
-  apply List.filter_congr
-  intro k hk
-  simp [Nat.testBit_mod_two_pow, List.mem_range.1 hk]
-
 /-- A population count over `n` bytes is the sum of those of the bytes. -/
 lemma popCount_bytes (x : ℕ) : ∀ n, popCount (8 * n) x = ∑ j ∈ range n, popCount 8 (x / 256 ^ j % 256)
   | 0 => by simp [popCount]
@@ -1460,16 +1452,6 @@ lemma bytesN4_low {a : ℕ → ℕ} (ha : ∀ j < 4, a j < 256) :
 
 /-! ## Zero Counts -/
 
-/-- `takeWhile` reads its predicate on the list only. -/
-lemma takeWhile_congr' {α : Type} {p q : α → Bool} :
-    ∀ {l : List α}, (∀ a ∈ l, p a = q a) → l.takeWhile p = l.takeWhile q
-  | [], _ => rfl
-  | a :: l, h => by
-    simp only [List.takeWhile_cons, h a (by simp)]
-    split
-    · rw [takeWhile_congr' fun b hb => h b (by simp [hb])]
-    · rfl
-
 /-- Trailing zeros over `n + m` bits: those of the low `n` bits, and if they are all zero, those of
 the next `m`. -/
 lemma trailingZeros_add (n m x : ℕ) :
@@ -1479,7 +1461,7 @@ lemma trailingZeros_add (n m x : ℕ) :
     List.takeWhile_map]
   have e : (List.range m).takeWhile ((fun k => !x.testBit k) ∘ (n + ·)) =
       (List.range m).takeWhile (fun k => !(x / 2 ^ n).testBit k) :=
-    takeWhile_congr' fun k _ => by simp [Nat.testBit_div_two_pow, Nat.add_comm]
+    takeWhile_congr fun k _ => by simp [Nat.testBit_div_two_pow, Nat.add_comm]
   rw [e]
   split_ifs with h <;> simp [h]
 
@@ -1487,7 +1469,7 @@ lemma trailingZeros_add (n m x : ℕ) :
 lemma trailingZeros_congr {n x y : ℕ} (h : ∀ k < n, x.testBit k = y.testBit k) :
     trailingZeros n x = trailingZeros n y := by
   simp only [trailingZeros]
-  rw [takeWhile_congr' fun k hk => by rw [h k (List.mem_range.1 hk)]]
+  rw [takeWhile_congr fun k hk => by rw [h k (List.mem_range.1 hk)]]
 
 /-- Leading zeros over `n + m` bits: those of the high `m` bits, and if they are all zero, those of
 the low `n`. -/
@@ -1500,7 +1482,7 @@ lemma leadingZeros_add (n m x : ℕ) :
     List.takeWhile_map]
   have e : (List.range m).reverse.takeWhile ((fun k => !x.testBit k) ∘ (n + ·)) =
       (List.range m).reverse.takeWhile (fun k => !(x / 2 ^ n).testBit k) :=
-    takeWhile_congr' fun k _ => by simp [Nat.testBit_div_two_pow, Nat.add_comm]
+    takeWhile_congr fun k _ => by simp [Nat.testBit_div_two_pow, Nat.add_comm]
   rw [e]
   split_ifs with h <;> simp [h]
 
@@ -1508,7 +1490,7 @@ lemma leadingZeros_add (n m x : ℕ) :
 lemma leadingZeros_congr {n x y : ℕ} (h : ∀ k < n, x.testBit k = y.testBit k) :
     leadingZeros n x = leadingZeros n y := by
   simp only [leadingZeros]
-  rw [takeWhile_congr' fun k hk => by rw [h k (by simpa using hk)]]
+  rw [takeWhile_congr fun k hk => by rw [h k (by simpa using hk)]]
 
 /-- At most `n` trailing zeros among `n` bits. -/
 lemma trailingZeros_le (n x : ℕ) : trailingZeros n x ≤ n :=

@@ -11,20 +11,36 @@ import Zisk.ISA.Machine
 import Zisk.Airs.Mem.Mem
 import PilLean.Utils.ZMod
 import PilLean.Utils.ByteRuns
+import PilLean.Utils.List
 
 /-!
 # Main
 
 A simplified ZisK Main: row `i` runs one instruction of a program, and moves to the next one. Its
-operands `a` and `b` are immediates of the instruction, words read from memory, or the result `c`
-of the previous row; `b` may also be loaded indirectly, `ind_width` bytes from `a + offset`. The
-result may be stored to memory, as a word at an address of the instruction, or indirectly, as its
-low `ind_width` bytes from `a + offset`. Its operation is either external, proved on the operation
-bus, or one Main runs itself.
+operands `a` and `b` are immediates of the instruction, words read from memory, registers, or the
+result `c` of the previous row; `b` may also be loaded indirectly, `ind_width` bytes from
+`a + offset`. The value stored, the result or, with `store_pc`, the return address `pc + jmp2`, may
+be stored to memory, as a word at an address of the instruction, or indirectly, as its low
+`ind_width` bytes from `a + offset`, or to a register. Its operation is either external, proved on
+the operation bus, or one Main runs itself.
+
+Registers `r1` to `r39` live on the memory bus, as in ZisK (`Zisk.Registers`): every access pulls
+the register at its step, and pushes it at the step of the access before, which a range check makes
+strictly earlier; the flush at the end of a segment pushes every register's last access and reloads
+it for the next segment.
 
 ```pil
-// Main: Main(N: 2**22, RC: 2, stack_enabled: 0, lanes_x_row: 1)
-airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0, const int lanes_x_row = 1) {
+const int BOOT_ADDR = 0x1000;
+const int END_PC_ADDR = 0x1004;
+const int MAX_RANGE = (1 << 24) - 1;
+
+// Main: Main(N: 2**22, RC: 2, stack_enabled: 0, REGS_IN_MAIN_FROM: 1, REGS_IN_MAIN_TO: 39,
+//     lanes_x_row: 1)
+airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0,
+                 const int REGS_IN_MAIN_FROM = 1, const int REGS_IN_MAIN_TO = 39,
+                 const int lanes_x_row = 1) {
+    const int REGS_IN_MAIN = REGS_IN_MAIN_TO - REGS_IN_MAIN_FROM + 1;
+
     col fixed SEGMENT_STEP = [0..(N-1)];
     const expr SEGMENT_L1 = get_L1();
     const expr SEGMENT_LAST = SEGMENT_L1';
@@ -45,15 +61,18 @@ airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0, const i
 
     col witness a[2], b[2], c[2];
     col witness flag, pc;
-    col witness a_src_imm, a_src_mem, a_offset_imm0, a_imm1;
-    col witness b_src_imm, b_src_mem, b_offset_imm0, b_imm1;
+    col witness a_src_imm, a_src_reg, a_src_mem, a_offset_imm0, a_imm1;
+    col witness b_src_imm, b_src_reg, b_src_mem, b_offset_imm0, b_imm1;
     col witness b_src_ind, ind_width;
-    col witness store_mem, store_ind, store_offset;
-    col witness is_external_op, op;
+    col witness store_mem, store_ind, store_offset, store_reg, store_pc;
+    col witness is_external_op, op, m32;
     col witness set_pc, jmp_offset1, jmp_offset2;
 
-    const expr a_src_c = 1 - a_src_imm - a_src_mem;
-    const expr b_src_c = 1 - b_src_imm - b_src_mem - b_src_ind;
+    col witness a_reg_prev_mem_step, b_reg_prev_mem_step, store_reg_prev_mem_step;
+    col witness store_reg_prev_value[2];
+
+    const expr a_src_c = 1 - a_src_imm - a_src_reg - a_src_mem;
+    const expr b_src_c = 1 - b_src_imm - b_src_reg - b_src_mem - b_src_ind;
     const expr a_imm[2] = [a_offset_imm0, a_imm1];
     const expr b_imm[2] = [b_offset_imm0, b_imm1];
 
@@ -106,28 +125,78 @@ airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0, const i
     set_pc * (1 - set_pc) === 0;
     b_src_ind * (1 - b_src_ind) === 0;
     store_ind * (1 - store_ind) === 0;
+    a_src_reg * (1 - a_src_reg) === 0;
+    b_src_reg * (1 - b_src_reg) === 0;
+    store_reg * (1 - store_reg) === 0;
+    store_pc * (1 - store_pc) === 0;
+    m32 * (1 - m32) === 0;
 
     // Main follows the program
     const expr rom_flags = 1 + 2 * a_src_imm + 2**2 * a_src_mem + 2**3 * b_src_imm
         + 2**4 * b_src_mem + 2**5 * is_external_op + 2**6 * store_mem + 2**7 * set_pc
-        + 2**8 * store_ind + 2**9 * b_src_ind;
+        + 2**8 * store_ind + 2**9 * b_src_ind + 2**10 * a_src_reg + 2**11 * b_src_reg
+        + 2**12 * store_reg + 2**13 * store_pc + 2**14 * m32;
     lookup_assumes(ROM_BUS_ID, [pc, a_offset_imm0, a_imm1, b_offset_imm0, b_imm1, ind_width, op,
         store_offset, jmp_offset1, jmp_offset2, rom_flags]);
 
-    // If the instruction is an external operation, delegate it to the corresponding operation handler
-    assumes_operation(op, a, b, c, flag, sel: is_external_op);
+    // If the instruction is an external operation, delegate it to its operation handler.
+    // A 32-bit operation reads only the low halves of `a` and `b`.
+    assumes_operation(op, a: [a[0], (1 - m32) * a[1]], b: [b[0], (1 - m32) * b[1]], c, flag,
+        sel: is_external_op);
 
-    // Memory: the loads of `a` and `b`, and the store of `c`, at their slots within the main step.
+    // Memory: the loads of `a` and `b`, and the store, at their slots within the main step.
+    const expr a_mem_step = main_step_to_mem_step(STEP, 0);
+    const expr b_mem_step = main_step_to_mem_step(STEP, 1);
+    const expr store_mem_step = main_step_to_mem_step(STEP, 2);
+
     // An indirect access is at `a[0]` plus the instruction's signed offset, of `ind_width` bytes.
     const expr addr1 = b_offset_imm0 + b_src_ind * a[0];
     const expr addr2 = store_offset + store_ind * a[0];
     (store_ind + b_src_ind) * a[1] === 0;
-    mem_load(addr: a_offset_imm0, mem_step: main_step_to_mem_step(STEP, 0), value: a,
+
+    // The value to be stored is either the return address or the computed result `c`.
+    const expr store_value[2];
+    store_value[0] = store_pc * (pc + jmp_offset2 - c[0]) + c[0];
+    store_value[1] = (1 - store_pc) * c[1];
+    mem_load(addr: a_offset_imm0, mem_step: a_mem_step, value: a,
         sel: a_src_mem);
-    mem_load(addr: addr1, mem_step: main_step_to_mem_step(STEP, 1),
+    mem_load(addr: addr1, mem_step: b_mem_step,
         bytes: b_src_ind * (ind_width - 8) + 8, value: b, sel: b_src_mem + b_src_ind);
-    mem_store(addr: addr2, mem_step: main_step_to_mem_step(STEP, 2),
-        bytes: store_ind * (ind_width - 8) + 8, value: c, sel: store_mem + store_ind);
+    mem_store(addr: addr2, mem_step: store_mem_step,
+        bytes: store_ind * (ind_width - 8) + 8, value: store_value, sel: store_mem + store_ind);
+
+    // Registers: each access pushes the register at the step of the access before, and pulls it
+    // now; the range checks make the access before strictly earlier.
+    mem_op_proves(op: MEMORY_REG_OP, addr: a_offset_imm0, mem_step: a_reg_prev_mem_step,
+        value: a, sel: a_src_reg);
+    mem_op_assumes(op: MEMORY_REG_OP, addr: a_offset_imm0, mem_step: a_mem_step,
+        value: a, sel: a_src_reg);
+
+    mem_op_proves(op: MEMORY_REG_OP, addr: b_offset_imm0, mem_step: b_reg_prev_mem_step,
+        value: b, sel: b_src_reg);
+    mem_op_assumes(op: MEMORY_REG_OP, addr: b_offset_imm0, mem_step: b_mem_step,
+        value: b, sel: b_src_reg);
+
+    mem_op_proves(op: MEMORY_REG_OP, addr: store_offset, mem_step: store_reg_prev_mem_step,
+        value: store_reg_prev_value, sel: store_reg);
+    mem_op_assumes(op: MEMORY_REG_OP, addr: store_offset, mem_step: store_mem_step,
+        value: store_value, sel: store_reg);
+
+    range_check(a_mem_step - a_reg_prev_mem_step - 1, 0, MAX_RANGE, a_src_reg);
+    range_check(b_mem_step - b_reg_prev_mem_step - 1, 0, MAX_RANGE, b_src_reg);
+    range_check(store_mem_step - store_reg_prev_mem_step - 1, 0, MAX_RANGE, store_reg);
+
+    // The flush at the end of the segment: it pushes every register's last access, and reloads it,
+    // but in the last segment, at a special step the next segment's first access follows on from.
+    airval last_reg_value[REGS_IN_MAIN][2], last_reg_mem_step[REGS_IN_MAIN];
+    const expr flush_reg_mem_step = main_step_to_mem_step(segment_number * N + N) - 1;
+    for (int i = 0; i < REGS_IN_MAIN; ++i) {
+        range_check(flush_reg_mem_step - last_reg_mem_step[i] - 1, 0, MAX_RANGE);
+        mem_op_proves(op: MEMORY_REG_OP, addr: i + REGS_IN_MAIN_FROM,
+            mem_step: last_reg_mem_step[i], value: last_reg_value[i]);
+        mem_op_assumes(op: MEMORY_REG_OP, addr: i + REGS_IN_MAIN_FROM,
+            mem_step: flush_reg_mem_step, value: last_reg_value[i], sel: 1 - is_last_segment);
+    }
 
     // The segment starts at `segment_initial_pc`, and ends in `segment_next_pc`, `segment_last_c`
     SEGMENT_L1 * (segment_initial_pc - pc) === 0;
@@ -148,8 +217,23 @@ airtemplate Main(const int N = 2**22, int RC = 2, int stack_enabled = 0, const i
     // where the last segment closes the cycle.
     direct_global_update_proves(MAIN_CONTINUATION_ID, [0, 0, BOOT_ADDR, 0, 0]);
     direct_global_update_assumes(MAIN_CONTINUATION_ID, [0, 1, END_PC_ADDR, 0, 0]);
+
+    // Every register starts with 0
+    for (int i = 0; i < REGS_IN_MAIN; ++i) {
+        direct_global_update_assumes(MEMORY_ID, [MEMORY_REG_OP, i + REGS_IN_MAIN_FROM, 0, 8, 0, 0]);
+    }
 }
 ```
+
+## Differences from ZisK
+
+* No lanes: one instruction per row (`lanes_x_row: 1`).
+* ZisK sends a register access and a memory access as one `mem_op`, whose op is
+  `MEMORY_LOAD_OP * a_src_mem + MEMORY_REG_OP * a_src_reg`; here they are two terms, with the same
+  messages, since the ROM never sets both.
+* ZisK flushes the registers every `2²²` steps; with `N ≤ 2²²` rows, as ZisK instantiates Main, that
+  is one flush, at the end of the segment, as here. The proof does not need the bound: what it
+  needs is that no range check wraps around, which the balance of the register points gives.
 
 The operands are not range-checked: an immediate is a 64-bit value of the program, a
 result of the operation bus is 32-bit limbs if its operands are, and so is a result Main computes
@@ -233,6 +317,29 @@ def bSrcInd : Expr := .witness 23 0
 def storeInd : Expr := .witness 24 0
 /-- Witness column `ind_width`: the number of bytes of an indirect load or store. -/
 def indWidth : Expr := .witness 25 0
+/-- Witness column `a_src_reg`: `1` when `a` is read from the register `a_offset_imm0` names. -/
+def aSrcReg : Expr := .witness 26 0
+/-- Witness column `b_src_reg`: `1` when `b` is read from the register `b_offset_imm0` names. -/
+def bSrcReg : Expr := .witness 27 0
+/-- Witness column `store_reg`: `1` when the value is stored to the register `store_offset`
+names. -/
+def storeReg : Expr := .witness 28 0
+/-- Witness column `store_pc`: `1` when the value stored is the return address `pc + jmp_offset2`,
+rather than `c`. -/
+def storePc : Expr := .witness 29 0
+/-- Witness column `a_reg_prev_mem_step`: the step of the previous access to `a`'s register. -/
+def aRegPrev : Expr := .witness 30 0
+/-- Witness column `b_reg_prev_mem_step`: the step of the previous access to `b`'s register. -/
+def bRegPrev : Expr := .witness 31 0
+/-- Witness column `store_reg_prev_mem_step`: the step of the previous access to the register
+stored to. -/
+def storeRegPrev : Expr := .witness 32 0
+/-- Witness columns `store_reg_prev_value[k]`: the `k`-th limb of the value the register stored to
+held before. -/
+def storeRegPrevValue (k : ℕ) : Expr := .witness (33 + k) 0
+/-- Witness column `m32`: `1` on a 32-bit operation, whose `a` and `b` Main sends to the operation
+bus with their high limbs zeroed. -/
+def m32 : Expr := .witness 35 0
 
 /-- `'c[k]`: the previous row. -/
 def cPrev (k : ℕ) : Expr := .witness (4 + k) (-1)
@@ -266,6 +373,11 @@ def segmentPreviousC (k : ℕ) : Expr := .airval (3 + k)
 def segmentNextPc : Expr := .airval 5
 /-- `segment_last_c[k]` -/
 def segmentLastC (k : ℕ) : Expr := .airval (6 + k)
+/-- `last_reg_value[r][k]`: the `k`-th limb of the value the register `r + 1` holds at the end of
+the segment. -/
+def lastRegValue (r k : ℕ) : Expr := .airval (8 + 3 * r + k)
+/-- `last_reg_mem_step[r]`: the step of the last access to the register `r + 1` in the segment. -/
+def lastRegStep (r : ℕ) : Expr := .airval (10 + 3 * r)
 
 /-- `STEP = segment_number * N + SEGMENT_STEP`: the step of the whole run. -/
 def step (N : ℕ) : Expr := .add (.mul segmentNumber (.const N)) segStep
@@ -274,10 +386,10 @@ def step (N : ℕ) : Expr := .add (.mul segmentNumber (.const N)) segStep
 def nextSegmentNumber : Expr :=
   .mul (.add segmentNumber (.const 1)) (.sub (.const 1) isLastSegment)
 
-/-- `a_src_c = 1 - a_src_imm - a_src_mem` -/
-def aSrcC : Expr := .sub (.sub (.const 1) aSrcImm) aSrcMem
-/-- `b_src_c = 1 - b_src_imm - b_src_mem - b_src_ind` -/
-def bSrcC : Expr := .sub (.sub (.sub (.const 1) bSrcImm) bSrcMem) bSrcInd
+/-- `a_src_c = 1 - a_src_mem - a_src_imm - a_src_reg` -/
+def aSrcC : Expr := .sub (.sub (.sub (.const 1) aSrcImm) aSrcMem) aSrcReg
+/-- `b_src_c = 1 - b_src_mem - b_src_imm - b_src_ind - b_src_reg` -/
+def bSrcC : Expr := .sub (.sub (.sub (.sub (.const 1) bSrcImm) bSrcMem) bSrcInd) bSrcReg
 
 /-- `previous_c = SEGMENT_L1 * (segment_previous_c[k] - 'c[k]) + 'c[k]`: the result of the previous
 row, or of the previous segment on the first row. -/
@@ -296,12 +408,31 @@ def expectedPc : Expr :=
     (.mul flagPrev (.sub jmp1Prev jmp2Prev))
 
 /-- `rom_flags = 1 + 2 * a_src_imm + 2**2 * a_src_mem + 2**3 * b_src_imm + 2**4 * b_src_mem +
-2**5 * is_external_op + 2**6 * store_mem + 2**7 * set_pc + 2**8 * store_ind + 2**9 * b_src_ind` -/
+2**5 * is_external_op + 2**6 * store_mem + 2**7 * set_pc + 2**8 * store_ind + 2**9 * b_src_ind +
+2**10 * a_src_reg + 2**11 * b_src_reg + 2**12 * store_reg + 2**13 * store_pc + 2**14 * m32` -/
 def romFlags : Expr :=
-  .add (.add (.add (.add (.add (.add (.add (.add (.add (.const 1) (.mul (.const 2) aSrcImm))
-    (.mul (.const 4) aSrcMem)) (.mul (.const 8) bSrcImm)) (.mul (.const 16) bSrcMem))
-    (.mul (.const 32) isExternalOp)) (.mul (.const 64) storeMem)) (.mul (.const 128) setPc))
-    (.mul (.const 256) storeInd)) (.mul (.const 512) bSrcInd)
+  .add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.add (.const 1)
+    (.mul (.const 2) aSrcImm)) (.mul (.const 4) aSrcMem)) (.mul (.const 8) bSrcImm))
+    (.mul (.const 16) bSrcMem)) (.mul (.const 32) isExternalOp)) (.mul (.const 64) storeMem))
+    (.mul (.const 128) setPc)) (.mul (.const 256) storeInd)) (.mul (.const 512) bSrcInd))
+    (.mul (.const 1024) aSrcReg)) (.mul (.const 2048) bSrcReg)) (.mul (.const 4096) storeReg))
+    (.mul (.const 8192) storePc)) (.mul (.const 16384) m32)
+
+/-- `store_value[0] = store_pc * (pc + jmp_offset2 - c[0]) + c[0]` and
+`store_value[1] = (1 - store_pc) * c[1]`: the value stored, the return address `pc + jmp_offset2`,
+as one limb, or `c`. -/
+def storeValue (k : ℕ) : Expr :=
+  if k = 0 then .add (.mul storePc (.sub (.add pc jmp2) (c 0))) (c 0)
+  else .mul (.sub (.const 1) storePc) (c 1)
+
+/-- `a_mem_step`, `b_mem_step` and `store_mem_step`, for `k = 0, 1, 2`:
+`main_step_to_mem_step(STEP, k)`, the memory step of the `k`-th access of the row. -/
+def memStep (N k : ℕ) : Expr := Mem.mainStepToMemStep (step N) k
+
+/-- `flush_reg_mem_step = main_step_to_mem_step(segment_number * N + N) - 1`: the step at the end
+of the segment, after the store of its last row and before the next segment's first access. -/
+def flushStep (N : ℕ) : Expr :=
+  .sub (Mem.mainStepToMemStep (.add (.mul segmentNumber (.const N)) (.const N)) 0) (.const 1)
 
 /-- `addr1 = b_offset_imm0 + b_src_ind * a[0]`: the byte address `b` is loaded from. -/
 def addr1 : Expr := .add (bImm 0) (.mul bSrcInd (a 0))
@@ -354,26 +485,100 @@ store_offset, jmp_offset1, jmp_offset2, rom_flags])` -/
 def readRom : BusTerm :=
   romLookup pc (aImm 0) (aImm 1) (bImm 0) (bImm 1) indWidth op storeOffset jmp1 jmp2 romFlags
 
-/-- `assumes_operation(op, a, b, c, flag, sel: is_external_op)` -/
+/-- `assumes_operation(op, a: [a[0], (1 - m32) * a[1]], b: [b[0], (1 - m32) * b[1]], c, flag,
+sel: is_external_op)`. -/
 def assumeOp : BusTerm :=
-  assumesOperation op [a 0, a 1] [b 0, b 1] [c 0, c 1] flag isExternalOp
+  assumesOperation op [a 0, .mul (.sub (.const 1) m32) (a 1)] [b 0, .mul (.sub (.const 1) m32) (b 1)]
+    [c 0, c 1] flag isExternalOp
 
-/-- `mem_load(addr: a_offset_imm0, mem_step: main_step_to_mem_step(STEP, 0), value: a,
+/-- `mem_load(addr: a_offset_imm0, mem_step: a_mem_step, value: a,
 sel: a_src_mem)` -/
 def loadA (N : ℕ) : BusTerm :=
-  Mem.memLoad (aImm 0) (Mem.mainStepToMemStep (step N) 0) (.const 8) [a 0, a 1] aSrcMem
+  Mem.memLoad (aImm 0) (memStep N 0) (.const 8) [a 0, a 1] aSrcMem
 
-/-- `mem_load(addr: addr1, mem_step: main_step_to_mem_step(STEP, 1),
+/-- `mem_load(addr: addr1, mem_step: b_mem_step,
 bytes: b_src_ind * (ind_width - 8) + 8, value: b, sel: b_src_mem + b_src_ind)` -/
 def loadB (N : ℕ) : BusTerm :=
-  Mem.memLoad addr1 (Mem.mainStepToMemStep (step N) 1) (bytes bSrcInd) [b 0, b 1]
+  Mem.memLoad addr1 (memStep N 1) (bytes bSrcInd) [b 0, b 1]
     (.add bSrcMem bSrcInd)
 
-/-- `mem_store(addr: addr2, mem_step: main_step_to_mem_step(STEP, 2),
-bytes: store_ind * (ind_width - 8) + 8, value: c, sel: store_mem + store_ind)` -/
+/-- `mem_store(addr: addr2, mem_step: store_mem_step,
+bytes: store_ind * (ind_width - 8) + 8, value: store_value, sel: store_mem + store_ind)` -/
 def storeC (N : ℕ) : BusTerm :=
-  Mem.memStore addr2 (Mem.mainStepToMemStep (step N) 2) (bytes storeInd) [c 0, c 1]
+  Mem.memStore addr2 (memStep N 2) (bytes storeInd)
+    [storeValue 0, storeValue 1]
     (.add storeMem storeInd)
+
+/-- `mem_op_proves(op: MEMORY_REG_OP, addr: a_offset_imm0, mem_step: a_reg_prev_mem_step, value: a,
+sel: a_src_reg)`: the previous access to `a`'s register left `a`; a push. -/
+def regPreA : BusTerm :=
+  Mem.memOpProves (.const MEMORY_REG_OP) (aImm 0) aRegPrev (.const 8) [a 0, a 1] aSrcReg
+
+/-- `mem_op_assumes(op: MEMORY_REG_OP, addr: a_offset_imm0, mem_step: a_mem_step, value: a,
+sel: a_src_reg)`: the access to `a`'s register now; a pull. -/
+def regA (N : ℕ) : BusTerm :=
+  Mem.memOpAssumes (.const MEMORY_REG_OP) (aImm 0) (memStep N 0) (.const 8) [a 0, a 1] aSrcReg
+
+/-- `mem_op_proves(op: MEMORY_REG_OP, addr: b_offset_imm0, mem_step: b_reg_prev_mem_step, value: b,
+sel: b_src_reg)` -/
+def regPreB : BusTerm :=
+  Mem.memOpProves (.const MEMORY_REG_OP) (bImm 0) bRegPrev (.const 8) [b 0, b 1] bSrcReg
+
+/-- `mem_op_assumes(op: MEMORY_REG_OP, addr: b_offset_imm0, mem_step: b_mem_step, value: b,
+sel: b_src_reg)` -/
+def regB (N : ℕ) : BusTerm :=
+  Mem.memOpAssumes (.const MEMORY_REG_OP) (bImm 0) (memStep N 1) (.const 8) [b 0, b 1] bSrcReg
+
+/-- `mem_op_proves(op: MEMORY_REG_OP, addr: store_offset, mem_step: store_reg_prev_mem_step,
+value: store_reg_prev_value, sel: store_reg)`: the previous access to the register stored to left
+what it held. -/
+def regPreStore : BusTerm :=
+  Mem.memOpProves (.const MEMORY_REG_OP) storeOffset storeRegPrev (.const 8)
+    [storeRegPrevValue 0, storeRegPrevValue 1] storeReg
+
+/-- `mem_op_assumes(op: MEMORY_REG_OP, addr: store_offset, mem_step: store_mem_step,
+value: store_value, sel: store_reg)`: the register stored to holds the value stored. -/
+def regStore (N : ℕ) : BusTerm :=
+  Mem.memOpAssumes (.const MEMORY_REG_OP) storeOffset (memStep N 2) (.const 8)
+    [storeValue 0, storeValue 1] storeReg
+
+/-- `range_check(mem_step - prev_mem_step - 1, 0, MAX_RANGE, sel)`, for `mem_step` the `k`-th of
+`a_mem_step`, `b_mem_step` and `store_mem_step`: the previous access to a register is strictly
+earlier, by less than `2²⁴`. -/
+def regRange (N k : ℕ) (prev sel : Expr) : BusTerm :=
+  rangeCheck (.sub (.sub (memStep N k) prev) (.const 1)) 0 (2 ^ 24 - 1) sel
+
+/-- `range_check(flush_reg_mem_step - last_reg_mem_step[r] - 1, 0, MAX_RANGE)`: the last access to
+the register `r + 1` in the segment is before the flush. -/
+def flushRange (N r : ℕ) : BusTerm :=
+  rangeCheckOnce (.sub (.sub (flushStep N) (lastRegStep r)) (.const 1)) 0 (2 ^ 24 - 1)
+
+/-- `mem_op_proves(op: MEMORY_REG_OP, addr: r + 1, mem_step: last_reg_mem_step[r],
+value: last_reg_value[r])`: the last access to the register `r + 1` in the segment left its last
+value; a push. It reads only air values, so PIL2 sends it once per instance. -/
+def flushPush (r : ℕ) : BusTerm :=
+  { Mem.memOpProves (.const MEMORY_REG_OP) (.const (r + 1)) (lastRegStep r) (.const 8)
+      [lastRegValue r 0, lastRegValue r 1] 1 with scope := .instance }
+
+/-- `mem_op_assumes(op: MEMORY_REG_OP, addr: r + 1, mem_step: flush_reg_mem_step,
+value: last_reg_value[r], sel: 1 - is_last_segment)`: the register `r + 1` reloaded with its last
+value at the flush, which the next segment's first access to it follows on from; a pull, but in the
+last segment. It reads only air values, so PIL2 sends it once per instance. -/
+def flushReload (N r : ℕ) : BusTerm :=
+  { Mem.memOpAssumes (.const MEMORY_REG_OP) (.const (r + 1)) (flushStep N) (.const 8)
+      [lastRegValue r 0, lastRegValue r 1] (.sub (.const 1) isLastSegment) with
+    scope := .instance }
+
+/-- The flush of the registers `r1` to `r39` at the end of the segment. -/
+def flushTerms (N : ℕ) : List BusTerm :=
+  (List.range 39).flatMap fun r => [flushRange N r, flushPush r, flushReload N r]
+
+/-- `direct_global_update_assumes(MEMORY_ID, [MEMORY_REG_OP, r + 1, 0, 8, 0, 0])`: a pull of the
+register `r + 1` holding 0 at step 0, where its chain of accesses starts; a global term of the
+system. -/
+def regInit (r : ℕ) : BusTerm :=
+  { kind := .assumes, busId := MEMORY_BUS_ID,
+    msg := [.const MEMORY_REG_OP, .const (r + 1), .const 0, .const 8, .const 0, .const 0] }
 
 /-- `direct_update_assumes(MAIN_CONTINUATION_ID,
 [segment_number, 0, segment_initial_pc, ...segment_previous_c])` -/
@@ -462,6 +667,47 @@ def bytesBVal (inst : Instance F) (i : ℕ) : F := bSrcIndVal inst i * (indWidth
 def bytesCVal (inst : Instance F) (i : ℕ) : F := storeIndVal inst i * (indWidthVal inst i - 8) + 8
 /-- `STEP` on row `i`. -/
 def stepVal (N : ℕ) (inst : Instance F) (i : ℕ) : F := inst.airval 1 * N + i
+/-- `a_src_reg` on row `i`. -/
+def aSrcRegVal (inst : Instance F) (i : ℕ) : F := inst.witness 26 i
+/-- `b_src_reg` on row `i`. -/
+def bSrcRegVal (inst : Instance F) (i : ℕ) : F := inst.witness 27 i
+/-- `store_reg` on row `i`. -/
+def storeRegVal (inst : Instance F) (i : ℕ) : F := inst.witness 28 i
+/-- `store_pc` on row `i`. -/
+def storePcVal (inst : Instance F) (i : ℕ) : F := inst.witness 29 i
+/-- `a_reg_prev_mem_step` on row `i`. -/
+def aRegPrevVal (inst : Instance F) (i : ℕ) : F := inst.witness 30 i
+/-- `b_reg_prev_mem_step` on row `i`. -/
+def bRegPrevVal (inst : Instance F) (i : ℕ) : F := inst.witness 31 i
+/-- `store_reg_prev_mem_step` on row `i`. -/
+def storeRegPrevVal (inst : Instance F) (i : ℕ) : F := inst.witness 32 i
+/-- `store_reg_prev_value[k]` on row `i`. -/
+def storeRegPrevValueVal (inst : Instance F) (i k : ℕ) : F := inst.witness (33 + k) i
+/-- `m32` on row `i`. -/
+def m32Val (inst : Instance F) (i : ℕ) : F := inst.witness 35 i
+/-- `store_value[k]` on row `i`: the value stored, the return address or `c`. -/
+def storeValueVal (inst : Instance F) (i k : ℕ) : F :=
+  if k = 0 then storePcVal inst i * (pcVal inst i + jmp2Val inst i - cVal inst i 0) + cVal inst i 0
+  else (1 - storePcVal inst i) * cVal inst i 1
+
+/-- The previous access `prev` is strictly before the access at `s`, by less than `2²⁴`, in the
+field: what a register's range check gives. -/
+def Before (s prev : F) : Prop := ∃ d : ℕ, d < 2 ^ 24 ∧ s = prev + d + 1
+
+/-- `[MEMORY_REG_OP, r, step, 8, v0, v1]`: the message of the register `r` holding `v0, v1` at
+`step`, on the memory bus. -/
+def regPoint (r step v0 v1 : F) : Array F := #[(MEMORY_REG_OP : F), r, step, 8, v0, v1]
+
+/-- The memory step of the `k`-th access of row `i`, `main_step_to_mem_step(STEP, k)`, as a
+number: `RESERVED_MEM_STEPS + MAX_MEM_STEPS_PER_MAIN_STEP * STEP + k`. -/
+def memStepVal {p : ℕ} (N : ℕ) (inst : Instance (ZMod p)) (i k : ℕ) : ℕ :=
+  1 + 4 * ((inst.airval 1).val * N + i) + k
+
+/-- The memory step of the flush at the end of the segment, `flush_reg_mem_step`, as a number:
+`4 · (segment_number · N + N)`, after the accesses of the segment's last row and before those of
+the next segment's first. -/
+def flushStepVal {p : ℕ} (N : ℕ) (inst : Instance (ZMod p)) : ℕ :=
+  4 * ((inst.airval 1).val * N + N)
 
 /-- Row `i` runs the instruction at its program counter, a valid one: its `is_external_op`, `op`,
 memory flags and addresses are the instruction's. -/
@@ -479,48 +725,67 @@ def RowReads {p : ℕ} (prog : Program) (inst : Instance (ZMod p)) (i : ℕ) : P
     storeIndVal inst i = ((prog.at (pcVal inst i)).storeInd.toNat : ZMod p) ∧
     indWidthVal inst i = ((prog.at (pcVal inst i)).indWidth : ZMod p) ∧
     ((prog.at (pcVal inst i)).bSrcInd = true ∨ (prog.at (pcVal inst i)).storeInd = true →
-      aVal inst i 1 = 0)
+      aVal inst i 1 = 0) ∧
+    aSrcRegVal inst i = ((prog.at (pcVal inst i)).aSrcReg.toNat : ZMod p) ∧
+    bSrcRegVal inst i = ((prog.at (pcVal inst i)).bSrcReg.toNat : ZMod p) ∧
+    storeRegVal inst i = ((prog.at (pcVal inst i)).storeReg.toNat : ZMod p) ∧
+    storePcVal inst i = ((prog.at (pcVal inst i)).storePc.toNat : ZMod p) ∧
+    m32Val inst i = ((prog.at (pcVal inst i)).m32.toNat : ZMod p)
 
-/-- Row `i` loads what the memories hold, `memA` for `a` and `memB` for `b`: if it loads `a`, its
-limbs are 32-bit and stand for the word of the 8 bytes at its byte address in `memA`, and the same
-for `b` in `memB`; if it loads `b` indirectly, its address is a number below `2³²`, and `b` stands
-for the `ind_width` bytes there. -/
-def LoadsFrom {p : ℕ} (memA memB : ℕ → ℕ) (inst : Instance (ZMod p)) (i : ℕ) : Prop :=
+/-- Row `i` loads what the memories and the registers hold, `memA` for `a` and `memB` for `b`: if it
+loads `a`, its limbs are 32-bit and stand for the word of the 8 bytes at its byte address in `memA`,
+and the same for `b` in `memB`; if it loads `b` indirectly, its address is a number below `2³²`, and
+`b` stands for the `ind_width` bytes there; and if it reads `a` or `b` from a register, its limbs
+are 32-bit and stand for the register's value in `regs`. -/
+def LoadsFrom {p : ℕ} (memA memB regs : ℕ → ℕ) (inst : Instance (ZMod p)) (i : ℕ) : Prop :=
   (aSrcMemVal inst i = 1 → (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 ∧
     limbs (aVal inst i 0) (aVal inst i 1) = load8 memA (aOffsetVal inst i).val) ∧
   (bSrcMemVal inst i = 1 → (bVal inst i 0).val < 2 ^ 32 ∧ (bVal inst i 1).val < 2 ^ 32 ∧
     limbs (bVal inst i 0) (bVal inst i 1) = load8 memB (bOffsetVal inst i).val) ∧
   (bSrcIndVal inst i = 1 → (bVal inst i 0).val < 2 ^ 32 ∧ (bVal inst i 1).val < 2 ^ 32 ∧
     (addr1Val inst i).val < 2 ^ 32 ∧
-    limbs (bVal inst i 0) (bVal inst i 1) = loadN memB (addr1Val inst i).val (indWidthVal inst i).val)
+    limbs (bVal inst i 0) (bVal inst i 1) =
+      loadN memB (addr1Val inst i).val (indWidthVal inst i).val) ∧
+  (aSrcRegVal inst i = 1 → (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 ∧
+    limbs (aVal inst i 0) (aVal inst i 1) = regs (aOffsetVal inst i).val) ∧
+  (bSrcRegVal inst i = 1 → (bVal inst i 0).val < 2 ^ 32 ∧ (bVal inst i 1).val < 2 ^ 32 ∧
+    limbs (bVal inst i 0) (bVal inst i 1) = regs (bOffsetVal inst i).val)
 
 end Main
 
 variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
 open Main in
-/-- Main on `N` rows, as data: its 26 witness columns, its fixed columns `SEGMENT_L1` and
-`SEGMENT_STEP`, its 8 air values, its constraints and its bus terms, transcribed from the PIL in the
-module docstring. -/
+/-- Main on `N` rows, as data: its witness columns, its fixed columns `SEGMENT_L1` and
+`SEGMENT_STEP`, its air values, its constraints and its bus terms, transcribed from the PIL in
+the module docstring. -/
 def mainAir (N : ℕ) : Air where
   name := "Main"
   N := N
   witness := ["a[0]", "a[1]", "b[0]", "b[1]", "c[0]", "c[1]", "flag", "pc", "a_src_imm",
     "a_offset_imm0", "a_imm1", "b_src_imm", "b_offset_imm0", "b_imm1", "is_external_op", "op",
     "set_pc", "jmp_offset1", "jmp_offset2", "a_src_mem", "b_src_mem", "store_mem", "store_offset",
-    "b_src_ind", "store_ind", "ind_width"]
+    "b_src_ind", "store_ind", "ind_width", "a_src_reg", "b_src_reg", "store_reg", "store_pc",
+    "a_reg_prev_mem_step", "b_reg_prev_mem_step", "store_reg_prev_mem_step",
+    "store_reg_prev_value[0]", "store_reg_prev_value[1]", "m32"]
   fixed := [firstRow, { name := "SEGMENT_STEP", value := fun r => r }]
   airvals := ["is_last_segment", "segment_number", "segment_initial_pc", "segment_previous_c[0]",
-    "segment_previous_c[1]", "segment_next_pc", "segment_last_c[0]", "segment_last_c[1]"]
+    "segment_previous_c[1]", "segment_next_pc", "segment_last_c[0]", "segment_last_c[1]"] ++
+    (List.range 39).flatMap fun r => [s!"last_reg_value[{r}][0]", s!"last_reg_value[{r}][1]",
+      s!"last_reg_mem_step[{r}]"]
   constraints := [
     srcA 0, srcB 0, immA 0, immB 0, flagC 0, copybC 0,
     srcA 1, srcB 1, immA 1, immB 1, flagC 1, copybC 1,
     flagFlag, copybFlag, flagSetPc, setPcC1, pcExpected,
     boolean flag, boolean aSrcImm, boolean bSrcImm, boolean isExternalOp, boolean setPc,
     initialPc, lastPc, lastC 0, lastC 1, boolean isLastSegment,
-    boolean aSrcMem, boolean bSrcMem, boolean storeMem, boolean bSrcInd, boolean storeInd, indHigh]
+    boolean aSrcMem, boolean bSrcMem, boolean storeMem, boolean bSrcInd, boolean storeInd, indHigh,
+    boolean aSrcReg, boolean bSrcReg, boolean storeReg, boolean storePc, boolean m32]
   busTerms := [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom, loadA N, loadB N,
-    storeC N, pullStart, pushEnd]
+    storeC N, regPreA, regA N, regPreB, regB N, regPreStore, regStore N,
+    regRange N 0 aRegPrev aSrcReg, regRange N 1 bRegPrev bSrcReg,
+    regRange N 2 storeRegPrev storeReg,
+    pullStart, pushEnd] ++ flushTerms N
 
 /-! ## Reading a Row -/
 
@@ -597,39 +862,100 @@ lemma assumeOp_sel (hc : (mainAir N).ConstraintsHold publics inst) (hi : i < N) 
       assumeOp.mult.eval ((mainAir N).env publics inst) i = 1 :=
   eval_bool hc (x := isExternalOp) (by simp [mainAir]) hi
 
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The row terms of Main. -/
+lemma mainAir_rowTerms :
+    (mainAir N).rowTerms = [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom,
+      loadA N, loadB N, storeC N, regPreA, regA N, regPreB, regB N, regPreStore, regStore N,
+      regRange N 0 aRegPrev aSrcReg, regRange N 1 bRegPrev bSrcReg,
+      regRange N 2 storeRegPrev storeReg] := by
+  simp [Air.rowTerms, mainAir, assumeOp, readRom, loadA, loadB, storeC, regPreA, regA, regPreB,
+    regB, regPreStore, regStore, regRange, pullStart, pushEnd, flushTerms, flushRange, flushPush,
+    flushReload, List.filter_flatMap]
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The terms Main sends once per instance: where its segment starts and ends, and the flush of
+the registers. -/
+lemma mainAir_instanceTerms :
+    (mainAir N).instanceTerms = [pullStart, pushEnd] ++ flushTerms N := by
+  simp [Air.instanceTerms, mainAir, assumeOp, readRom, loadA, loadB, storeC, regPreA, regA, regPreB,
+    regB, regPreStore, regStore, regRange, pullStart, pushEnd, flushTerms, flushRange, flushPush,
+    flushReload, List.filter_flatMap]
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- The flush terms are, for each register, its range check, its push and its reload. -/
+lemma mem_flushTerms {t : BusTerm} :
+    t ∈ flushTerms N ↔ ∃ r < 39, t = flushRange N r ∨ t = flushPush r ∨ t = flushReload N r := by
+  simp [flushTerms]
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- Every flush term is on the memory bus, with a message of 6 values, or on the range bus of the
+register steps, with one. -/
+lemma flushTerms_bus {t : BusTerm} (ht : t ∈ flushTerms N) :
+    (t.busId = MEMORY_BUS_ID ∧ t.msg.length = 6) ∨
+      (t.busId = rangeBusId 0 (2 ^ 24 - 1) ∧ t.msg.length = 1) := by
+  obtain ⟨r, -, rfl | rfl | rfl⟩ := mem_flushTerms.1 ht <;>
+    simp [flushRange, flushPush, flushReload]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- What the `k`-th memory step reads on row `i`. -/
+lemma eval_memStep (hi : i < N) (k : ℕ) :
+    (memStep N k).eval ((mainAir N).env publics inst) i =
+      (memStepVal N inst i k : ZMod p) := by
+  rw [memStep, Mem.mainStepToMemStep, Expr.eval_add', Expr.eval_add', Expr.eval_mul', eval_step hi]
+  simp [memStepVal, stepVal, RESERVED_MEM_STEPS, MAX_MEM_STEPS_PER_MAIN_STEP]
+
+omit [Fact (2 ^ 36 < p)] in
+/-- What the step of the flush reads. -/
+lemma eval_flushStep (j : ℕ) :
+    (flushStep N).eval ((mainAir N).env publics inst) j = (flushStepVal N inst : ZMod p) := by
+  simp [flushStep, flushStepVal, segmentNumber, Mem.mainStepToMemStep, RESERVED_MEM_STEPS,
+    MAX_MEM_STEPS_PER_MAIN_STEP]
+
 end Main
 
 /-! ## One Row Is One Step -/
 
 omit [Fact (2 ^ 36 < p)] in
-/-- An operand is read from where the instruction says: its 64-bit immediate, a word of memory, or
-the previous result. Either way it is 32-bit limbs, if the previous result and the word are. -/
-lemma operand_src {srcImm srcMem : Bool} {imm m : ℕ} (hp : 2 ^ 32 < p) (himm : imm < 2 ^ 64)
-    (hexcl : srcImm = true → srcMem = false)
-    {sI sM x0 x1 i0 i1 c0 c1 : ZMod p} (hsI : sI = (srcImm.toNat : ZMod p))
-    (hsM : sM = (srcMem.toNat : ZMod p))
+/-- An operand is read from where the instruction says: its 64-bit immediate, a word of memory, a
+register, or the previous result. Either way it is 32-bit limbs, if the previous result, the word
+and the register are. -/
+lemma operand_src {srcImm srcMem srcReg : Bool} {imm m rv : ℕ} (hp : 2 ^ 32 < p)
+    (himm : imm < 2 ^ 64) (hexcl : srcImm = true → srcMem = false)
+    (hexclR : srcReg = true → srcImm = false ∧ srcMem = false)
+    {sI sM sR x0 x1 i0 i1 c0 c1 : ZMod p} (hsI : sI = (srcImm.toNat : ZMod p))
+    (hsM : sM = (srcMem.toNat : ZMod p)) (hsR : sR = (srcReg.toNat : ZMod p))
     (hi0 : i0 = ((imm % 2 ^ 32 : ℕ) : ZMod p)) (hi1 : i1 = ((imm / 2 ^ 32 : ℕ) : ZMod p))
-    (hsrc0 : (1 - sI - sM) * (x0 - c0) = 0) (hsrc1 : (1 - sI - sM) * (x1 - c1) = 0)
+    (hsrc0 : (1 - sI - sM - sR) * (x0 - c0) = 0) (hsrc1 : (1 - sI - sM - sR) * (x1 - c1) = 0)
     (himm0 : sI * (x0 - i0) = 0) (himm1 : sI * (x1 - i1) = 0)
     (hc0 : c0.val < 2 ^ 32) (hc1 : c1.val < 2 ^ 32)
-    (hmem : srcMem = true → x0.val < 2 ^ 32 ∧ x1.val < 2 ^ 32 ∧ limbs x0 x1 = m) :
+    (hmem : srcMem = true → x0.val < 2 ^ 32 ∧ x1.val < 2 ^ 32 ∧ limbs x0 x1 = m)
+    (hreg : srcReg = true → x0.val < 2 ^ 32 ∧ x1.val < 2 ^ 32 ∧ limbs x0 x1 = rv) :
     x0.val < 2 ^ 32 ∧ x1.val < 2 ^ 32 ∧
-      limbs x0 x1 = if srcImm then imm else if srcMem then m else limbs c0 c1 := by
-  cases srcImm <;> cases srcMem
-  · simp only [Bool.toNat_false, Nat.cast_zero] at hsI hsM
-    subst hsI hsM
-    simp only [sub_zero, one_mul, sub_eq_zero] at hsrc0 hsrc1
-    subst hsrc0 hsrc1
-    exact ⟨hc0, hc1, by simp⟩
-  · obtain ⟨h0, h1, h⟩ := hmem rfl
-    exact ⟨h0, h1, by simpa using h⟩
-  · simp only [Bool.toNat_true, Nat.cast_one] at hsI
-    subst hsI
-    simp only [one_mul, sub_eq_zero] at himm0 himm1
-    subst himm0 himm1 hi0 hi1
-    obtain ⟨h, b0, b1⟩ := limbs_split hp himm
-    exact ⟨b0, b1, by simpa using h⟩
-  · exact absurd (hexcl rfl) (by decide)
+      limbs x0 x1 = if srcImm then imm else if srcMem then m else if srcReg then rv
+        else limbs c0 c1 := by
+  cases srcReg
+  · simp only [Bool.toNat_false, Nat.cast_zero] at hsR
+    subst hsR
+    simp only [sub_zero] at hsrc0 hsrc1
+    cases srcImm <;> cases srcMem
+    · simp only [Bool.toNat_false, Nat.cast_zero] at hsI hsM
+      subst hsI hsM
+      simp only [sub_zero, one_mul, sub_eq_zero] at hsrc0 hsrc1
+      subst hsrc0 hsrc1
+      exact ⟨hc0, hc1, by simp⟩
+    · obtain ⟨h0, h1, h⟩ := hmem rfl
+      exact ⟨h0, h1, by simpa using h⟩
+    · simp only [Bool.toNat_true, Nat.cast_one] at hsI
+      subst hsI
+      simp only [one_mul, sub_eq_zero] at himm0 himm1
+      subst himm0 himm1 hi0 hi1
+      obtain ⟨h, b0, b1⟩ := limbs_split hp himm
+      exact ⟨b0, b1, by simpa using h⟩
+    · exact absurd (hexcl rfl) (by decide)
+  · obtain ⟨hI, hM⟩ := hexclR rfl
+    obtain ⟨h0, h1, h⟩ := hreg rfl
+    exact ⟨h0, h1, by simpa [hI, hM] using h⟩
 
 omit [Fact (2 ^ 36 < p)] in
 /-- An indirect address read as a number: if `offset + a` is, in the field, a number below `2³²`,
@@ -665,22 +991,25 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (hc : (mainAir N).ConstraintsHold publics inst)
     (hg : (mainAir N).Guarantees channels publics inst)
     {i : ℕ} (hi : i < N) (h0 : (prevCVal inst i 0).val < 2 ^ 32)
-    (h1 : (prevCVal inst i 1).val < 2 ^ 32) (f : ℕ × ℕ) (mem : ℕ → ℕ)
-    (hload : LoadsFrom (withFree mem f.1) (withFree mem f.2) inst i) :
+    (h1 : (prevCVal inst i 1).val < 2 ^ 32) (f : ℕ × ℕ) (mem regs : ℕ → ℕ)
+    (hload : LoadsFrom (withFree mem f.1) (withFree mem f.2) regs inst i) :
     (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
-      State.step prog f ⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem⟩ =
+      State.step prog f ⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem, regs⟩ =
         ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1),
           (prog.at (pcVal inst i)).store (limbs (aVal inst i 0) (aVal inst i 1)) mem
-            (limbs (cVal inst i 0) (cVal inst i 1))⟩ ∧
-      (⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem⟩ : State p).OutputAgrees
-        prog publics f ∧
+            (limbs (storeValueVal inst i 0) (storeValueVal inst i 1)),
+          (prog.at (pcVal inst i)).storeRegs regs
+            (limbs (storeValueVal inst i 0) (storeValueVal inst i 1))⟩ ∧
+      (⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem, regs⟩ :
+        State p).OutputAgrees prog publics f ∧
       limbs (aVal inst i 0) (aVal inst i 1) =
         (prog.at (pcVal inst i)).srcA (limbs (prevCVal inst i 0) (prevCVal inst i 1))
-          (withFree mem f.1) ∧
+          (withFree mem f.1) regs ∧
       limbs (bVal inst i 0) (bVal inst i 1) =
         (prog.at (pcVal inst i)).srcB (limbs (aVal inst i 0) (aVal inst i 1))
-          (limbs (prevCVal inst i 0) (prevCVal inst i 1)) (withFree mem f.2) ∧
-      (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 := by
+          (limbs (prevCVal inst i 0) (prevCVal inst i 1)) (withFree mem f.2) regs ∧
+      (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 ∧
+      (storeValueVal inst i 0).val < 2 ^ 32 ∧ (storeValueVal inst i 1).val < 2 ^ 32 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have hi' : i < (mainAir N).N := hi
   have holds (e : Expr) (he : e ∈ (mainAir N).constraints) :
@@ -709,12 +1038,19 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   have b7 := bool setPc (by simp [mainAir])
   have b8 := bool storeInd (by simp [mainAir])
   have b9 := bool bSrcInd (by simp [mainAir])
+  have b10 := bool aSrcReg (by simp [mainAir])
+  have b11 := bool bSrcReg (by simp [mainAir])
+  have b12 := bool storeReg (by simp [mainAir])
+  have b13 := bool storePc (by simp [mainAir])
+  have b14 := bool m32 (by simp [mainAir])
   simp only [romFlags, Expr.eval_add', Expr.eval_mul', Expr.eval_const, Int.cast_one,
     Int.cast_ofNat] at hfl
-  obtain ⟨dA, dAM, dB, dBM, dE, dSM, dS, dSI, dBI⟩ :=
-    (prog.instr r).flags_decode (by omega) b1 b2 b3 b4 b5 b6 b7 b8 b9 hfl
+  obtain ⟨dA, dAM, dB, dBM, dE, dSM, dS, dSI, dBI, dAR, dBR, dSR, dSP, dM⟩ :=
+    (prog.instr r).flags_decode (by omega) b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 hfl
   simp only [aSrcImm, aSrcMem, bSrcImm, bSrcMem, isExternalOp, storeMem, setPc, storeInd, bSrcInd,
     Air.eval_witness_cur _ _ hi'] at dA dAM dB dBM dE dSM dS dSI dBI
+  simp only [aSrcReg, bSrcReg, storeReg, storePc, Air.eval_witness_cur _ _ hi'] at dAR dBR dSR dSP
+  simp only [m32, Air.eval_witness_cur _ _ hi'] at dM
   -- the operands
   have row (e : Expr) (he : e ∈ (mainAir N).constraints) := holds e he
   have sa0 := row (srcA 0) (by simp [mainAir])
@@ -727,9 +1063,9 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   have ib1 := row (immB 1) (by simp [mainAir])
   have ih := row indHigh (by simp [mainAir])
   simp only [srcA, srcB, immA, immB, aSrcC, bSrcC, indHigh, Main.a, Main.b, aImm, bImm, aSrcImm,
-    bSrcImm, aSrcMem, bSrcMem, bSrcInd, storeInd, Expr.eval_sub', Expr.eval_mul', Expr.eval_add',
-    Expr.eval_const, Int.cast_one, Int.cast_zero, sub_zero, Air.eval_witness_cur _ _ hi',
-    eval_previousC hi] at sa0 sa1 sb0 sb1 ia0 ia1 ib0 ib1 ih
+    bSrcImm, aSrcMem, bSrcMem, bSrcInd, storeInd, aSrcReg, bSrcReg, Expr.eval_sub', Expr.eval_mul',
+    Expr.eval_add', Expr.eval_const, Int.cast_one, Int.cast_zero, sub_zero,
+    Air.eval_witness_cur _ _ hi', eval_previousC hi] at sa0 sa1 sb0 sb1 ia0 ia1 ib0 ib1 ih
   -- a load reads the word at the instruction's address
   have hoffA : (aOffsetVal inst i).val = (prog.instr r).aImm % 2 ^ 32 := by
     rw [aOffsetVal, show inst.witness 9 i = _ from ha0, val_natCast_of_lt]
@@ -740,13 +1076,21 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     intro h
     rw [← hoffA]
     exact hload.1 (by rw [aSrcMemVal, dAM, h]; simp)
-  obtain ⟨xa0, xa1, hA⟩ := operand_src (by omega) hv.aImm hv.aSrc dA dAM ha0 ha1 sa0 sa1 ia0 ia1
-    h0 h1 loadA
+  -- a register holds the operand
+  have regA : (prog.instr r).aSrcReg = true → (inst.witness 0 i).val < 2 ^ 32 ∧
+      (inst.witness 1 i).val < 2 ^ 32 ∧ limbs (inst.witness 0 i) (inst.witness 1 i) =
+        regs (prog.instr r).aImm := by
+    intro h
+    have hr39 := (hv.aReg h).2.2
+    rw [← Nat.mod_eq_of_lt (show (prog.instr r).aImm < 2 ^ 32 by omega), ← hoffA]
+    exact hload.2.2.2.1 (by rw [aSrcRegVal, dAR, h]; simp)
+  obtain ⟨xa0, xa1, hA⟩ := operand_src (by omega) hv.aImm hv.aSrc
+    (fun h => ⟨(hv.aReg h).1, (hv.aReg h).2.1⟩) dA dAM dAR ha0 ha1 sa0 sa1 ia0 ia1 h0 h1 loadA regA
   -- operand `b`: as `a`, or loaded indirectly from `a + offset`
   have hB : (inst.witness (2 + 0) i).val < 2 ^ 32 ∧ (inst.witness (2 + 1) i).val < 2 ^ 32 ∧
       limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i) =
         (prog.instr r).srcB (limbs (inst.witness 0 i) (inst.witness 1 i))
-          (limbs (prevCVal inst i 0) (prevCVal inst i 1)) (withFree mem f.2) := by
+          (limbs (prevCVal inst i 0) (prevCVal inst i 1)) (withFree mem f.2) regs := by
     cases hind : (prog.instr r).bSrcInd
     · -- not indirect: an immediate, a word of memory or the previous result
       rw [hind, Bool.toNat_false, Nat.cast_zero] at dBI
@@ -764,15 +1108,23 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
         intro h
         rw [← hoffB]
         exact hload.2.1 (by rw [bSrcMemVal, dBM, h]; simp)
-      obtain ⟨xb0, xb1, hB⟩ := operand_src (by omega) hv.bImm hv.bSrc dB dBM hb0' hb1 sb0 sb1
-        ib0 ib1 h0 h1 loadB
+      have regB : (prog.instr r).bSrcReg = true → (inst.witness (2 + 0) i).val < 2 ^ 32 ∧
+          (inst.witness (2 + 1) i).val < 2 ^ 32 ∧
+          limbs (inst.witness (2 + 0) i) (inst.witness (2 + 1) i) = regs (prog.instr r).bImm := by
+        intro h
+        have hr39 := (hv.bReg h).2.2.2
+        rw [← Nat.mod_eq_of_lt (show (prog.instr r).bImm < 2 ^ 32 by omega), ← hoffB]
+        exact hload.2.2.2.2 (by rw [bSrcRegVal, dBR, h]; simp)
+      obtain ⟨xb0, xb1, hB⟩ := operand_src (by omega) hv.bImm hv.bSrc
+        (fun h => ⟨(hv.bReg h).1, (hv.bReg h).2.1⟩) dB dBM dBR hb0' hb1 sb0 sb1 ib0 ib1 h0 h1
+        loadB regB
       refine ⟨xb0, xb1, ?_⟩
       rw [hB]
       simp only [Instr.srcB, hind, Bool.false_eq_true, ite_false]
     · -- indirect: the `ind_width` bytes at `a + offset`, with `a` its low limb
       obtain ⟨hI, hM⟩ := hv.bInd hind
       rw [hind, Bool.toNat_true, Nat.cast_one] at dBI
-      obtain ⟨xb0, xb1, haddr, hload⟩ := hload.2.2 (by rw [bSrcIndVal, dBI])
+      obtain ⟨xb0, xb1, haddr, hload⟩ := hload.2.2.1 (by rw [bSrcIndVal, dBI])
       have ha1z : inst.witness 1 i = 0 := by
         rw [dBI] at ih
         have hS : inst.witness 24 i = 0 ∨ inst.witness 24 i = 1 := by
@@ -803,8 +1155,13 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
         rcases hv.indWidth with h | h | h | h <;> rw [h] <;> omega
       refine ⟨xb0, xb1, ?_⟩
       simp only [bVal] at hload
+      -- an indirect load of `b` is not a read from a register
+      have hR : (prog.instr r).bSrcReg = false := by
+        cases h : (prog.instr r).bSrcReg
+        · rfl
+        · simp [(hv.bReg h).2.2.1] at hind
       rw [hload, eaddr, ewidth]
-      simp only [Instr.srcB, hind, hI, hM, Bool.false_eq_true, ite_false, ite_true]
+      simp only [Instr.srcB, hind, hI, hM, hR, Bool.false_eq_true, ite_false, ite_true]
   obtain ⟨xb0, xb1, hB⟩ := hB
   -- an external operation: the operation bus's guarantee
   have opg (hext : (prog.instr r).external = true) :
@@ -823,15 +1180,36 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       (by simpa [assumeOp] using dE') rfl
       (Air.guarantees_of_rowTerm hg (t := assumeOp) (by simp [Air.rowTerms, mainAir, assumeOp])
         hi' trivial)
-    simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag,
-      Air.eval_witness_cur _ _ hi'] at g
     have hmod := mem_supportedOps_of_instructionOps (hv.external hext)
     rw [Instr.romOp_of_mem (hv.external hext)] at hop
-    obtain ⟨gc0, gc1, gspec⟩ := g (by
-      rw [hop, val_natCast_of_lt (by have := lt_of_mem_supportedOps hmod; omega)]; exact hmod)
-      xa0 xa1 xb0 xb1
-    rw [hop] at gspec
-    exact ⟨gc0, gc1, (opSpec_iff (by omega) hmod).1 gspec⟩
+    have hop' : (inst.witness 15 i).val ∈ supportedOps := by
+      rw [hop, val_natCast_of_lt (by have := lt_of_mem_supportedOps hmod; omega)]; exact hmod
+    cases hm : (prog.instr r).m32
+    · -- a 64-bit operation: Main sends `a` and `b` as they are
+      rw [hm, Bool.toNat_false, Nat.cast_zero] at dM
+      simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag, m32, dM,
+        Air.eval_witness_cur _ _ hi'] at g
+      obtain ⟨gc0, gc1, gspec⟩ := g hop' xa0 xa1 xb0 xb1
+      rw [hop] at gspec
+      exact ⟨gc0, gc1, (opSpec_iff (by omega) hmod).1 gspec⟩
+    · -- a 32-bit operation: Main sends the low halves of `a` and `b`, all the operation reads
+      rw [hm, Bool.toNat_true, Nat.cast_one] at dM
+      simp [operation, assumeOp, Main.op, Main.a, Main.b, Main.c, flag, m32, dM,
+        Air.eval_witness_cur _ _ hi'] at g
+      obtain ⟨-, hmop⟩ := hv.m32 hm
+      obtain ⟨gc0, gc1, gspec⟩ := g hop' xa0 xb0
+      rw [hop] at gspec
+      obtain ⟨e1, e2, -⟩ := (opSpec_iff (by omega) hmod).1 gspec
+      have low (x0 x1 : ZMod p) (h0 : x0.val < 2 ^ 32) : limbs x0 0 = limbs x0 x1 % 2 ^ 32 := by
+        simp only [limbs, ZMod.val_zero, mul_zero, add_zero]
+        omega
+      rw [low _ (inst.witness 1 i) xa0, low _ (inst.witness (2 + 1) i) xb0] at e1 e2
+      rw [(opResult_m32 hmop _ _).1] at e1
+      rw [(opResult_m32 hmop _ _).2] at e2
+      refine ⟨gc0, gc1, e1, e2, opPublic_of_ne fun h => ?_⟩
+      rw [h] at hmop
+      revert hmop
+      decide
   -- the result and the flag
   have hres : (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
       (prog.instr r).result (limbs (inst.witness 0 i) (inst.witness 1 i))
@@ -877,8 +1255,36 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
         exact hfl.symm
   obtain ⟨c0, c1, hC, hF⟩ := hres
   have hA' : (prog.instr r).srcA (limbs (prevCVal inst i 0) (prevCVal inst i 1))
-      (withFree mem f.1) =
+      (withFree mem f.1) regs =
       limbs (inst.witness 0 i) (inst.witness 1 i) := by rw [hA]; rfl
+  -- the value stored: the return address `pc + jmp2`, one limb below `2³²`, or `c`
+  have hV : (storeValueVal inst i 0).val < 2 ^ 32 ∧ (storeValueVal inst i 1).val < 2 ^ 32 ∧
+      (prog.instr r).storeValue (pcVal inst i).val (limbs (cVal inst i 0) (cVal inst i 1)) =
+        limbs (storeValueVal inst i 0) (storeValueVal inst i 1) := by
+    cases hsp : (prog.instr r).storePc
+    · rw [hsp, Bool.toNat_false, Nat.cast_zero] at dSP
+      have e0 : storeValueVal inst i 0 = cVal inst i 0 := by simp [storeValueVal, storePcVal, dSP]
+      have e1 : storeValueVal inst i 1 = cVal inst i 1 := by simp [storeValueVal, storePcVal, dSP]
+      rw [e0, e1]
+      exact ⟨c0, c1, by simp [Instr.storeValue, hsp]⟩
+    · rw [hsp, Bool.toNat_true, Nat.cast_one] at dSP
+      obtain ⟨hA32, hlo, hhi⟩ := hprog.storePc r hr hsp
+      have hn := Int.toNat_of_nonneg hlo
+      set n := ((prog.addr r : ℤ) + (prog.instr r).jmp2).toNat with hndef
+      have e0 : storeValueVal inst i 0 = (n : ZMod p) := by
+        have : ((n : ℤ) : ZMod p) = (prog.addr r : ZMod p) + ((prog.instr r).jmp2 : ZMod p) := by
+          rw [hn]; push_cast; ring
+        simp only [storeValueVal, storePcVal, dSP, ↓reduceIte, pcVal, jmp2Val, hpc, hj2]
+        rw [Int.cast_natCast] at this
+        rw [this]; ring
+      have e1 : storeValueVal inst i 1 = 0 := by simp [storeValueVal, storePcVal, dSP]
+      have hpcv : (pcVal inst i).val = prog.addr r := by
+        rw [pcVal, hpc, val_natCast_of_lt (by omega)]
+      rw [e0, e1, val_natCast_of_lt (by omega)]
+      refine ⟨by omega, by simp, ?_⟩
+      simp only [Instr.storeValue, hsp, ↓reduceIte, hpcv, limbs, ZMod.val_zero, mul_zero, add_zero,
+        val_natCast_of_lt (show n < p by omega)]
+      exact hndef.symm
   refine ⟨c0, c1, ?_, ?_, ?_, ?_⟩
   · -- the low limb of `c` is `c[0]`
     have hlow : ((limbs (cVal inst i 0) (cVal inst i 1) % 2 ^ 32 : ℕ) : ZMod p) =
@@ -889,7 +1295,8 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     ext
     · simp only [nextPc, nextPcVal, hlow, ← hF, setPcVal, jmp1Val, jmp2Val, ← dS, ← hj1, ← hj2]
     · rfl
-    · rfl
+    · simp only [hV.2.2, aVal]
+    · simp only [hV.2.2]
   · -- a `PUBOUT` writes the public output of its index
     simp only [State.OutputAgrees, hat]
     rw [hA', ← hB]
@@ -898,7 +1305,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     rw [hat]
     exact hA
   · rw [hat]
-    exact ⟨hB, xa0, xa1⟩
+    exact ⟨hB, xa0, xa1, hV.1, hV.2.1⟩
 
 open Main in
 /-- Row `i` of an instance reads the instruction at its program counter, a valid one, from its
@@ -927,14 +1334,19 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       sub_zero] using e
   simp only [romFlags, Expr.eval_add', Expr.eval_mul', Expr.eval_const, Int.cast_one,
     Int.cast_ofNat] at hfl
-  obtain ⟨-, dAM, -, dBM, dE, dSM, -, dSI, dBI⟩ := (prog.instr r).flags_decode (by omega)
+  obtain ⟨-, dAM, -, dBM, dE, dSM, -, dSI, dBI, dAR, dBR, dSR, dSP, dM⟩ :=
+    (prog.instr r).flags_decode (by omega)
     (bool aSrcImm (by simp [mainAir])) (bool aSrcMem (by simp [mainAir]))
     (bool bSrcImm (by simp [mainAir])) (bool bSrcMem (by simp [mainAir]))
     (bool isExternalOp (by simp [mainAir])) (bool storeMem (by simp [mainAir]))
     (bool setPc (by simp [mainAir])) (bool storeInd (by simp [mainAir]))
-    (bool bSrcInd (by simp [mainAir])) hfl
+    (bool bSrcInd (by simp [mainAir])) (bool aSrcReg (by simp [mainAir]))
+    (bool bSrcReg (by simp [mainAir])) (bool storeReg (by simp [mainAir]))
+    (bool storePc (by simp [mainAir])) (bool m32 (by simp [mainAir])) hfl
   simp only [aSrcMem, bSrcMem, isExternalOp, storeMem, storeInd, bSrcInd,
     Air.eval_witness_cur _ _ hi'] at dAM dBM dE dSM dSI dBI
+  simp only [aSrcReg, bSrcReg, storeReg, storePc, Air.eval_witness_cur _ _ hi'] at dAR dBR dSR dSP
+  simp only [m32, Air.eval_witness_cur _ _ hi'] at dM
   -- an indirect access has `a[1] = 0`
   have ih := hc indHigh (by simp [mainAir]) i hi'
   simp only [indHigh, Main.a, storeInd, bSrcInd, Expr.eval_sub', Expr.eval_mul', Expr.eval_add',
@@ -953,7 +1365,26 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       rcases h with h | h <;> simp [h] at this
     exact (mul_eq_zero.1 ih).resolve_left hpos
   rw [RowReads, hat]
-  exact ⟨hprog.instr r hr, dE, hop, dAM, dBM, dSM, ha0, hb0, hst, dBI, dSI, hw, hind⟩
+  exact ⟨hprog.instr r hr, dE, hop, dAM, dBM, dSM, ha0, hb0, hst, dBI, dSI, hw, hind, dAR, dBR,
+    dSR, dSP, dM⟩
+
+/-- A row that runs `PUBOUT` is not a 32-bit one. -/
+lemma Main.m32_of_pubout {prog : Program} {inst : Instance (ZMod p)} {i : ℕ}
+    (hr : Main.RowReads prog inst i) (hop : Main.opVal inst i = (OP_PUBOUT : ZMod p)) :
+    Main.m32Val inst i = 0 := by
+  have hp := (Fact.out : 2 ^ 36 < p)
+  obtain ⟨hv, -, hop', -, -, -, -, -, -, -, -, -, -, -, -, -, -, hM⟩ := hr
+  cases hm : (prog.at (Main.pcVal inst i)).m32
+  · rw [hM, hm, Bool.toNat_false, Nat.cast_zero]
+  · exfalso
+    obtain ⟨hext, hmop⟩ := hv.m32 hm
+    have hins := hv.external hext
+    rw [Instr.romOp_of_mem hins, hop] at hop'
+    have hlt := lt_of_mem_supportedOps (mem_supportedOps_of_instructionOps hins)
+    have e := natCast_inj (p := p) (by simp [OP_PUBOUT]; omega) (by omega) hop'
+    rw [← e] at hmop
+    revert hmop
+    decide
 
 /-! ## What an Instance Establishes -/
 
@@ -966,21 +1397,24 @@ structure MainSpec (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (inst :
   `next_pc`, the row's result in 32-bit limbs, and the memory with it stored, if it is; it writes
   only the public outputs the public inputs hold; and its operands are the step's. -/
   step : ∀ i < N, (prevCVal inst i 0).val < 2 ^ 32 → (prevCVal inst i 1).val < 2 ^ 32 →
-    ∀ f mem, LoadsFrom (withFree mem f.1) (withFree mem f.2) inst i →
+    ∀ f mem regs, LoadsFrom (withFree mem f.1) (withFree mem f.2) regs inst i →
     (cVal inst i 0).val < 2 ^ 32 ∧ (cVal inst i 1).val < 2 ^ 32 ∧
-      State.step prog f ⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem⟩ =
+      State.step prog f ⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem, regs⟩ =
         ⟨nextPcVal inst i, limbs (cVal inst i 0) (cVal inst i 1),
           (prog.at (pcVal inst i)).store (limbs (aVal inst i 0) (aVal inst i 1)) mem
-            (limbs (cVal inst i 0) (cVal inst i 1))⟩ ∧
-      (⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem⟩ : State p).OutputAgrees
-        prog publics f ∧
+            (limbs (storeValueVal inst i 0) (storeValueVal inst i 1)),
+          (prog.at (pcVal inst i)).storeRegs regs
+            (limbs (storeValueVal inst i 0) (storeValueVal inst i 1))⟩ ∧
+      (⟨pcVal inst i, limbs (prevCVal inst i 0) (prevCVal inst i 1), mem, regs⟩ :
+        State p).OutputAgrees prog publics f ∧
       limbs (aVal inst i 0) (aVal inst i 1) =
         (prog.at (pcVal inst i)).srcA (limbs (prevCVal inst i 0) (prevCVal inst i 1))
-          (withFree mem f.1) ∧
+          (withFree mem f.1) regs ∧
       limbs (bVal inst i 0) (bVal inst i 1) =
         (prog.at (pcVal inst i)).srcB (limbs (aVal inst i 0) (aVal inst i 1))
-          (limbs (prevCVal inst i 0) (prevCVal inst i 1)) (withFree mem f.2) ∧
-      (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32
+          (limbs (prevCVal inst i 0) (prevCVal inst i 1)) (withFree mem f.2) regs ∧
+      (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 ∧
+      (storeValueVal inst i 0).val < 2 ^ 32 ∧ (storeValueVal inst i 1).val < 2 ^ 32
   /-- Every row but the last moves to the next `pc`. -/
   pcNext : ∀ i, i + 1 < N → pcVal inst (i + 1) = nextPcVal inst i
   /-- The segment starts at `segment_initial_pc`. -/
@@ -995,6 +1429,15 @@ structure MainSpec (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (inst :
   reads : ∀ i < N, RowReads prog inst i
   /-- No row runs a `HALT`. -/
   noHalt : ∀ i < N, (prog.at (pcVal inst i)).halts = false
+  /-- Each access of a row to a register points back to a strictly earlier step, by less than
+  `2²⁴`: its range check. -/
+  regBefore : ∀ i < N,
+    (aSrcRegVal inst i = 1 → Before (memStepVal N inst i 0 : ZMod p) (aRegPrevVal inst i)) ∧
+    (bSrcRegVal inst i = 1 → Before (memStepVal N inst i 1 : ZMod p) (bRegPrevVal inst i)) ∧
+    (storeRegVal inst i = 1 → Before (memStepVal N inst i 2 : ZMod p) (storeRegPrevVal inst i))
+  /-- The last access to each register in the segment, `last_reg_mem_step`, is strictly before
+  the flush, by less than `2²⁴`. -/
+  flushBefore : ∀ r < 39, Before (flushStepVal N inst : ZMod p) (inst.airval (10 + 3 * r))
 
 open Main in
 /-- The rows of an instance, from its constraints and its guarantees on the operation bus, the
@@ -1003,8 +1446,9 @@ lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
-    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
-    (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
+    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
+    (h24 : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
+    (hprog : prog.Valid p) (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
     (hc : (mainAir N).ConstraintsHold publics inst)
     (hg : (mainAir N).Guarantees channels publics inst) :
     MainSpec N prog publics inst := by
@@ -1077,6 +1521,38 @@ lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       simp only [extVal, opVal] at dE hop
       rw [dE, hop, sub_zero, one_mul] at ff cf
       exact halt_absurd ff cf
+  · -- every access to a register: its range check against the access before
+    intro i hi
+    have hi' : i < (mainAir N).N := hi
+    have before (k : ℕ) (prev sel : Expr) (hmem : regRange N k prev sel ∈ (mainAir N).rowTerms)
+        (hsel : sel.eval ((mainAir N).env publics inst) i = 1) :
+        Before (memStepVal N inst i k : ZMod p) (prev.eval ((mainAir N).env publics inst) i) := by
+      have g := rangeCheck_guarantees_sel h24 hsel (Air.guarantees_of_rowTerm hg hmem hi' trivial)
+      refine ⟨_, Nat.lt_of_le_of_lt g.2 (by norm_num), ?_⟩
+      rw [ZMod.natCast_zmod_val, Expr.eval_sub', Expr.eval_sub', eval_memStep hi, Expr.eval_const,
+        Int.cast_one]
+      ring
+    refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
+    · simpa [aRegPrev, aRegPrevVal, Air.eval_witness_cur _ _ hi'] using
+        before 0 aRegPrev aSrcReg (by rw [mainAir_rowTerms]; simp)
+          (by simpa [aSrcReg, aSrcRegVal, Air.eval_witness_cur _ _ hi'] using h)
+    · simpa [bRegPrev, bRegPrevVal, Air.eval_witness_cur _ _ hi'] using
+        before 1 bRegPrev bSrcReg (by rw [mainAir_rowTerms]; simp)
+          (by simpa [bSrcReg, bSrcRegVal, Air.eval_witness_cur _ _ hi'] using h)
+    · simpa [storeRegPrev, storeRegPrevVal, Air.eval_witness_cur _ _ hi'] using
+        before 2 storeRegPrev storeReg (by rw [mainAir_rowTerms]; simp)
+          (by simpa [storeReg, storeRegVal, Air.eval_witness_cur _ _ hi'] using h)
+  · -- the last access to every register: its range check against the flush
+    intro r hr
+    have g := rangeCheckOnce_guarantees h24 (Air.guarantees_of_instanceTerm hg (t := flushRange N r)
+      (by rw [mainAir_instanceTerms]
+          exact List.mem_append_right _ (mem_flushTerms.2 ⟨r, hr, .inl rfl⟩))
+      trivial)
+    refine ⟨_, Nat.lt_of_le_of_lt g.2 (by norm_num), ?_⟩
+    rw [ZMod.natCast_zmod_val, Expr.eval_sub', Expr.eval_sub', eval_flushStep, Expr.eval_const,
+      Int.cast_one]
+    simp only [lastRegStep, Expr.eval_airval, Air.env_airval]
+    ring
 
 /-! ## Bounds -/
 
@@ -1117,63 +1593,38 @@ open Main
 variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)} {x : Interaction (ZMod p)}
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
+/-- Every interaction of an instance is that of a row term, on some row, or of a term sent once per
+instance. -/
+lemma mainAir_mem_interactions (hx : x ∈ (mainAir N).interactions publics inst) :
+    (∃ j < N, ∃ t ∈ (mainAir N).rowTerms, x = t.eval ((mainAir N).env publics inst) j) ∨
+      ∃ t ∈ (mainAir N).instanceTerms, x = t.eval ((mainAir N).env publics inst) 0 := by
+  simp only [Air.interactions, Air.rowInteractions, Air.instanceInteractions, List.mem_append,
+    List.mem_flatMap, List.mem_range, List.mem_map] at hx
+  rcases hx with ⟨j, hj, t, ht, rfl⟩ | ⟨t, ht, rfl⟩
+  · exact .inl ⟨j, hj, t, ht, rfl⟩
+  · exact .inr ⟨t, ht, rfl⟩
+
+omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- Every interaction of Main on the operation bus is its operation pull, on some row. -/
 lemma mainAir_mem_operation (hx : x ∈ (mainAir N).interactions publics inst)
     (h_bus : x.busId = OPERATION_BUS_ID) :
     ∃ j < N, x = assumeOp.eval ((mainAir N).env publics inst) j := by
-  obtain ⟨t, ht, ⟨hscope, j, hj, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
+  rcases mainAir_mem_interactions hx with ⟨j, hj, t, ht, rfl⟩ | ⟨t, ht, rfl⟩
   · refine ⟨j, hj, ?_⟩
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact absurd h_bus (rangeBusId_ne_of_lt (by decide) _ _)
-    · rfl
-    all_goals simp [readRom, loadA, loadB, storeC, pullStart, pushEnd, ROM_BUS_ID, MEMORY_BUS_ID,
-      OPERATION_BUS_ID] at h_bus hscope
+    rw [mainAir_rowTerms] at ht
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+      rfl | rfl
+    all_goals first | rfl | exact absurd h_bus (rangeBusId_ne_of_lt (by decide) _ _) |
+      simp [readRom, loadA, loadB, storeC, regPreA, regA, regPreB, regB, regPreStore, regStore,
+        ROM_BUS_ID, MEMORY_BUS_ID, OPERATION_BUS_ID] at h_bus
   · exfalso
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals simp [assumeOp, readRom, loadA, loadB, storeC, pullStart, pushEnd,
-      MAIN_CONTINUATION_BUS_ID, OPERATION_BUS_ID] at h_bus hscope
-
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- Every interaction of Main on the continuation bus is its start pull or its end push. -/
-lemma mainAir_mem_continuation (hx : x ∈ (mainAir N).interactions publics inst)
-    (h_bus : x.busId = MAIN_CONTINUATION_BUS_ID) :
-    x = pullStart.eval ((mainAir N).env publics inst) 0 ∨ x =
-        pushEnd.eval ((mainAir N).env publics inst) 0 := by
-  obtain ⟨t, ht, ⟨hscope, _, _, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
-  · exfalso
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact rangeBusId_ne_of_lt (by decide) _ _ h_bus
-    all_goals simp [assumeOp, readRom, loadA, loadB, storeC, pullStart, pushEnd, ROM_BUS_ID,
-      MEMORY_BUS_ID, OPERATION_BUS_ID, MAIN_CONTINUATION_BUS_ID] at h_bus hscope
-  · simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals first | exact .inl rfl | exact .inr rfl |
-      simp [assumeOp, readRom, loadA, loadB, storeC] at hscope
-
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- Every interaction of Main on the memory bus is the load of `a`, the load of `b` or the store
-of `c`, on some row. -/
-lemma mainAir_mem_memory (hx : x ∈ (mainAir N).interactions publics inst)
-    (h_bus : x.busId = MEMORY_BUS_ID) :
-    ∃ j < N, x = (loadA N).eval ((mainAir N).env publics inst) j ∨
-      x = (loadB N).eval ((mainAir N).env publics inst) j ∨ x =
-          (storeC N).eval ((mainAir N).env publics inst) j := by
-  obtain ⟨t, ht, ⟨hscope, j, hj, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
-  · refine ⟨j, hj, ?_⟩
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact absurd h_bus (rangeBusId_ne_of_lt (by decide) _ _)
-    all_goals first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl) |
-      simp [assumeOp, readRom, pullStart, pushEnd, ROM_BUS_ID, MEMORY_BUS_ID,
-        OPERATION_BUS_ID] at h_bus hscope
-  · exfalso
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals simp [assumeOp, readRom, loadA, loadB, storeC, pullStart, pushEnd,
-      MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID] at h_bus hscope
+    rw [mainAir_instanceTerms, List.mem_append, mem_flushTerms] at ht
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+    rcases ht with (rfl | rfl) | ⟨r, -, rfl | rfl | rfl⟩
+    all_goals first | exact absurd h_bus (rangeBusId_ne_of_lt (by decide) _ _) |
+      simp [pullStart, pushEnd, flushPush, flushReload, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID,
+        OPERATION_BUS_ID] at h_bus
 
 end
 
@@ -1186,6 +1637,7 @@ lemma mainAir_requirements (N : ℕ) (prog : Program) (channels : Channels (ZMod
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
+    (h24 : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MAIN_CONTINUATION_BUS_ID =
       mainContinuation.toRaw)
@@ -1193,23 +1645,43 @@ lemma mainAir_requirements (N : ℕ) (prog : Program) (channels : Channels (ZMod
     (hc : (mainAir N).ConstraintsHold publics inst) {t : BusTerm}
     (ht : t ∈ (mainAir N).busTerms) {i : ℕ} (hi : t.scope = .row → i < N) :
     (t.eval ((mainAir N).env publics inst) i).Requirements (channels t.busId) publics := by
-  simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-  rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  simp only [mainAir, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl) | ht
   · exact rangeCheck_requirements h_seg _ _ _
   · exact BusTerm.assumes_requirements h_op rfl (Main.assumeOp_sel hc (hi rfl))
   · exact romLookup_requirements h_rom _ _ _ _ _ _ _ _ _ _ _ _ _
-  all_goals exact BusTerm.counted_requirements (by assumption)
+  -- the memory bus only counts
+  iterate 9 exact BusTerm.counted_requirements h_mem
+  -- the range checks of the register steps are pulls with boolean selectors
+  · simp only [Main.regRange]
+    exact rangeCheck_requirements_sel h24 _ _ _ _
+      (Main.eval_bool hc (x := Main.aSrcReg) (by simp [mainAir]) (hi rfl))
+  · simp only [Main.regRange]
+    exact rangeCheck_requirements_sel h24 _ _ _ _
+      (Main.eval_bool hc (x := Main.bSrcReg) (by simp [mainAir]) (hi rfl))
+  · simp only [Main.regRange]
+    exact rangeCheck_requirements_sel h24 _ _ _ _
+      (Main.eval_bool hc (x := Main.storeReg) (by simp [mainAir]) (hi rfl))
+  -- the continuation bus only counts
+  · exact BusTerm.counted_requirements h_cont
+  · exact BusTerm.counted_requirements h_cont
+  · -- the flush: its range checks are pulls, and the memory bus only counts
+    obtain ⟨r, -, rfl | rfl | rfl⟩ := Main.mem_flushTerms.1 ht
+    · exact rangeCheckOnce_requirements h24 _ _ _
+    all_goals exact BusTerm.counted_requirements h_mem
 
 open Main in
-/-- Main is sound in every system that gives the operation bus, the segment number's range bus
-and the ROM bus their meanings, and where the memory and continuation buses only count, for a
-valid program. -/
+/-- Main is sound in every system that gives the operation bus, the range buses of the segment
+number and of the register steps, and the ROM bus their meanings, and where the memory and
+continuation buses only count, for a valid program. -/
 theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
     (rank : Rank (ZMod p))
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
+    (h24 : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MAIN_CONTINUATION_BUS_ID =
       mainContinuation.toRaw)
@@ -1219,32 +1691,31 @@ theorem mainAir_soundness (N : ℕ) (prog : Program) (channels : Channels (ZMod 
   · intro publics inst hc i hi x hx _
     simp only [Air.rowInteractions, Air.rowTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, _⟩, rfl⟩ := hx
-    exact mainAir_requirements N prog channels h_op h_seg h_rom h_mem h_cont publics inst hc ht
+    exact mainAir_requirements N prog channels h_op h_seg h_rom h24 h_mem h_cont publics inst hc ht
       fun _ => hi
   · intro publics inst hc x hx _
     simp only [Air.instanceInteractions, Air.instanceTerms, List.mem_map, List.mem_filter] at hx
     obtain ⟨t, ⟨ht, hscope⟩, rfl⟩ := hx
-    exact mainAir_requirements N prog channels h_op h_seg h_rom h_mem h_cont publics inst hc ht
+    exact mainAir_requirements N prog channels h_op h_seg h_rom h24 h_mem h_cont publics inst hc ht
       fun h => by simp [h] at hscope
-  · exact fun inst hc hg => mainSpec_of N prog channels h_op h_seg h_rom hprog inst hc hg
+  · exact fun inst hc hg => mainSpec_of N prog channels h_op h_seg h_rom h24 hprog inst hc hg
 
 /-! ## What Main Counts
 
 Main's continuation bus and the memory bus carry no predicate: the system counts their messages
 (`FormalSystem.matched`). On its continuation bus, a Main instance pulls where its segment starts
-and pushes where it ends. On the memory bus, it pulls its accesses: the loads of `a` and `b` and the
-store of `c` of every row that makes them.
+and pushes where it ends. On the memory bus, it pulls its accesses to memory: the loads of `a` and
+`b` and the store of the value stored, of every row that makes them. And it both pushes and pulls
+the accesses to its registers: every access pulls the register holding, at its step, what it leaves
+there, and pushes it holding, at the step of the access before, what it found; the flush pushes
+every register's last access in the segment, and pulls it again at the flush's step, but in the
+last segment.
 -/
 
 namespace Main
 
-/-- The memory step of the `k`-th access of row `i`, `main_step_to_mem_step(STEP, k)`, as a
-number: `RESERVED_MEM_STEPS + MAX_MEM_STEPS_PER_MAIN_STEP * STEP + k`. -/
-def memStepVal (N : ℕ) (inst : Instance (ZMod p)) (i k : ℕ) : ℕ :=
-  1 + 4 * ((inst.airval 1).val * N + i) + k
-
 /-- The memory accesses of row `i`, those it makes: the load of `a`, the load of `b` and the store
-of `c`. -/
+of the value stored. -/
 def rowAccessesW (N : ℕ) (inst : Instance (ZMod p)) (i : ℕ) :
     List (MemAccess (ZMod p × ZMod p) × ZMod p) :=
   (if aSrcMemVal inst i = 1 then
@@ -1255,8 +1726,8 @@ def rowAccessesW (N : ℕ) (inst : Instance (ZMod p)) (i : ℕ) :
       bytesBVal inst i)]
   else []) ++
   (if storeMemVal inst i + storeIndVal inst i = 1 then
-    [(⟨true, (addr2Val inst i).val, memStepVal N inst i 2, (cVal inst i 0, cVal inst i 1)⟩,
-      bytesCVal inst i)]
+    [(⟨true, (addr2Val inst i).val, memStepVal N inst i 2,
+      (storeValueVal inst i 0, storeValueVal inst i 1)⟩, bytesCVal inst i)]
   else [])
 
 /-- The memory accesses of row `i`, those it makes. -/
@@ -1275,6 +1746,60 @@ def msgs (N : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
 def accesses (N : ℕ) (inst : Instance (ZMod p)) : List (MemAccess (ZMod p × ZMod p)) :=
   (List.range N).flatMap (rowAccesses N inst)
 
+/-- The accesses of row `i` to its registers, as the messages it pulls: the register holding, at
+the access's step, what the access leaves there, `a` or `b` for a read and the value stored for a
+store. -/
+def rowRegPulls (N : ℕ) (inst : Instance (ZMod p)) (i : ℕ) : List (Array (ZMod p)) :=
+  (if aSrcRegVal inst i = 1 then
+    [regPoint (aOffsetVal inst i) (memStepVal N inst i 0) (aVal inst i 0) (aVal inst i 1)]
+  else []) ++
+  (if bSrcRegVal inst i = 1 then
+    [regPoint (bOffsetVal inst i) (memStepVal N inst i 1) (bVal inst i 0) (bVal inst i 1)]
+  else []) ++
+  (if storeRegVal inst i = 1 then
+    [regPoint (storeOffsetVal inst i) (memStepVal N inst i 2) (storeValueVal inst i 0)
+      (storeValueVal inst i 1)]
+  else [])
+
+/-- The accesses of row `i` to its registers, as the messages it pushes: the register holding, at
+the step of the access before as the row claims it, what the access found there. -/
+def rowRegPushes (inst : Instance (ZMod p)) (i : ℕ) : List (Array (ZMod p)) :=
+  (if aSrcRegVal inst i = 1 then
+    [regPoint (aOffsetVal inst i) (aRegPrevVal inst i) (aVal inst i 0) (aVal inst i 1)]
+  else []) ++
+  (if bSrcRegVal inst i = 1 then
+    [regPoint (bOffsetVal inst i) (bRegPrevVal inst i) (bVal inst i 0) (bVal inst i 1)]
+  else []) ++
+  (if storeRegVal inst i = 1 then
+    [regPoint (storeOffsetVal inst i) (storeRegPrevVal inst i) (storeRegPrevValueVal inst i 0)
+      (storeRegPrevValueVal inst i 1)]
+  else [])
+
+/-- What the flush pushes: every register `r + 1` holding its last value `last_reg_value[r]` at its
+last access in the segment, `last_reg_mem_step[r]`. -/
+def flushPushes (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  (List.range 39).map fun r => regPoint ((r + 1 : ℕ) : ZMod p) (inst.airval (10 + 3 * r))
+    (inst.airval (8 + 3 * r)) (inst.airval (9 + 3 * r))
+
+/-- What the flush pulls, but in the last segment: every register `r + 1` holding its last value at
+the flush's step. -/
+def flushReloads (N : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  if inst.airval 0 = 1 then [] else
+    (List.range 39).map fun r => regPoint ((r + 1 : ℕ) : ZMod p) (flushStepVal N inst : ZMod p)
+      (inst.airval (8 + 3 * r)) (inst.airval (9 + 3 * r))
+
+/-- What an instance pulls of its registers: its rows' accesses, then the flush's reloads. -/
+def regPulls (N : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  (List.range N).flatMap (rowRegPulls N inst) ++ flushReloads N inst
+
+/-- What an instance pushes of its registers: its rows' accesses, then the flush's pushes. -/
+def regPushes (N : ℕ) (inst : Instance (ZMod p)) : List (Array (ZMod p)) :=
+  (List.range N).flatMap (rowRegPushes inst) ++ flushPushes inst
+
+/-- What the global terms `regInit` pull: every register `r + 1` holding 0 at step 0. -/
+def regInitMsgs : List (Array (ZMod p)) :=
+  (List.range 39).map fun r => regPoint ((r + 1 : ℕ) : ZMod p) 0 0 0
+
 end Main
 
 section
@@ -1282,23 +1807,8 @@ variable {N : ℕ} {publics : ℕ → ZMod p} {inst : Instance (ZMod p)}
 open Main
 
 omit [Fact (2 ^ 36 < p)] in
-/-- The row terms of Main. -/
-lemma mainAir_rowTerms :
-    (mainAir N).rowTerms = [rangeCheck segmentNumber 0 (MAX_STEPS / N - 1), assumeOp, readRom,
-      loadA N, loadB N, storeC N] := by
-  simp [Air.rowTerms, mainAir, assumeOp, readRom, loadA, loadB, storeC, pullStart, pushEnd]
-
-omit [Fact (2 ^ 36 < p)] in
-/-- What the `k`-th memory step reads on row `i`. -/
-lemma eval_memStep {i : ℕ} (hi : i < N) (k : ℕ) :
-    (Mem.mainStepToMemStep (step N) k).eval ((mainAir N).env publics inst) i =
-      (memStepVal N inst i k : ZMod p) := by
-  rw [Mem.mainStepToMemStep, Expr.eval_add', Expr.eval_add', Expr.eval_mul', eval_step hi]
-  simp [memStepVal, stepVal, RESERVED_MEM_STEPS, MAX_MEM_STEPS_PER_MAIN_STEP]
-
-omit [Fact (2 ^ 36 < p)] in
-/-- On a row that reads a valid instruction, `b` comes from at most one place in memory, and `c`
-goes to at most one: their selectors are 0 or 1. -/
+/-- On a row that reads a valid instruction, `b` comes from at most one place in memory, and the
+value stored goes to at most one: their selectors are 0 or 1. -/
 lemma sel_bits {prog : Program} {i : ℕ} (hr : RowReads prog inst i) :
     (bSrcMemVal inst i + bSrcIndVal inst i = 0 ∨ bSrcMemVal inst i + bSrcIndVal inst i = 1) ∧
     (storeMemVal inst i + storeIndVal inst i = 0 ∨ storeMemVal inst i + storeIndVal inst i = 1) := by
@@ -1312,135 +1822,155 @@ lemma sel_bits {prog : Program} {i : ℕ} (hr : RowReads prog inst i) :
     · cases (prog.at (pcVal inst i)).storeMem <;> simp
     · simp [hv.storeKind h]
 
-/-- On one row, Main pulls its accesses from the memory bus, and pushes nothing there. -/
-lemma mainAir_countP_row_memory {prog : Program}
-    (hc : (mainAir N).ConstraintsHold publics inst) {i : ℕ}
-    (hi : i < N) (hr : RowReads prog inst i) (m : Array (ZMod p)) :
-    ((mainAir N).rowInteractions publics inst i).countP
-        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) =
-      (rowMsgs N inst i).count m ∧
-    ((mainAir N).rowInteractions publics inst i).countP
-        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) = 0 := by
-  have hp := (Fact.out : 2 ^ 36 < p)
+omit [Fact (2 ^ 36 < p)] in
+/-- The interactions of row `i` on the memory bus: the loads of `a` and `b` and the store, and the
+push and the pull of each access to a register. -/
+lemma mainAir_row_memory {i : ℕ} (hi : i < N) :
+    ((mainAir N).rowInteractions publics inst i).filter (·.busId = MEMORY_BUS_ID) =
+      [⟨MEMORY_BUS_ID, -aSrcMemVal inst i, accessMsgW ⟨false, (aOffsetVal inst i).val,
+          memStepVal N inst i 0, (aVal inst i 0, aVal inst i 1)⟩ 8⟩,
+        ⟨MEMORY_BUS_ID, -(bSrcMemVal inst i + bSrcIndVal inst i),
+          accessMsgW ⟨false, (addr1Val inst i).val, memStepVal N inst i 1,
+            (bVal inst i 0, bVal inst i 1)⟩ (bytesBVal inst i)⟩,
+        ⟨MEMORY_BUS_ID, -(storeMemVal inst i + storeIndVal inst i),
+          accessMsgW ⟨true, (addr2Val inst i).val, memStepVal N inst i 2,
+            (storeValueVal inst i 0, storeValueVal inst i 1)⟩ (bytesCVal inst i)⟩,
+        ⟨MEMORY_BUS_ID, aSrcRegVal inst i,
+          regPoint (aOffsetVal inst i) (aRegPrevVal inst i) (aVal inst i 0) (aVal inst i 1)⟩,
+        ⟨MEMORY_BUS_ID, -aSrcRegVal inst i,
+          regPoint (aOffsetVal inst i) (memStepVal N inst i 0) (aVal inst i 0) (aVal inst i 1)⟩,
+        ⟨MEMORY_BUS_ID, bSrcRegVal inst i,
+          regPoint (bOffsetVal inst i) (bRegPrevVal inst i) (bVal inst i 0) (bVal inst i 1)⟩,
+        ⟨MEMORY_BUS_ID, -bSrcRegVal inst i,
+          regPoint (bOffsetVal inst i) (memStepVal N inst i 1) (bVal inst i 0) (bVal inst i 1)⟩,
+        ⟨MEMORY_BUS_ID, storeRegVal inst i,
+          regPoint (storeOffsetVal inst i) (storeRegPrevVal inst i) (storeRegPrevValueVal inst i 0)
+            (storeRegPrevValueVal inst i 1)⟩,
+        ⟨MEMORY_BUS_ID, -storeRegVal inst i,
+          regPoint (storeOffsetVal inst i) (memStepVal N inst i 2) (storeValueVal inst i 0)
+            (storeValueVal inst i 1)⟩] := by
   have hi' : i < (mainAir N).N := hi
-  have one_ne := one_ne_neg_one (p := p) (by omega)
-  have bA := eval_bool hc (x := aSrcMem) (by simp [mainAir]) hi
-  simp only [aSrcMem, Air.eval_witness_cur _ _ hi'] at bA
-  obtain ⟨bB, bC⟩ := sel_bits hr
-  have eA : (loadA N).eval ((mainAir N).env publics inst) i = ⟨MEMORY_BUS_ID, -aSrcMemVal inst i,
-      accessMsgW ⟨false, (aOffsetVal inst i).val, memStepVal N inst i 0,
-        (aVal inst i 0, aVal inst i 1)⟩ 8⟩ := by
-    simp [BusTerm.eval, loadA, BusKind.sign, accessMsgW, eval_memStep hi, aSrcMem, aImm, Main.a,
-      aSrcMemVal, aOffsetVal, aVal, Air.eval_witness_cur _ _ hi']
-  have eB : (loadB N).eval ((mainAir N).env publics inst) i =
-      ⟨MEMORY_BUS_ID, -(bSrcMemVal inst i + bSrcIndVal inst i),
-        accessMsgW ⟨false, (addr1Val inst i).val, memStepVal N inst i 1,
-          (bVal inst i 0, bVal inst i 1)⟩ (bytesBVal inst i)⟩ := by
-    simp [BusTerm.eval, loadB, BusKind.sign, accessMsgW, eval_memStep hi, bSrcMem, bSrcInd, bImm,
-      Main.a, Main.b, addr1, bytes, indWidth, bSrcMemVal, bSrcIndVal, addr1Val, bOffsetVal, aVal,
-      bVal, bytesBVal, indWidthVal, Air.eval_witness_cur _ _ hi']
-  have eC : (storeC N).eval ((mainAir N).env publics inst) i =
-      ⟨MEMORY_BUS_ID, -(storeMemVal inst i + storeIndVal inst i),
-        accessMsgW ⟨true, (addr2Val inst i).val, memStepVal N inst i 2,
-          (cVal inst i 0, cVal inst i 1)⟩ (bytesCVal inst i)⟩ := by
-    simp [BusTerm.eval, storeC, BusKind.sign, accessMsgW, eval_memStep hi, storeMem, storeInd,
-      storeOffset, Main.a, Main.c, addr2, bytes, indWidth, storeMemVal, storeIndVal, addr2Val,
-      storeOffsetVal, aVal, cVal, bytesCVal, indWidthVal, Air.eval_witness_cur _ _ hi']
-  rw [Air.rowInteractions, mainAir_rowTerms]
-  simp only [List.map_cons, List.map_nil, eA, eB, eC]
   have hr := rangeBusId_ne_of_lt (show (10 : ℕ) < RANGE_BUS_ID_BASE by decide)
-  rcases bA with hA | hA <;> rcases bB with hB | hB <;> rcases bC with hC | hC <;>
-    simp [rowMsgs, rowAccessesW, aSrcMemVal, hA, hB, hC, List.countP_cons,
-      List.count_cons, BusTerm.eval, assumeOp, readRom, hr, one_ne.symm, MEMORY_BUS_ID,
-      OPERATION_BUS_ID, ROM_BUS_ID]
+  rw [Air.rowInteractions, mainAir_rowTerms]
+  simp [BusTerm.eval, BusKind.sign, hr, assumeOp, readRom, loadA, loadB, storeC,
+    regPreA, regA, regPreB, regB, regPreStore, regStore, regRange, regPoint, accessMsgW,
+    eval_memStep hi, storeValue, storeValueVal, addr1, addr2, bytes, Main.a, Main.b, Main.c,
+    Main.pc, aImm, bImm, aSrcMem, bSrcMem, bSrcInd, storeMem, storeInd, storeOffset, indWidth,
+    aSrcReg, bSrcReg, storeReg, storePc, jmp2, aRegPrev, bRegPrev, storeRegPrev, storeRegPrevValue,
+    aSrcMemVal, bSrcMemVal, bSrcIndVal, storeMemVal, storeIndVal, aOffsetVal, bOffsetVal,
+    storeOffsetVal, addr1Val, addr2Val, bytesBVal, bytesCVal, indWidthVal, aVal, bVal, cVal,
+    pcVal, jmp2Val, aSrcRegVal, bSrcRegVal, storeRegVal, storePcVal, aRegPrevVal, bRegPrevVal,
+    storeRegPrevVal, storeRegPrevValueVal, Air.eval_witness_cur _ _ hi', MEMORY_BUS_ID,
+    OPERATION_BUS_ID, ROM_BUS_ID]
 
 omit [Fact (2 ^ 36 < p)] in
-/-- Main's interactions once per instance are on its continuation bus. -/
-lemma mainAir_countP_instance_memory (q : Interaction (ZMod p) → Bool)
-    (hq : ∀ x, q x = true → x.busId = MEMORY_BUS_ID) :
-    ((mainAir N).instanceInteractions publics inst).countP q = 0 := by
-  rw [List.countP_eq_zero]
-  intro x hx hqx
-  have := hq x hqx
-  simp [Air.instanceInteractions, Air.instanceTerms, mainAir, assumeOp, readRom, loadA, loadB,
-    storeC, pullStart, pushEnd] at hx
-  rcases hx with rfl | rfl <;> simp [BusTerm.eval, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID] at this
+/-- The interactions of an instance on the memory bus sent once: for each register, the flush's
+push and its reload. -/
+lemma mainAir_instance_memory :
+    ((mainAir N).instanceInteractions publics inst).filter (·.busId = MEMORY_BUS_ID) =
+      (List.range 39).flatMap fun r =>
+        [⟨MEMORY_BUS_ID, 1, regPoint ((r + 1 : ℕ) : ZMod p) (inst.airval (10 + 3 * r))
+            (inst.airval (8 + 3 * r)) (inst.airval (9 + 3 * r))⟩,
+          ⟨MEMORY_BUS_ID, -(1 - inst.airval 0), regPoint ((r + 1 : ℕ) : ZMod p)
+            (flushStepVal N inst : ZMod p) (inst.airval (8 + 3 * r))
+            (inst.airval (9 + 3 * r))⟩] := by
+  have hr := rangeBusId_ne_of_lt (show (10 : ℕ) < RANGE_BUS_ID_BASE by decide)
+  rw [Air.instanceInteractions, mainAir_instanceTerms]
+  simp [flushTerms, List.map_flatMap, List.filter_flatMap, BusTerm.eval, BusKind.sign, hr,
+    pullStart,
+    pushEnd, flushRange, flushPush, flushReload, regPoint, eval_flushStep, lastRegValue,
+    lastRegStep, isLastSegment, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID,
+    show ∀ r : ℕ, 8 + 3 * r + 1 = 9 + 3 * r from fun r => by omega]
 
-/-- An instance of Main pulls its accesses from the memory bus, and pushes nothing there. -/
-lemma mainAir_countP_memory {prog : Program} (hc : (mainAir N).ConstraintsHold publics inst)
-    (hr : ∀ i < N, RowReads prog inst i) (m : Array (ZMod p)) :
-    ((mainAir N).interactions publics inst).countP
-        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = -1) =
-      (msgs N inst).count m ∧
-    ((mainAir N).interactions publics inst).countP
-        (fun x => x.busId = MEMORY_BUS_ID ∧ x.msg = m ∧ x.mult = 1) = 0 := by
-  rw [Air.interactions, List.countP_append, List.countP_append,
-    mainAir_countP_instance_memory _ (by simp_all), mainAir_countP_instance_memory _ (by simp_all),
-    List.countP_flatMap, List.countP_flatMap, msgs, List.count_flatMap]
+omit [Fact (2 ^ 36 < p)] in
+/-- The register accesses of row `i` are 0 or 1 each. -/
+lemma reg_bits (hc : (mainAir N).ConstraintsHold publics inst) {i : ℕ} (hi : i < N) :
+    (aSrcRegVal inst i = 0 ∨ aSrcRegVal inst i = 1) ∧
+    (bSrcRegVal inst i = 0 ∨ bSrcRegVal inst i = 1) ∧
+    (storeRegVal inst i = 0 ∨ storeRegVal inst i = 1) := by
+  have hi' : i < (mainAir N).N := hi
+  have bA := eval_bool hc (x := aSrcReg) (by simp [mainAir]) hi
+  have bB := eval_bool hc (x := bSrcReg) (by simp [mainAir]) hi
+  have bS := eval_bool hc (x := storeReg) (by simp [mainAir]) hi
+  simp only [aSrcReg, bSrcReg, storeReg, Air.eval_witness_cur _ _ hi'] at bA bB bS
+  exact ⟨bA, bB, bS⟩
+
+/-- On one row, Main pulls from the memory bus its accesses to memory and the points its register
+accesses leave, and pushes the points they found. -/
+lemma mainAir_row_pullsPushes {prog : Program} (hc : (mainAir N).ConstraintsHold publics inst)
+    {i : ℕ} (hi : i < N) (hr : RowReads prog inst i) :
+    pullsOn MEMORY_BUS_ID ((mainAir N).rowInteractions publics inst i) =
+      rowMsgs N inst i ++ rowRegPulls N inst i ∧
+    pushesOn MEMORY_BUS_ID ((mainAir N).rowInteractions publics inst i) = rowRegPushes inst i := by
+  have one_ne := one_ne_neg_one (p := p) (by have := (Fact.out : 2 ^ 36 < p); omega)
+  have hi' : i < (mainAir N).N := hi
+  have bA : aSrcMemVal inst i = 0 ∨ aSrcMemVal inst i = 1 := by
+    have := eval_bool hc (x := aSrcMem) (by simp [mainAir]) hi
+    simp only [aSrcMem, Air.eval_witness_cur _ _ hi'] at this
+    exact this
+  obtain ⟨bB, bC⟩ := sel_bits hr
+  obtain ⟨bRA, bRB, bRS⟩ := reg_bits hc hi
+  rw [← pullsOn_filter, ← pushesOn_filter, mainAir_row_memory hi]
+  simp only [pullsOn_cons_cons, pushesOn_cons_cons, pullsOn_pull one_ne bA, pullsOn_pull one_ne bB,
+    pullsOn_pull one_ne bC, pullsOn_pull one_ne bRA, pullsOn_pull one_ne bRB,
+    pullsOn_pull one_ne bRS, pullsOn_push one_ne bRA, pullsOn_push one_ne bRB,
+    pullsOn_push one_ne bRS, pushesOn_pull one_ne bA, pushesOn_pull one_ne bB,
+    pushesOn_pull one_ne bC, pushesOn_pull one_ne bRA, pushesOn_pull one_ne bRB,
+    pushesOn_pull one_ne bRS, pushesOn_push one_ne bRA, pushesOn_push one_ne bRB,
+    pushesOn_push one_ne bRS]
   constructor
-  · simp only [add_zero]
-    congr 1
-    apply List.map_congr_left
-    intro i hi
-    exact (mainAir_countP_row_memory hc (List.mem_range.1 hi) (hr _ (List.mem_range.1 hi)) m).1
-  · simp only [add_zero]
-    apply List.sum_eq_zero
-    intro c hc'
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.1 hc'
-    exact (mainAir_countP_row_memory hc (List.mem_range.1 hi) (hr _ (List.mem_range.1 hi)) m).2
+  · simp only [rowMsgs, rowAccessesW, rowRegPulls, List.map_append]
+    split_ifs <;> simp
+  · simp [rowRegPushes]
 
-end
+/-- Once per instance, Main pulls from the memory bus the flush's reloads, and pushes the flush's
+pushes. -/
+lemma mainAir_instance_pullsPushes (hN : 0 < N) (hc : (mainAir N).ConstraintsHold publics inst) :
+    pullsOn MEMORY_BUS_ID ((mainAir N).instanceInteractions publics inst) = flushReloads N inst ∧
+    pushesOn MEMORY_BUS_ID ((mainAir N).instanceInteractions publics inst) = flushPushes inst := by
+  have one_ne := one_ne_neg_one (p := p) (by have := (Fact.out : 2 ^ 36 < p); omega)
+  have bL := eval_bool hc (x := isLastSegment) (by simp [mainAir]) hN
+  simp only [isLastSegment, Expr.eval_airval, Air.env_airval] at bL
+  rw [← pullsOn_filter, ← pushesOn_filter, mainAir_instance_memory, pullsOn_flatMap,
+    pushesOn_flatMap]
+  rcases bL with h | h <;>
+    simp [h, flushReloads, flushPushes, pullsOn, pushesOn, one_ne, one_ne.symm, List.map_eq_flatMap]
 
-section
-open Main
-
-omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
-/-- A Main instance adds two interactions to the continuation bus: its start pull and its end
-push. -/
-lemma mainAir_countP_continuation (N : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
-    (q : Interaction (ZMod p) → Bool) (hq : ∀ x, q x = true → x.busId = MAIN_CONTINUATION_BUS_ID) :
-    ((mainAir N).interactions publics inst).countP q =
-      (if q (pullStart.eval ((mainAir N).env publics inst) 0) then 1 else 0) +
-        (if q (pushEnd.eval ((mainAir N).env publics inst) 0) then 1 else 0) := by
-  have hterms : (mainAir N).instanceTerms = [pullStart, pushEnd] := by
-    simp [Air.instanceTerms, mainAir, pullStart, pushEnd, assumeOp, readRom, loadA, loadB, storeC]
-  have hrows : ((List.range (mainAir N).N).flatMap
-    ((mainAir N).rowInteractions publics inst)).countP q =
-      0 := by
-    rw [List.countP_eq_zero]
-    intro x hx hqx
-    have hbus := hq x hqx
-    simp only [List.mem_flatMap, List.mem_range, Air.rowInteractions, Air.rowTerms,
-      List.mem_map, List.mem_filter] at hx
-    obtain ⟨_, _, t, ⟨ht, _⟩, rfl⟩ := hx
-    simp only [mainAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact rangeBusId_ne_of_lt (by decide) _ _ hbus
-    all_goals first
-      | (simp [assumeOp, readRom, loadA, loadB, storeC, OPERATION_BUS_ID, ROM_BUS_ID, MEMORY_BUS_ID,
-          MAIN_CONTINUATION_BUS_ID] at hbus; done)
-      | simp_all [pullStart, pushEnd]
-  rw [Air.interactions, List.countP_append, hrows, Air.instanceInteractions, hterms]
-  simp only [List.map_cons, List.map_nil, List.countP_cons, List.countP_nil]
-  omega
+omit [Fact (2 ^ 36 < p)] in
+/-- The interactions of an instance on the continuation bus: its start pull and its end push. -/
+lemma mainAir_continuation :
+    ((mainAir N).interactions publics inst).filter (·.busId = MAIN_CONTINUATION_BUS_ID) =
+      [pullStart.eval ((mainAir N).env publics inst) 0,
+        pushEnd.eval ((mainAir N).env publics inst) 0] := by
+  have hr := rangeBusId_ne_of_lt (show (1000 : ℕ) < RANGE_BUS_ID_BASE by decide)
+  have hnil (l : List ℕ) : l.flatMap (fun _ => ([] : List (Interaction (ZMod p)))) = [] := by
+    simp [List.flatMap_eq_nil_iff]
+  rw [Air.interactions, List.filter_append, List.filter_flatMap, Air.instanceInteractions,
+    mainAir_instanceTerms]
+  simp [Air.rowInteractions, mainAir_rowTerms, flushTerms, List.map_flatMap, List.filter_flatMap,
+    hnil, BusTerm.eval, assumeOp, readRom, loadA, loadB, storeC, regPreA, regA, regPreB,
+    regB, regPreStore, regStore, regRange, flushRange, flushPush, flushReload, pullStart, pushEnd,
+    hr, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID, OPERATION_BUS_ID, ROM_BUS_ID]
 
 end
 
 namespace Main
 
 /-- What a Main instance pushes on its counted buses: where its segment ends, on its continuation
-bus. -/
+bus, and the points its register accesses found and its flush, on the memory bus. -/
 def pushes (N : ℕ) (bus : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
     List (Array (ZMod p)) :=
-  if bus = MAIN_CONTINUATION_BUS_ID then
-    [(pushEnd.eval ((mainAir N).env publics inst) 0).msg] else []
+  if bus = MAIN_CONTINUATION_BUS_ID then [(pushEnd.eval ((mainAir N).env publics inst) 0).msg]
+  else if bus = MEMORY_BUS_ID then regPushes N inst
+  else []
 
 /-- What a Main instance pulls from its counted buses: where its segment starts, on its
-continuation bus, and its accesses, on the memory bus. -/
+continuation bus, and its accesses to memory and the points its register accesses and its flush
+leave, on the memory bus. -/
 def pulls (N : ℕ) (bus : ℕ) (publics : ℕ → ZMod p) (inst : Instance (ZMod p)) :
     List (Array (ZMod p)) :=
   if bus = MAIN_CONTINUATION_BUS_ID then [(pullStart.eval ((mainAir N).env publics inst) 0).msg]
-  else if bus = MEMORY_BUS_ID then msgs N inst
+  else if bus = MEMORY_BUS_ID then msgs N inst ++ regPulls N inst
   else []
 
 end Main
@@ -1452,10 +1982,11 @@ open Main
 /-- On its continuation bus and the memory bus, a Main instance whose constraints hold, and whose
 rows read the ROM, has multiplicities `0`, `1` and `-1` only, and pushes and pulls there what
 `Main.pushes` and `Main.pulls` say. It needs the ROM: that `b` is not loaded both directly and
-indirectly, nor `c` stored both ways, is the program's. -/
+indirectly, nor the value stored both ways, is the program's. And it needs a row, for the
+constraint that `is_last_segment` is 0 or 1. -/
 lemma mainAir_ledger {prog : Program} {channels : Channels (ZMod p)}
-    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p) {bus : ℕ}
-    (hbus : bus ∈ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
+    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p) (hN : 0 < N)
+    {bus : ℕ} (hbus : bus ∈ [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID])
     (hc : (mainAir N).ConstraintsHold publics inst)
     (hg : (mainAir N).Guarantees channels publics inst) :
     UnitMultsOn bus ((mainAir N).interactions publics inst) ∧
@@ -1473,64 +2004,95 @@ lemma mainAir_ledger {prog : Program} {channels : Channels (ZMod p)}
     have b2 : pushEnd.busId = MAIN_CONTINUATION_BUS_ID := rfl
     refine ⟨?_, ?_, ?_⟩
     · intro x hx hxb
-      rcases mainAir_mem_continuation hx hxb with rfl | rfl
+      have hx' : x ∈ ((mainAir N).interactions publics inst).filter
+          (·.busId = MAIN_CONTINUATION_BUS_ID) := List.mem_filter.2 ⟨hx, by simpa using hxb⟩
+      rw [mainAir_continuation] at hx'
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hx'
+      rcases hx' with rfl | rfl
       · exact .inr (.inr mult_pull)
       · exact .inr (.inl mult_push)
-    · rw [List.perm_iff_count]
-      intro m
-      rw [count_pushesOn, mainAir_countP_continuation N publics inst _ fun x h => by simp_all]
-      simp [Main.pushes, b1, b2, mult_pull, mult_push, one_ne.symm, List.count_singleton]
-    · rw [List.perm_iff_count]
-      intro m
-      rw [count_pullsOn, mainAir_countP_continuation N publics inst _ fun x h => by simp_all]
-      simp [Main.pulls, b1, b2, mult_pull, mult_push, one_ne, List.count_singleton]
-  · -- the memory bus: the loads and stores of the rows that make them, pulled
+    · rw [← pushesOn_filter, mainAir_continuation]
+      simp [pushesOn, Main.pushes, b1, b2, mult_pull, mult_push, one_ne.symm]
+    · rw [← pullsOn_filter, mainAir_continuation]
+      simp [pullsOn, Main.pulls, b1, b2, mult_pull, mult_push, one_ne]
+  · -- the memory bus: the accesses of the rows that make them, and the flush
     have hr : ∀ i < N, RowReads prog inst i :=
       fun i hi => mainAir_reads N prog channels h_rom hprog publics inst hc hg hi
+    have hrows (f : List (Interaction (ZMod p)) → List (Array (ZMod p))) :
+        f = pullsOn MEMORY_BUS_ID ∨ f = pushesOn MEMORY_BUS_ID →
+        f ((mainAir N).interactions publics inst) =
+          (List.range N).flatMap (fun i => f ((mainAir N).rowInteractions publics inst i)) ++
+            f ((mainAir N).instanceInteractions publics inst) := by
+      rintro (rfl | rfl) <;> simp [Air.interactions, pullsOn_flatMap, pushesOn_flatMap, mainAir]
+    have hinst := mainAir_instance_pullsPushes hN hc
     refine ⟨?_, ?_, ?_⟩
     · intro x hx hxb
-      obtain ⟨j, hj, h | h | h⟩ := mainAir_mem_memory hx hxb <;> subst h
-      · rcases eval_bool hc (x := aSrcMem) (by simp [mainAir]) hj with h | h <;>
-          simp [BusTerm.eval, loadA, BusKind.sign, h]
-      · have hj' : j < (mainAir N).N := hj
-        rcases (sel_bits (hr j hj)).1 with h | h <;>
-          simp only [bSrcMemVal, bSrcIndVal] at h <;>
-          simp [BusTerm.eval, loadB, BusKind.sign, bSrcMem, bSrcInd, Air.eval_witness_cur _ _ hj', h]
-      · have hj' : j < (mainAir N).N := hj
-        rcases (sel_bits (hr j hj)).2 with h | h <;>
-          simp only [storeMemVal, storeIndVal] at h <;>
-          simp [BusTerm.eval, storeC, BusKind.sign, storeMem, storeInd, Air.eval_witness_cur _ _ hj', h]
-    · rw [List.perm_iff_count]
-      intro m
-      rw [count_pushesOn, (mainAir_countP_memory hc hr m).2]
-      simp [Main.pushes, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID]
-    · rw [List.perm_iff_count]
-      intro m
-      rw [count_pullsOn, (mainAir_countP_memory hc hr m).1]
-      simp [Main.pulls, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID]
+      rcases List.mem_append.1 hx with hx | hx
+      · obtain ⟨j, hj, hx⟩ := List.mem_flatMap.1 hx
+        have hj : j < N := List.mem_range.1 hj
+        have hx' : x ∈ ((mainAir N).rowInteractions publics inst j).filter
+            (·.busId = MEMORY_BUS_ID) := List.mem_filter.2 ⟨hx, by simpa using hxb⟩
+        rw [mainAir_row_memory hj] at hx'
+        have bA := eval_bool hc (x := aSrcMem) (by simp [mainAir]) hj
+        simp only [aSrcMem, Air.eval_witness_cur _ _ (show j < (mainAir N).N from hj)] at bA
+        obtain ⟨bB, bC⟩ := sel_bits (hr j hj)
+        obtain ⟨bRA, bRB, bRS⟩ := reg_bits hc hj
+        have pos {s : ZMod p} (hs : s = 0 ∨ s = 1) : s = 0 ∨ s = 1 ∨ s = -1 := by
+          rcases hs with h | h <;> simp [h]
+        have neg {s : ZMod p} (hs : s = 0 ∨ s = 1) : -s = 0 ∨ -s = 1 ∨ -s = -1 := by
+          rcases hs with h | h <;> simp [h]
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx'
+        rcases hx' with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        · exact neg bA
+        · exact neg bB
+        · exact neg bC
+        · exact pos bRA
+        · exact neg bRA
+        · exact pos bRB
+        · exact neg bRB
+        · exact pos bRS
+        · exact neg bRS
+      · have hx' : x ∈ ((mainAir N).instanceInteractions publics inst).filter
+            (·.busId = MEMORY_BUS_ID) := List.mem_filter.2 ⟨hx, by simpa using hxb⟩
+        rw [mainAir_instance_memory] at hx'
+        have bL := eval_bool hc (x := isLastSegment) (by simp [mainAir]) hN
+        simp only [isLastSegment, Expr.eval_airval, Air.env_airval] at bL
+        simp only [List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at hx'
+        obtain ⟨r, -, rfl | rfl⟩ := hx'
+        · simp
+        · rcases bL with h | h <;> simp [h]
+    · rw [hrows _ (.inr rfl), hinst.2, List.flatMap_congr fun i hi =>
+        (mainAir_row_pullsPushes hc (List.mem_range.1 hi) (hr i (List.mem_range.1 hi))).2]
+      simp [Main.pushes, regPushes, MEMORY_BUS_ID, MAIN_CONTINUATION_BUS_ID]
+    · rw [hrows _ (.inl rfl), hinst.1, List.flatMap_congr fun i hi =>
+        (mainAir_row_pullsPushes hc (List.mem_range.1 hi) (hr i (List.mem_range.1 hi))).1]
+      rw [Main.pulls, ite_eq_right (by decide), ite_eq_left rfl, regPulls, msgs,
+        ← List.append_assoc]
+      exact (flatMap_append_perm _ _ _).append_right _
 
 end
 
 open Main in
 /-- Main needs nothing of the rank: its only pushes are on its counted buses, which carry no
 predicate, and its other terms are pulls. Its spec uses the guarantees of the range, operation and
-ROM buses, and its ledger, of the continuation and memory buses, those of the ROM. -/
+ROM buses, and its ledger, of the continuation and memory buses, those of the ROM, and a row. -/
 def mainFormal (N : ℕ) (prog : Program) (channels : Channels (ZMod p)) {commitment : Commitment}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_seg : channels (rangeBusId 0 (MAX_STEPS / N - 1)) =
       (rangeChannel 0 (MAX_STEPS / N - 1)).toRaw)
     (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw)
+    (h24 : channels (rangeBusId 0 (2 ^ 24 - 1)) = (rangeChannel 0 (2 ^ 24 - 1)).toRaw)
     (h_mem : channels MEMORY_BUS_ID = memory.toRaw)
     (h_cont : channels MAIN_CONTINUATION_BUS_ID = mainContinuation.toRaw)
-    (hprog : prog.Valid p) : FormalAir (ZMod p) channels commitment where
+    (hprog : prog.Valid p) (hN : 0 < N) : FormalAir (ZMod p) channels commitment where
   air := mainAir N
   Spec := MainSpec N prog
   soundness rank _ := Air.soundness_of_cached_nil rfl <|
-    mainAir_soundness N prog channels rank h_op h_seg h_rom h_mem h_cont hprog
+    mainAir_soundness N prog channels rank h_op h_seg h_rom h24 h_mem h_cont hprog
   ledger := {
     buses := [MAIN_CONTINUATION_BUS_ID, MEMORY_BUS_ID]
     pushes := Main.pushes N
     pulls := Main.pulls N
-    holds _ hbus _ _ hc _ hg := mainAir_ledger h_rom hprog hbus hc hg }
+    holds _ hbus _ _ hc _ hg := mainAir_ledger h_rom hprog hN hbus hc hg }
 
 end Zisk

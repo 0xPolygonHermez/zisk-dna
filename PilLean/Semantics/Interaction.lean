@@ -83,6 +83,66 @@ lemma pullsOn_eq_nil {bus : ℕ} {l : List (Interaction F)} (h : ∀ x ∈ l, x.
   simp only [pullsOn, List.map_eq_nil_iff, List.filter_eq_nil_iff, decide_eq_true_eq, not_and]
   exact fun x hx hb => absurd hb (h x hx)
 
+/-- The pushes of a list of interactions, one interaction at a time. -/
+lemma pushesOn_cons_cons (bus : ℕ) (x y : Interaction F) (l : List (Interaction F)) :
+    pushesOn bus (x :: y :: l) = pushesOn bus [x] ++ pushesOn bus (y :: l) := by
+  simp [pushesOn, List.filter_cons]
+  split_ifs <;> simp
+
+/-- The pulls of a list of interactions, one interaction at a time. -/
+lemma pullsOn_cons_cons (bus : ℕ) (x y : Interaction F) (l : List (Interaction F)) :
+    pullsOn bus (x :: y :: l) = pullsOn bus [x] ++ pullsOn bus (y :: l) := by
+  simp [pullsOn, List.filter_cons]
+  split_ifs <;> simp
+
+/-- The pushes on `bus` are those of its interactions there. -/
+lemma pushesOn_filter (bus : ℕ) (l : List (Interaction F)) :
+    pushesOn bus (l.filter (·.busId = bus)) = pushesOn bus l := by
+  simp only [pushesOn, List.filter_filter]
+  congr 2
+  funext x
+  simp only [Bool.decide_and]
+  by_cases h : x.busId = bus <;> simp [h]
+
+/-- The pulls on `bus` are those of its interactions there. -/
+lemma pullsOn_filter (bus : ℕ) (l : List (Interaction F)) :
+    pullsOn bus (l.filter (·.busId = bus)) = pullsOn bus l := by
+  simp only [pullsOn, List.filter_filter]
+  congr 2
+  funext x
+  simp only [Bool.decide_and]
+  by_cases h : x.busId = bus <;> simp [h]
+
+omit [DecidableEq F] in
+/-- Where `1 ≠ -1`, `0` is neither `1` nor `-1`. -/
+lemma zero_ne_one_neg (hF : (1 : F) ≠ -1) : (0 : F) ≠ 1 ∧ (0 : F) ≠ -1 :=
+  ⟨fun h => hF (by rw [← h, neg_zero]),
+    fun h => hF (by rw [neg_eq_zero.mp h.symm, neg_zero])⟩
+
+/-- A push whose multiplicity is 0 or 1 pushes its message if it is 1. -/
+lemma pushesOn_push (hF : (1 : F) ≠ -1) {bus : ℕ} {s : F} (hs : s = 0 ∨ s = 1) (m : Array F) :
+    pushesOn bus [⟨bus, s, m⟩] = if s = 1 then [m] else [] := by
+  have := zero_ne_one_neg hF
+  rcases hs with rfl | rfl <;> simp [pushesOn, this.1]
+
+/-- A push whose multiplicity is 0 or 1 pulls nothing. -/
+lemma pullsOn_push (hF : (1 : F) ≠ -1) {bus bus' : ℕ} {s : F} (hs : s = 0 ∨ s = 1)
+    (m : Array F) : pullsOn bus' [⟨bus, s, m⟩] = [] := by
+  have := zero_ne_one_neg hF
+  rcases hs with rfl | rfl <;> simp [pullsOn, this.2, hF]
+
+/-- A pull whose selector is 0 or 1 pulls its message if the selector is 1. -/
+lemma pullsOn_pull (hF : (1 : F) ≠ -1) {bus : ℕ} {s : F} (hs : s = 0 ∨ s = 1) (m : Array F) :
+    pullsOn bus [⟨bus, -s, m⟩] = if s = 1 then [m] else [] := by
+  have := zero_ne_one_neg hF
+  rcases hs with rfl | rfl <;> simp [pullsOn, this.1, this.2]
+
+/-- A pull whose selector is 0 or 1 pushes nothing. -/
+lemma pushesOn_pull (hF : (1 : F) ≠ -1) {bus bus' : ℕ} {s : F} (hs : s = 0 ∨ s = 1)
+    (m : Array F) : pushesOn bus' [⟨bus, -s, m⟩] = [] := by
+  have := zero_ne_one_neg hF
+  rcases hs with rfl | rfl <;> simp [pushesOn, this.1, hF.symm]
+
 /-- How many times `m` is pushed on `bus`. -/
 lemma count_pushesOn (bus : ℕ) (l : List (Interaction F)) (m : Array F) :
     (pushesOn bus l).count m = l.countP fun x => x.busId = bus ∧ x.msg = m ∧ x.mult = 1 := by

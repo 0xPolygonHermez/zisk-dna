@@ -194,3 +194,10 @@ function mem_load(expr addr, expr mem_step, expr bytes = 8, expr value[], expr s
 function mem_store(expr addr, expr mem_step, expr bytes = 8, expr value[], expr sel = 1) {
     permutation_assumes(MEMORY_ID, [MEMORY_STORE_OP, addr, mem_step, bytes, ...value], sel: sel);
 }
+
+function mem_op_assumes(expr op, expr addr, expr mem_step, expr bytes = 8, expr value[], expr sel = 1) {
+    permutation_assumes(MEMORY_ID, [op, addr, mem_step, bytes, ...value], sel: sel);
+}
+function mem_op_proves(expr op, expr addr, expr mem_step, expr bytes = 8, expr value[], expr sel = 1) {
+    permutation_proves(MEMORY_ID, [op, addr, mem_step, bytes, ...value], sel: sel);
+}

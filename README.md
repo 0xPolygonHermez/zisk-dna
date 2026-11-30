@@ -20,9 +20,9 @@ Everything builds up to one theorem, in [`Zisk/Correct.lean`](Zisk/Correct.lean)
 ```lean
 theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (prog : Program) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
-    (w : (ziskSystem (p := p) N M hM prog hprog).system.Witness (ZMod p))
+    (w : (ziskSystem (p := p) N M hN hM prog hprog).system.Witness (ZMod p))
     (accepts :
-      (ziskSystem (p := p) N M hM prog hprog).system.Accepts publics w prog.romCommitment) :
+      (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ free : ℕ → ℕ × ℕ, ∃ n ≤ MAX_STEPS,
       (State.run (p := p) prog input free n).pc = (END_PC_ADDR : ZMod p) ∧
       (State.run (p := p) prog input free n).c = 0 ∧
@@ -84,6 +84,7 @@ Zisk/            ZisK, the goal
   System.lean    the system and its soundness
   Segments.lean  the Main, Mem, InputData and RomData segments form chains
   MemoryBus.lean Main's memory accesses resolve to words the memories hold
+  Registers.lean Main's registers, on the memory bus, hold the last value written to them
   Correct.lean   what an accepted proof shows: the run, down to the public inputs
   Programs/      running concrete programs, and some examples
   Axioms.lean    the trust base of the final theorem, checked at build time
@@ -91,7 +92,7 @@ PilLean/         the framework
   IR/            expressions, bus terms and AIRs, as data
   Semantics/     interactions and bus balance, evaluating an AIR, what the verifier accepts
   Security/      channels, soundness of one AIR, soundness of a system
-  Arguments/     Chain, Memory, Clock, Relay: proof arguments on lists
+  Arguments/     Chain, Links, Memory, Clock, Relay: proof arguments on lists
   Std/           the PIL std library: lookups, permutations, direct updates, range checks,
                  range tables
   Utils/         arithmetic in ZMod p and on bytes, flat maps of lists
@@ -260,7 +261,10 @@ readable.
 - The operation bus: `operation`, `OpSpec` and `supportedOps`. A message promises the result of a
   supported operation on 32-bit limbs.
 - Main: `MainSpec`, with `Main.RowReads` and `Main.LoadsFrom`. Every row is one step of the
-  machine, from any memory its loads agree with.
+  machine, from any memory and registers its loads agree with.
+- Registers: `Link`, `LinkChain` and the statement of `chain_of_links` in
+  [`PilLean/Arguments/Links.lean`](PilLean/Arguments/Links.lean), and `RegsRow` in
+  [`Zisk/Registers.lean`](Zisk/Registers.lean).
 - Memory, as lists: `MemAccess` and `LogFrom` in
   [`PilLean/Arguments/Memory.lean`](PilLean/Arguments/Memory.lean), and the memories' own bounds
   (`MemBounds`, `InputBounds`).
@@ -296,6 +300,8 @@ step of the machine.
 **3. Arguments on lists.** No field and no AIR: lists and natural numbers.
 
 - `chain_of_counts`: counting on a continuation bus makes segments one chain.
+- `chain_of_links` and `keyed_chains`: counting on the memory bus makes each register's accesses
+  one chain.
 - `reads_of_log` and `loads_of_log`: the offline memory check.
 - `steps_distinct`: steps do not wrap around the field.
 - `resolve` and `closed_no_store`: relays resolve to what the roots hold.
@@ -307,6 +313,7 @@ step of the machine.
   arguments on lists, applied to Main's, Mem's, InputData's and RomData's segments.
 - `ziskSystem_resolve`, `load_tree` and `store_tree`: every access of Main resolves through
   MemAlign and MemAlignByte to words the memories hold.
+- `ziskSystem_regs`: every read of a register returns the last value written to it.
 
 **5. The run.** `run_of_rows` is an induction on the rows: if row `t` starts from the run's state
 after `t` steps and its loads read the run's memory, row `t + 1` does too. `ziskSystem_run`
@@ -368,12 +375,12 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
   main theorems depend only on Lean's standard axioms (`propext`, `Classical.choice`,
   `Quot.sound`), which [`Zisk/Axioms.lean`](Zisk/Axioms.lean) and
   [`PilLean/Axioms.lean`](PilLean/Axioms.lean) check as part of the build.
-- Modelled: a simplified Main (one instruction per row, no registers), the program ROM, the
+- Modelled: a simplified Main (one instruction per row), the program ROM, the
   operations of Binary, BinaryAdd, BinaryExtension and Arith with their tables, memory through
   Mem (the RAM), InputData (the inputs), RomData (the program's read-only data, which the ROM's
   data rows tie to the program, with its read-write data written into the RAM), MemAlign and
   MemAlignByte with their tables, and continuations for Main, Mem, InputData and RomData.
-- Not modelled yet: Main's registers and lanes, the proof values
+- Not modelled yet: Main's lanes, the proof values
   `enable_input_data` and `enable_rom_data`, and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,
   the commitments and Fiat–Shamir are not modelled either.
