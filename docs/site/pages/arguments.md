@@ -58,6 +58,16 @@ The form the ZisK proof uses is by rows. Row `t` of Main reads at steps `4t + 1`
 
 {{decl PilLean.reads_of_rows}}
 
+## Chains of Links
+
+Main's registers need no memory AIR: each access checks itself against the one before it. An access is a *link* ([[PilLean.Link]]): it pulls the point “at my step, the register holds what I leave”, and pushes the point “at my previous access's step, it held what I found”. The previous step is the prover's to choose, but a range check makes it strictly earlier. A start pulls the register's initial point, and a stop pushes its final one.
+
+If every point is pushed as many times as it is pulled, the links form one chain from the start to the stop, in order of their steps, each finding what the one before it left ([[PilLean.chain_of_links]]). No link can point past the access before it, since that access's point would then be pulled with no push; and no group of links can close on itself, since around a cycle the steps would have to strictly increase and come back.
+
+{{decl PilLean.chain_of_links}}
+
+Over time, a chain holds at each step what the last link before it left ([[PilLean.valAt]]): every link finds that value at its step ([[PilLean.LinkChain.before_eq]]) and leaves its own right after ([[PilLean.LinkChain.after_eq]]). With many registers, each keyed by its own, the same holds register by register ([[PilLean.keyed_chains]]), which [From Rows to a Run](#run) uses.
+
 ## A Clock That Does Not Repeat
 
 Mem's log checks only differences: each access is at a higher address than the one before it, or at the same address and a step at most `2³⁸` later ([[PilLean.StepFollows]]). Steps are field elements, so nothing bounds them on their own. A long enough run of accesses at one address could climb all the way around the field and come back to a step it already used, and then the log would no longer say “the last write before”.

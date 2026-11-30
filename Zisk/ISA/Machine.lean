@@ -6,10 +6,11 @@ import Zisk.ISA.Program
 # The Machine
 
 What “the program ran” means, the role of ZisK's ISA specification.
-A state is the program counter, the result `c` of the last instruction, and the memory.
-A step runs the instruction at `pc`, on operands that are its immediates, words of
-memory, the 8 bytes from a byte address, little-endian (`load8`), or `c`, may store its result as
-such a word (`store8`), and moves to the next instruction. The run starts at `BOOT_ADDR` with
+A state is the program counter, the result `c` of the last instruction, the memory, and the
+registers `r1` to `r39`. A step runs the instruction at `pc`, on operands that are its immediates,
+words of memory, the 8 bytes from a byte address, little-endian (`load8`), registers, or `c`, may
+store its result, or the return address `pc + jmp2`, as such a word (`store8`) or to a register,
+and moves to the next instruction. The run starts at `BOOT_ADDR` with the registers at 0,
 `c = 0`, and a memory that holds its input in the input data's region, and the program's data
 in the ROM's region and the RAM (`State.boot`).
 
@@ -41,6 +42,8 @@ def MAX_STEPS : ℕ := 2 ^ MAX_STEP_BITS
   c : ℕ
   /-- The memory, byte by byte: the byte at each byte address. -/
   mem : ℕ → ℕ
+  /-- The registers: the value of each of `r1` to `r39`, by its index. -/
+  regs : ℕ → ℕ
 
 /-- The number of the `w` bytes of `mem` from the byte address `a`, little-endian. -/
 def loadN (mem : ℕ → ℕ) (a w : ℕ) : ℕ := ∑ k ∈ Finset.range w, mem (a + k) * 256 ^ k
@@ -136,18 +139,20 @@ def bootMem (prog : Program) (input : ℕ → ℕ) : ℕ → ℕ :=
 
 /-- Where the run starts. -/
 def State.boot (prog : Program) (input : ℕ → ℕ) : State p :=
-  ⟨(BOOT_ADDR : ZMod p), 0, bootMem prog input⟩
+  ⟨(BOOT_ADDR : ZMod p), 0, bootMem prog input, fun _ => 0⟩
 
 /-- The source of operand `a`. -/
-def Instr.srcA (ins : Instr) (c : ℕ) (mem : ℕ → ℕ) : ℕ :=
-  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem (ins.aImm % 2 ^ 32) else c
+def Instr.srcA (ins : Instr) (c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
+  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem (ins.aImm % 2 ^ 32)
+  else if ins.aSrcReg then regs ins.aImm else c
 
 /-- The byte address `a + offset` of an indirect access, from the operand `a`. -/
 def indAddr (a : ℕ) (offset : ℤ) : ℕ := ((a : ℤ) + offset).toNat
 
 /-- The source of operand `b`. -/
-def Instr.srcB (ins : Instr) (a c : ℕ) (mem : ℕ → ℕ) : ℕ :=
+def Instr.srcB (ins : Instr) (a c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
   if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem (ins.bImm % 2 ^ 32)
+  else if ins.bSrcReg then regs ins.bImm
   else if ins.bSrcInd then loadN mem (indAddr a ins.bIndOffset) ins.indWidth else c
 
 /-- The result of the instruction.
@@ -161,10 +166,18 @@ def Instr.result (ins : Instr) (a b : ℕ) : ℕ :=
 def Instr.flag (ins : Instr) (a b : ℕ) : ℕ :=
   if ins.external then opFlag ins.op a b else if ins.op = OP_FLAG then 1 else 0
 
-/-- The memory after the instruction stores its result `c`, if it does. -/
-def Instr.store (ins : Instr) (a : ℕ) (mem : ℕ → ℕ) (c : ℕ) : ℕ → ℕ :=
-  if ins.storeMem then store8 mem ins.storeOffset c
-  else if ins.storeInd then storeN mem (indAddr a ins.storeIndOffset) c ins.indWidth else mem
+/-- The value the instruction at `pc` stores. -/
+def Instr.storeValue (ins : Instr) (pc c : ℕ) : ℕ :=
+  if ins.storePc then ((pc : ℤ) + ins.jmp2).toNat else c
+
+/-- The memory after the instruction stores the value `v`, if it stores to memory. -/
+def Instr.store (ins : Instr) (a : ℕ) (mem : ℕ → ℕ) (v : ℕ) : ℕ → ℕ :=
+  if ins.storeMem then store8 mem ins.storeOffset v
+  else if ins.storeInd then storeN mem (indAddr a ins.storeIndOffset) v ins.indWidth else mem
+
+/-- The registers after the instruction stores the value `v`, if it stores to a register. -/
+def Instr.storeRegs (ins : Instr) (regs : ℕ → ℕ) (v : ℕ) : ℕ → ℕ :=
+  if ins.storeReg then Function.update regs ins.storeOffset v else regs
 
 /-- The next program counter. -/
 def nextPc (ins : Instr) (pc : ZMod p) (c flag : ℕ) : ZMod p :=
@@ -176,10 +189,11 @@ def nextPc (ins : Instr) (pc : ZMod p) (c flag : ℕ) : ZMod p :=
 its operands, store its result if it does, and move to the next instruction with its result. -/
 def State.step (prog : Program) (f : ℕ × ℕ) (s : State p) : State p :=
   let ins := prog.at s.pc
-  let a := ins.srcA s.c (withFree s.mem f.1)
-  let b := ins.srcB a s.c (withFree s.mem f.2)
+  let a := ins.srcA s.c (withFree s.mem f.1) s.regs
+  let b := ins.srcB a s.c (withFree s.mem f.2) s.regs
   let c := ins.result a b
-  ⟨nextPc ins s.pc c (ins.flag a b), c, ins.store a s.mem c⟩
+  let v := ins.storeValue s.pc.val c
+  ⟨nextPc ins s.pc c (ins.flag a b), c, ins.store a s.mem v, ins.storeRegs s.regs v⟩
 
 /-- The run of `prog` on the input `input`, with the free values `free t` at step `t`. -/
 def State.run (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) : ℕ → State p
@@ -196,9 +210,9 @@ def NoHalt (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n
 `PUBOUT`, its index is below `NUM_PUBLIC_OUTPUTS` and its value is that public output. -/
 def State.OutputAgrees (prog : Program) (publics : ℕ → ZMod p) (f : ℕ × ℕ) (s : State p) : Prop :=
   (prog.at s.pc).external = true →
-    OpPublic publics (prog.at s.pc).op ((prog.at s.pc).srcA s.c (withFree s.mem f.1))
-      ((prog.at s.pc).srcB ((prog.at s.pc).srcA s.c (withFree s.mem f.1)) s.c
-        (withFree s.mem f.2))
+    OpPublic publics (prog.at s.pc).op ((prog.at s.pc).srcA s.c (withFree s.mem f.1) s.regs)
+      ((prog.at s.pc).srcB ((prog.at s.pc).srcA s.c (withFree s.mem f.1) s.regs) s.c
+        (withFree s.mem f.2) s.regs)
 
 /-- The first `n` steps of the run of `prog` write only the public outputs the public inputs
 hold. -/
@@ -211,9 +225,9 @@ def OutputsAgree (prog : Program) (publics : ℕ → ZMod p) (input : ℕ → �
 def WritesOutput (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (k i v : ℕ) : Prop :=
   ∃ s : State p, State.run prog input free k = s ∧
     (prog.at s.pc).external = true ∧ (prog.at s.pc).op = OP_PUBOUT ∧
-    (prog.at s.pc).srcA s.c (withFree s.mem (free k).1) = i ∧
-    (prog.at s.pc).srcB ((prog.at s.pc).srcA s.c (withFree s.mem (free k).1)) s.c
-      (withFree s.mem (free k).2) = v
+    (prog.at s.pc).srcA s.c (withFree s.mem (free k).1) s.regs = i ∧
+    (prog.at s.pc).srcB ((prog.at s.pc).srcA s.c (withFree s.mem (free k).1) s.regs) s.c
+      (withFree s.mem (free k).2) s.regs = v
 
 end
 

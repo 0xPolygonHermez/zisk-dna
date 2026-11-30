@@ -69,6 +69,14 @@ structure Instr where
   storeIndOffset : ℤ
   /-- The bytes an indirect load or store reads or writes. -/
   indWidth : ℕ
+  /-- Whether operand `a` is read from a register. -/
+  aSrcReg : Bool
+  /-- Whether operand `b` is read from a register. -/
+  bSrcReg : Bool
+  /-- Whether the result is stored to a register. -/
+  storeReg : Bool
+  /-- Whether the value stored is the return address `pc + jmp2`, rather than the result. -/
+  storePc : Bool
 
 /-- The operations the machine runs itself, not external. -/
 def mainOps : List ℕ := [OP_FLAG, OP_COPYB, OP_FCALL_PARAM, OP_FCALL, OP_FCALL_GET, OP_HALT]
@@ -102,6 +110,15 @@ structure Instr.Valid (ins : Instr) : Prop where
   bIndOffset : ins.bIndOffset.natAbs < 2 ^ 32
   /-- The offset of an indirect store is below `2³²` in size. -/
   storeIndOffset : ins.storeIndOffset.natAbs < 2 ^ 32
+  /-- `a` read from a register comes from nowhere else, and names one of `r1` to `r39`. -/
+  aReg : ins.aSrcReg = true →
+    ins.aSrcImm = false ∧ ins.aSrcMem = false ∧ 1 ≤ ins.aImm ∧ ins.aImm ≤ 39
+  /-- `b` read from a register comes from nowhere else, and names one of `r1` to `r39`. -/
+  bReg : ins.bSrcReg = true →
+    ins.bSrcImm = false ∧ ins.bSrcMem = false ∧ ins.bSrcInd = false ∧ 1 ≤ ins.bImm ∧ ins.bImm ≤ 39
+  /-- A store to a register is the only store, and names one of `r1` to `r39`. -/
+  storeRegKind : ins.storeReg = true →
+    ins.storeMem = false ∧ ins.storeInd = false ∧ 1 ≤ ins.storeOffset ∧ ins.storeOffset ≤ 39
 
 /-- A row of a program's data. -/
 structure DataRow where
@@ -165,7 +182,7 @@ def Program.at {p : ℕ} (prog : Program) (pc : ZMod p) : Instr :=
   match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
   | some r => prog.instr r
   | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8⟩
+    8, false, false, false, false⟩
 
 /-- A valid program: one the machine can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
@@ -183,6 +200,10 @@ structure Program.Valid (prog : Program) (p : ℕ) : Prop where
   data : ∀ d ∈ prog.data, d.Valid
   /-- No two words of the data share an address. -/
   dataAddr : (prog.dataWords.map Prod.fst).Nodup
+  /-- An instruction that stores its return address `pc + jmp2` is at an address below `2³²`, and
+  the return address is below `2³²` too. -/
+  storePc : ∀ r < prog.size, (prog.instr r).storePc = true → prog.addr r < 2 ^ 32 ∧
+    0 ≤ (prog.addr r : ℤ) + (prog.instr r).jmp2 ∧ (prog.addr r : ℤ) + (prog.instr r).jmp2 < 2 ^ 32
 
 variable {p : ℕ}
 

@@ -83,6 +83,9 @@ def MEMORY_LOAD_OP : ℕ := 1
 /-- A memory write. -/
 def MEMORY_STORE_OP : ℕ := 2
 
+/-- An access to a register held in Main. -/
+def MEMORY_REG_OP : ℕ := 3
+
 /-- An initialization of a word of the ROM's data, by the ROM. -/
 def MEMORY_ROM_INIT_OP : ℕ := 4
 
@@ -298,6 +301,16 @@ def mainStepToMemStep (mainStep : Expr) (k : ℕ) : Expr :=
 `addr`, assumed on the memory bus. -/
 @[simp] def memStore (address memStep bytes : Expr) (v : List Expr) (s : Expr) : BusTerm :=
   permutationAssumes MEMORY_BUS_ID ([.const MEMORY_STORE_OP, address, memStep, bytes] ++ v) s
+
+/-- `mem_op_assumes(op, addr, mem_step, bytes, value, sel)`: the access
+`[op, addr, mem_step, bytes, ...value]`, pulled from the memory bus. -/
+@[simp] def memOpAssumes (op address memStep bytes : Expr) (v : List Expr) (s : Expr) : BusTerm :=
+  permutationAssumes MEMORY_BUS_ID ([op, address, memStep, bytes] ++ v) s
+
+/-- `mem_op_proves(op, addr, mem_step, bytes, value, sel)`: the access
+`[op, addr, mem_step, bytes, ...value]`, pushed on the memory bus. -/
+@[simp] def memOpProves (op address memStep bytes : Expr) (v : List Expr) (s : Expr) : BusTerm :=
+  permutationProves MEMORY_BUS_ID ([op, address, memStep, bytes] ++ v) s
 
 end Mem
 

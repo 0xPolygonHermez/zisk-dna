@@ -6,7 +6,7 @@
 
 | Area | In ZisK | In our model |
 |---|---|---|
-| Main | Several instructions per row (`lanes_x_row: 4`), registers (`a_src_reg`, `store_reg`, …), `store_pc`, `m32`, `is_precompiled` | No lanes: one instruction per row; no registers, `store_pc`, `m32` or `is_precompiled` |
+| Main | Several instructions per row (`lanes_x_row: 4`), `m32`, `is_precompiled` | No lanes: one instruction per row; no `m32` or `is_precompiled` |
 | Memory regions | The RAM with `dual_mem` and lanes; `RomData` with lanes; `InputData` and `RomData` enabled by proof values (`enable_input_data`, `enable_rom_data`) | No dual mode or lanes; `InputData` and `RomData` always enabled |
 | Mem details | Reads can share a step with the access before them | Every access needs a strictly later step |
 | Variants | Read-only and write-only `MemAlignByte`, “Large” instances, `BinaryAddHi`, the lanes of `Binary` and `BinaryAdd`, `FrequentOps` virtual tables | Not modelled |
