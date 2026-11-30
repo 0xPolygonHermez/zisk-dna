@@ -59,7 +59,9 @@
     variant (AND, OR, XOR, LT_ABS_*, BREV8, ANDN, ORN, XNOR, SHxADD, UNAL8)
 */
 
-airtemplate Binary(const int N = 2**21, const int RC = 2, const int bits = 64) {
+// Binary: Binary(N: 2**22, RC: 2, bits: 64, lanes_x_row: 1)
+airtemplate Binary(const int N = 2**22, const int RC = 2, const int bits = 64,
+                   const int lanes_x_row = 1) {
     col witness bits(7) b_op;                  // binary operation code
     col witness bits(8) free_in_a[8];          // input A per byte
     col witness bits(8) free_in_b[8];          // input B per byte

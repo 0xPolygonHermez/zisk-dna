@@ -15,6 +15,7 @@ Row `i` holds `A = min1 + i / COUNT_B` and `B = min2 + i mod COUNT_B`, with
 `precompiles/dma/pil/dual_range.pil`:
 
 ```pil
+// DualByte: virtual DualRange(N: 0, min1: 0, max1: 255, min2: 0, max2: 255)
 airtemplate DualRange(int N = 0, const int id, const int min1, const int max1, const int min2, const int max2 ) {
     // Number of elements in B
     const int COUNT_B = (max2 - min2 + 1);

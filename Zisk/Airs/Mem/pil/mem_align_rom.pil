@@ -3,6 +3,7 @@ require "opids.pil"
 
 const int MEM_ALIGN_ROM_SIZE = P2_8;
 
+// MemAlignRom: virtual MemAlignRom(N: MEM_ALIGN_ROM_SIZE, CHUNK_NUM: 8, DEFAULT_OFFSET: 0, DEFAULT_WIDTH: 8)
 airtemplate MemAlignRom(const int N = MEM_ALIGN_ROM_SIZE, const int CHUNK_NUM = 8, const int DEFAULT_OFFSET = 0, const int DEFAULT_WIDTH = 8) {
     if (N < MEM_ALIGN_ROM_SIZE) {
         error(`N must be at least ${MEM_ALIGN_ROM_SIZE}, but N=${N} was provided`);

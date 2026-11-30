@@ -1,6 +1,7 @@
+// ArithRangeTable: virtual ArithRangeTable(N: 0)
 const int ARITH_RANGE_CARRY = 100;
 
-airtemplate ArithRangeTable(const int N) {
+airtemplate ArithRangeTable(const int N = 0) {
     const int MIN_CARRY_RANGE = -262142;
     const int MAX_CARRY_RANGE = 262142;
     const int CARRY_RANGE_SIZE = MAX_CARRY_RANGE - MIN_CARRY_RANGE + 1;

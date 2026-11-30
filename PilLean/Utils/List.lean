@@ -71,4 +71,51 @@ lemma flatMap_finRange_perm_triple {α : Type} {n : ℕ} (f : Fin n → List α)
   simp only [h2, h3, ite_false] at hp
   simpa [List.append_assoc] using hp.append_right (f k'')
 
+/-- If only `k`, `k'`, `k''` and `k'''` map to non-empty lists, the flattening over every index is,
+up to order, their four lists. -/
+lemma flatMap_finRange_perm_quad {α : Type} {n : ℕ} (f : Fin n → List α)
+    {k k' k'' k''' : Fin n} (h1 : k ≠ k') (h2 : k ≠ k'') (h3 : k ≠ k''') (h4 : k' ≠ k'')
+    (h5 : k' ≠ k''') (h6 : k'' ≠ k''')
+    (h : ∀ j, j ≠ k → j ≠ k' → j ≠ k'' → j ≠ k''' → f j = []) :
+    ((List.finRange n).flatMap f).Perm (f k ++ (f k' ++ (f k'' ++ f k'''))) := by
+  have e : (List.finRange n).flatMap f = (List.finRange n).flatMap fun j =>
+      (if j = k''' then [] else f j) ++ (if j = k''' then f k''' else []) := by
+    congr 1; funext j; split_ifs with hj <;> simp [hj]
+  rw [e]
+  refine (flatMap_append_perm _ _ _).trans ?_
+  rw [flatMap_finRange_of_eq_nil (fun j => if j = k''' then f k''' else []) k''' fun j hj => by
+    simp [hj]]
+  have hp := flatMap_finRange_perm_triple (fun j => if j = k''' then [] else f j) h1 h2 h4
+    fun j hj hj' hj'' => by
+      split_ifs with hj'''
+      · rfl
+      · exact h j hj hj' hj'' hj'''
+  simp only [h3, h5, h6, ite_false] at hp
+  simpa [List.append_assoc] using hp.append_right (f k''')
+
+/-- If only the indices in `ks`, without repetition, map to non-empty lists, the flattening over
+every index is, up to order, the flattening over `ks`. -/
+lemma flatMap_finRange_perm_list {α : Type} {n : ℕ} (f : Fin n → List α) (ks : List (Fin n))
+    (hks : ks.Nodup) (h : ∀ j, j ∉ ks → f j = []) :
+    ((List.finRange n).flatMap f).Perm (ks.flatMap f) := by
+  have hp : (List.finRange n).Perm (ks ++ (List.finRange n).filter (· ∉ ks)) := by
+    have h1 := List.filter_append_perm (· ∈ ks) (List.finRange n)
+    refine h1.symm.trans (List.Perm.append_right _ ?_)
+    · refine (List.perm_ext_iff_of_nodup ((List.nodup_finRange n).filter _) hks).2 fun x => ?_
+      simp
+  refine (hp.flatMap_right f).trans ?_
+  rw [List.flatMap_append, show ((List.finRange n).filter (· ∉ ks)).flatMap f = [] from
+    List.flatMap_eq_nil_iff.2 fun j hj => h j (by simpa using hj), List.append_nil]
+
+/-- The list of a member is a sublist of the flattening. -/
+lemma sublist_flatMap_of_mem {α β : Type} (f : α → List β) {l : List α} {a : α} (h : a ∈ l) :
+    (f a).Sublist (l.flatMap f) := by
+  induction l with
+  | nil => exact absurd h List.not_mem_nil
+  | cons b l ih =>
+    rw [List.flatMap_cons]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact List.sublist_append_left _ _
+    · exact (ih h).trans (List.sublist_append_right _ _)
+
 end PilLean.Utils

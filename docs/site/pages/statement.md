@@ -8,12 +8,15 @@ This page goes through [[Zisk.ziskSystem_run]] clause by clause, and lists every
 |---|---|
 | `[Fact p.Prime] [Fact (2 ^ 36 < p)]` | The field is `ZMod p` for a prime `p > 2³⁶`. The AIRs' own proofs need `2³⁶`, so the system is only built for such fields. |
 | `M * 2 ^ 39 + 2 ^ 40 < p` | Room in the field. Mem's steps climb at most `2³⁸` per row and segments end below `2³⁸`; with this bound they cannot wrap around `p`. Goldilocks (`p ≈ 2⁶⁴`) meets it for `M ≤ 2²⁴`. |
-| `0 < N`, `N ≤ MAX_STEPS`, `0 < M` | Row counts of Main and Mem instances. |
-| `prog.Valid p` | [[Zisk.Program.Valid]]: program's instructions sit at distinct addresses, even modulo `p`, and each one is [[Zisk.Instr.Valid]]: a supported operation that is an instruction ([[Zisk.instructionOps]]), 64-bit immediates, 32-bit offsets, 1/2/4/8-byte indirect accesses. |
+| `0 < N`, `N ≤ MAX_STEPS`, `0 < M` | Row counts of Main instances, and of Mem's, InputData's and RomData's. |
+| `prog.Valid p` | [[Zisk.Program.Valid]]: program's instructions sit at distinct addresses, even modulo `p`, and each one is [[Zisk.Instr.Valid]]: a supported operation that is an instruction ([[Zisk.instructionOps]]) or one the machine runs itself ([[Zisk.mainOps]]), 64-bit immediates, 32-bit offsets, 1/2/4/8-byte indirect accesses. The first instruction makes no memory access, as ZisK's BIOS's does not. The data rows are valid ([[Zisk.DataRow.Valid]]), at distinct addresses, and fit in the ROM with the instructions. |
 | `w`, `accepts` | A witness for the ZisK system, which the verifier accepts with public inputs `publics`, holding the commitment of `prog`'s ROM. The system is the same for every program ([[Zisk.ziskSystem_system]]). |
 | `prog.romCommitment` | [[Zisk.Program.romCommitment]]: the commitment made once per program in preprocessing, of its ROM's columns row by row, the rows past the program repeating its first. That the verifier holds it, and not another program's, is assumed, like holding the right system (the verification key). The verifier only checks that the proof opens it. |
-| `∃ n ≤ MAX_STEPS, …pc = END_PC_ADDR ∧ …c = 0` | After `n` steps from [[Zisk.State.boot]], the run is at `END_PC_ADDR` with result `0`. `n` is the total number of Main rows. |
-| `OutputsAgree prog publics n` | [[Zisk.OutputsAgree]]: every `PUBOUT` among those `n` steps writes, to an index below 32, the public output the public inputs hold there. |
+| `∃ input, (∀ a, input a < 256) ∧ …` | Some input, in bytes. The prover chooses it and the verifier never sees it, so this is all a proof can say: the run on some input. A program that wants its input bound hashes it into a public output. |
+| `∃ free, …` | Some free values: at each step, the word each of its loads of `a` and `b` sees at `FREE_INPUT_ADDR`, the first word of the input data ([[Zisk.withFree]]). The prover chooses them too, read after read: they are the results of free-input calls (`fcall_get` loads that word), which the program must check itself. |
+| `∃ n ≤ MAX_STEPS, …pc = END_PC_ADDR ∧ …c = 0` | After `n` steps of [[Zisk.State.run]] from [[Zisk.State.boot]] `prog input`, whose memory holds the input in the input data's region and the program's data elsewhere, zeros where it has none ([[Zisk.bootMem]]), the run is at `END_PC_ADDR` with result `0`. `n` is the total number of Main rows. |
+| `NoHalt prog input free n` | [[Zisk.NoHalt]]: none of those `n` steps runs a `HALT` ([[Zisk.Instr.halts]]), the instruction a program halts with on an error, such as a trap. Main's constraints admit no row of it, so a run that halts has no accepted proof. |
+| `OutputsAgree prog publics input free n` | [[Zisk.OutputsAgree]]: every `PUBOUT` among those `n` steps writes, to an index below 32, the public output the public inputs hold there. |
 | `∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n, WritesOutput …` | [[Zisk.WritesOutput]]: every public output is written by some step. Together with the previous clause, the public outputs are exactly what the run writes. |
 
 A program that does not reach `END_PC_ADDR` within `MAX_STEPS` steps has no accepted proof at all: the conclusion would be false for it.
@@ -25,7 +28,7 @@ The run is defined by a small interpreter written for this proof. A state is a p
 {{decl Zisk.State.step source}}
 
 - **Operands** ([[Zisk.Instr.srcA]], [[Zisk.Instr.srcB]]): an immediate of the instruction, the 8 bytes at an address ([[Zisk.load8]]), the previous result `c`, or, for `b`, `indWidth` bytes loaded from `a + offset` ([[Zisk.loadN]]).
-- **Result and flag** ([[Zisk.Instr.result]], [[Zisk.Instr.flag]]): for an external operation, [[Zisk.opResult]] and [[Zisk.opFlag]]; Main's own operations are `FLAG` (result 0, flag 1) and `COPYB` (result `b`, flag 0).
+- **Result and flag** ([[Zisk.Instr.result]], [[Zisk.Instr.flag]]): for an external operation, [[Zisk.opResult]] and [[Zisk.opFlag]]; Main's own operations are `FLAG` (result 0, flag 1) and `COPYB` (result `b`, flag 0). The free-input calls `FCALL_PARAM`, `FCALL` and `FCALL_GET` run as `COPYB`: what else they do, in ZisK's emulator, is choose the free input, which no constraint checks. `HALT` stops the run with an error.
 - **Store** ([[Zisk.Instr.store]]): the result as 8 bytes at a fixed address ([[Zisk.store8]]), or its low `indWidth` bytes at `a + offset` ([[Zisk.storeN]]), little-endian.
 - **Next pc** ([[Zisk.nextPc]]): a computed jump, a taken branch, or the next instruction.
 
@@ -51,7 +54,7 @@ This is the verifier as an algebraic object. In ZisK, balance is what the LogUp 
 
 {{decl PilLean.FormalSystem.system source}}
 
-The global terms are [[Zisk.Main.initialState]] and [[Zisk.Main.finalState]] on Main's continuation bus (the run starts at `BOOT_ADDR` with `c = 0`, and ends at `END_PC_ADDR` with `c = 0`), [[Zisk.Mem.memoryStart]] on Mem's continuation bus (the log starts empty), and one [[Zisk.publicOutputTerm]] per public output on the operation bus.
+The global terms are [[Zisk.Main.initialState]] and [[Zisk.Main.finalState]] on Main's continuation bus (the run starts at `BOOT_ADDR` with `c = 0`, and ends at `END_PC_ADDR` with `c = 0`), [[Zisk.Mem.memoryStart]] and [[Zisk.InputData.inputStart]] on the memory continuation bus (the RAM's log starts empty, and the inputs' reads at their first word), [[Zisk.RomData.romDataStart]] on RomData's continuation bus, and one [[Zisk.publicOutputTerm]] per public output on the operation bus.
 
 <!-- ## What You Do Not Need to Read
 

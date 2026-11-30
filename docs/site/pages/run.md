@@ -25,9 +25,9 @@ That puts row `t`'s reads at steps `4t + 1` to `4t + 4` and its writes at `4t + 
 
 ## What a Tree of Reads Returns
 
-Two lemmas turn trees into memory, for a memory `mem` whose words Mem's reads return:
+Two lemmas turn trees into memory, for a memory `mem` whose words the memories' reads return, but at the free input's word, whose reads return any values:
 
-- [[Zisk.load_of_tree]]: a load's value, in 32-bit limbs, is the bytes of `mem` from its address, as many as its width.
+- [[Zisk.load_of_tree]]: a load's value, in 32-bit limbs, is the bytes of `mem` from its address, as many as its width, with the free value it sees at the free input's word ([[Zisk.withFree]], [[Zisk.freeWord]]). Each byte of a load is a byte of one of its leaves, so whatever the free reads returned, the bytes the load took from them make one word.
 - [[Zisk.store_of_tree]]: each word a store writes holds the word of `mem` with the store's bytes written in ([[Zisk.storeN]]), and a word it does not write is untouched.
 
 {{decl Zisk.load_of_tree}}
@@ -37,8 +37,8 @@ Two lemmas turn trees into memory, for a memory `mem` whose words Mem's reads re
 [[Zisk.run_of_rows]] runs the induction on rows. Assume rows `0, …, r - 1` are steps of the run and their reads return the run's memory. Then:
 
 1. Row `r - 1`'s store writes, through its tree, exactly the words of the run's memory after step `r - 1` ([[Zisk.store_of_tree]]).
-2. So the log's words at the start of row `r` are the run's memory at step `r` ([[PilLean.reads_of_rows]], which needs the log from [[Zisk.ziskSystem_memLog]] and the distinct steps from [[Zisk.ziskSystem_memKeys]]).
-3. So row `r`'s loads return the run's memory ([[Zisk.load_of_tree]]), and by Main's spec row `r` is step `r` ([[Zisk.rows_step]]).
+2. So the log's words at the start of row `r` are the run's memory at step `r` ([[PilLean.reads_of_rows]], which needs the log from [[Zisk.ziskSystem_memLog]], the inputs from [[Zisk.ziskSystem_inputs]] and the program's data from [[Zisk.ziskSystem_romData]]). The log starts from the memory the run starts with ([[Zisk.bootMem]]): the input in its region, the program's read-only data in the ROM's, and zeros in the RAM, over which the program's read-write data is written at step 3. That write falls in row 0's window, and row 0 makes no access: the first instruction makes none.
+3. So row `r`'s loads return the run's memory, with the free values they see ([[Zisk.load_of_tree]], [[Zisk.rowFree]]), and by Main's spec row `r` is step `r` of the run with those free values ([[Zisk.rows_step]]). A store never meets the free input: the words it reads are the words it writes, which are the RAM's.
 
 After the last row, the run is where the last segment ends: `END_PC_ADDR`, with `c = 0`.
 
@@ -46,16 +46,16 @@ After the last row, the run is where the last segment ends: `END_PC_ADDR`, with 
 
 ## The Final Theorem
 
-[[Zisk.ziskSystem_run]] supplies the hypotheses of [[Zisk.run_of_rows]] from the system:
+[[Zisk.ziskSystem_run]] supplies the hypotheses of [[Zisk.run_of_rows]] from the system, in pieces, each a theorem of its own:
 
-- The Main segments, in order, from [[Zisk.ziskSystem_segments]].
-- The run's length, at most `MAX_STEPS` steps.
-- The memory bus, resolved, from [[Zisk.ziskSystem_resolve]].
-- Mem's accesses at word addresses below `2²⁹` and steps below `p`, from its region checks ([[Zisk.ziskSystem_memLeaf]]).
-- Distinct leaves, from the clock of the log ([[Zisk.ziskSystem_memKeys]]).
-- Every write of Mem as a leaf of some tree, since ops that only feed each other cannot write.
-- The log of Mem's accesses below step `2³⁹`, from [[Zisk.ziskSystem_memLog]].
+1. **The rows** ([[Zisk.ziskSystem_rows]]). The Main instances, in order of their segment numbers ([[Zisk.ziskSystem_segments]]), are the rows of a run of at most `MAX_STEPS` steps, and their accesses are distinct ([[Zisk.mainMsgs_nodup]]).
+2. **The first row** ([[Zisk.ziskSystem_bootRow]]). It runs the instruction at `BOOT_ADDR`, which makes no access. So Main never accesses memory at step 3, where the program's data is written ([[Zisk.ziskSystem_mainStep]]).
+3. **The input** ([[Zisk.ziskSystem_input]]). At each word of its region but the first, the value every read of InputData there returns, which is one ([[Zisk.ziskSystem_inputs]]). The first word is the free input, whose reads return any values; the free values of the run are what the rows' loads see there ([[Zisk.rowFree]]).
+4. **The reads of the ROM's region** ([[Zisk.ziskSystem_romReads]]). Each repeats an initialization of RomData ([[Zisk.ziskSystem_romData]]). Only the ROM pulls initializations, so each is a word of the program's read-only data.
+5. **The memories' accesses** ([[Zisk.ziskSystem_accessBounds]]): at word addresses below `2²⁹`, from their region checks, and at steps below `p`.
+6. **The trees** ([[Zisk.ziskSystem_trees]]). The memory bus, resolved ([[Zisk.ziskSystem_resolve]]), gives a tree for each access of Main, whose leaves are the memories' accesses, with no two writes at one address and step ([[Zisk.ziskSystem_memKeys]]). The ROM's words are resolved too, apart from Main's accesses since they are at step 3: a read-only word is an initialization only RomData pushes, and a read-write word a single write of Mem ([[Zisk.ziskSystem_rom_instance]] gives a ROM instance to pull them). So every write of the memories is a leaf of one of Main's trees, or a word of the program's read-write data at step 3; and every such word is written.
+7. **The log** ([[Zisk.ziskSystem_bootLog]]). InputData's reads, sorted ([[PilLean.exists_sorted]], [[PilLean.logFrom_of_reads]]), then RomData's reads, sorted, then Mem's accesses below step `2³⁹`, from [[Zisk.ziskSystem_memLog]]. The inputs' words lie below the ROM's, and those below the RAM's, so the three join into one log, from [[Zisk.bootInit]]: the memory the run starts with, and zeros in the RAM, which the read-write data's writes at step 3 fill in.
 
 For the public outputs, each row that runs a `PUBOUT` pulls a message on the operation bus. Only the global terms push `PUBOUT` messages, so the value written is the public output ([[Zisk.ziskSystem_outputs_pulled]]).
 
-{{graph Zisk.ziskSystem_segments Zisk.ziskSystem_resolve Zisk.ziskSystem_memLog Zisk.ziskSystem_memKeys Zisk.ziskSystem_memLeaf Zisk.load_shape Zisk.store_shape Zisk.load_of_tree Zisk.store_of_tree PilLean.reads_of_rows Zisk.rows_step Zisk.run_of_rows Zisk.mainMsgs_nodup Zisk.ziskSystem_outputs_pulled Zisk.ziskSystem_run}}
+{{graph Zisk.ziskSystem_rows Zisk.ziskSystem_input Zisk.ziskSystem_romReads Zisk.ziskSystem_trees Zisk.ziskSystem_bootLog Zisk.ziskSystem_segments Zisk.ziskSystem_resolve Zisk.ziskSystem_memLog Zisk.ziskSystem_inputs Zisk.ziskSystem_romData Zisk.ziskSystem_memKeys Zisk.ziskSystem_memLeaf Zisk.load_shape Zisk.store_shape Zisk.load_of_tree Zisk.store_of_tree PilLean.reads_of_rows Zisk.rows_step Zisk.run_of_rows Zisk.mainMsgs_nodup Zisk.ziskSystem_outputs_pulled Zisk.ziskSystem_run}}

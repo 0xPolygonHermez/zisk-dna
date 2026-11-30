@@ -61,7 +61,7 @@ open BinaryAdd in
 its bus terms, transcribed from ZisK's PIL in `pil/binary_add.pil`. -/
 def binaryAddAir : Air where
   name := "BinaryAdd"
-  N := 2 ^ 21
+  N := 2 ^ 22
   witness := ["a[0]", "a[1]", "b[0]", "b[1]", "c_chunks[0]", "c_chunks[1]", "c_chunks[2]",
     "c_chunks[3]", "cout[0]", "cout[1]"]
   airvals := ["padding_size"]
@@ -147,8 +147,8 @@ theorem binaryAddAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod
     -- the range checks are pulls, with no requirement
     any_goals (exact rangeCheck_requirements h_range _ _ _)
     -- the addition, from the range checks below it
-    have r : rowAt (2 ^ 21) i 0 = i := rowAt_zero hi
-    have r' : rowAt 2097152 i 0 = i := rowAt_zero hi
+    have r : rowAt (2 ^ 22) i 0 = i := rowAt_zero hi
+    have r' : rowAt 4194304 i 0 = i := rowAt_zero hi
     -- the row's constraints
     have hrow : ∀ e ∈ binaryAddAir.constraints, e.eval (binaryAddAir.env publics inst) i = 0 :=
       fun e he => hc e he i hi

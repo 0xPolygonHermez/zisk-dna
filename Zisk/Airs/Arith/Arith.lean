@@ -571,7 +571,7 @@ open Arith in
 /-- ZisK's Arith: multiplications and divisions. -/
 def arithAir : Air where
   name := "Arith"
-  N := 2 ^ 18
+  N := 2 ^ 21
   witness := (List.range 7).map (s!"carry[{·}]") ++ (List.range 4).map (s!"a[{·}]") ++
     (List.range 4).map (s!"b[{·}]") ++ (List.range 4).map (s!"c[{·}]") ++
     (List.range 4).map (s!"d[{·}]") ++

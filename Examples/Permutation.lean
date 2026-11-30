@@ -147,7 +147,7 @@ def sourceFormal (h2 : (1 : F) ≠ -1) : FormalAir F channels where
     pushes _ _ := column
     pulls _ _ _ := []
     holds := by
-      intro bus hbus publics inst _ _
+      intro bus hbus publics inst _ _ _
       simp only [List.mem_singleton] at hbus
       subst hbus
       exact sourceAir_ledger h2 publics inst }
@@ -161,7 +161,7 @@ def sinkFormal (h2 : (1 : F) ≠ -1) : FormalAir F channels where
     pushes _ _ _ := []
     pulls _ _ := column
     holds := by
-      intro bus hbus publics inst _ _
+      intro bus hbus publics inst _ _ _
       simp only [List.mem_singleton] at hbus
       subst hbus
       exact sinkAir_ledger h2 publics inst }

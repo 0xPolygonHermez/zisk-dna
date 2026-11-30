@@ -98,7 +98,9 @@ One lane per row: ZisK instantiates this template as BinaryExtension(N: 2**22), 
 and full = 1. Its BinaryExtensionLarge packs two such lanes per row.
 */
 
-airtemplate BinaryExtension(const int N = 2**22) {
+// BinaryExtension: BinaryExtension(N: 2**22, bits: 64, lanes_x_row: 1, full: 1)
+airtemplate BinaryExtension(const int N = 2**22, const int bits = 64,
+                            const int lanes_x_row = 1, int full = 1) {
     const int BYTES = 8;
     const int HALF_BYTES = BYTES / 2;
     const int BYTE_BASE = (1 << BYTES);

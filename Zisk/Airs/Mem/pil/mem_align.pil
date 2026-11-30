@@ -93,7 +93,8 @@ require "mem_align_rom.pil"
     We should also force the non-involved bytes v[1] = [V0,V1,V2,V3] to be zero.
 */
 
-airtemplate MemAlign(const int N = 2**10, const int RC = 2, const int CHUNK_NUM = 8, const int CHUNK_BITS = 8) {
+// MemAlign: MemAlign(N: 2**21, RC: 2, CHUNK_NUM: 8, CHUNK_BITS: 8)
+airtemplate MemAlign(const int N = 2**21, const int RC = 2, const int CHUNK_NUM = 8, const int CHUNK_BITS = 8) {
     const int CHUNKS_BY_RC = CHUNK_NUM / RC;
 
     col witness bits(29) addr;

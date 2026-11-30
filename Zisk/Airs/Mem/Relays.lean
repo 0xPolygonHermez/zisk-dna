@@ -438,17 +438,27 @@ lemma store8_cases (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
 /-- The key of a leaf: its address and step. Mem holds at most one access per key. -/
 def leafKey (m : Array (ZMod p)) : ZMod p × ZMod p := (m[1]!, m[2]!)
 
+/-- No two writes among the leaves `L` share a key. Mem holds at most one write per address and
+step; reads may repeat, as a read-only memory's do. -/
+def WriteKeys (L : List (Array (ZMod p))) : Prop :=
+  ((L.filter fun ℓ => ℓ[0]! = (MEMORY_STORE_OP : ZMod p)).map leafKey).Nodup
+
+/-- Fewer leaves keep the writes' keys distinct. -/
+lemma WriteKeys.sublist {L L' : List (Array (ZMod p))} (h : WriteKeys L') (hs : L.Sublist L') :
+    WriteKeys L :=
+  List.Nodup.sublist ((hs.filter _).map _) h
+
 /-- **Two unaligned words cannot be written side by side.** Two stores of 8 bytes at the same
-step, at addresses `8` apart, resolved by trees whose leaves are messages Mem may push with
-distinct keys, are both leaves. If one were the push of a MemAlign write, its two words would be
-written one step later: unless they are leaves, by induction they cannot; and if they are, the
-words of the other store sit at the same offset from their leaves, so the two ops write a common
-word at the same step. -/
+step, at addresses `8` apart, resolved by trees whose leaves are messages Mem may push, no two
+writes at the same key, are both leaves. If one were the push of a MemAlign write, its two words
+would be written one step later: unless they are leaves, by induction they cannot; and if they
+are, the words of the other store sit at the same offset from their leaves, so the two ops write a
+common word at the same step. -/
 theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p))
     (L1 L2 : List (Array (ZMod p))), (L1 ++ L2).length ≤ n → Tree q1 L1 → Tree q2 L2 →
     q1[0]! = (MEMORY_STORE_OP : ZMod p) → q2[0]! = (MEMORY_STORE_OP : ZMod p) →
     q1[3]! = 8 → q2[3]! = 8 → q2[1]! = q1[1]! + 8 → q2[2]! = q1[2]! →
-    (∀ ℓ ∈ L1 ++ L2, LeafMsg ℓ) → ((L1 ++ L2).map leafKey).Nodup →
+    (∀ ℓ ∈ L1 ++ L2, LeafMsg ℓ) → WriteKeys (L1 ++ L2) →
     L1 = [q1] ∧ L2 = [q2] := by
   intro n
   induction n with
@@ -473,7 +483,7 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
         simp only [List.length_append] at hsub hn ⊢; omega
       obtain ⟨rfl, rfl⟩ := ih _ _ Lw1 Lw2 hlen t1 t2 (by simp [AlignOp.opCode])
         (by simp [AlignOp.opCode]) (by simp) (by simp) (by simp; ring) (by simp)
-        (fun ℓ hℓ => hleaf ℓ (hsl.subset hℓ)) (hnd.sublist (hsl.map _))
+        (fun ℓ hℓ => hleaf ℓ (hsl.subset hℓ)) (hnd.sublist hsl)
       obtain ⟨-, -, -, m, hm, e⟩ := hleaf _
         (hsl.subset (show AlignOp.wordMsg true op.addr (op.step + 1) (op.after % 2 ^ 64) ∈ _ by
           simp))
@@ -481,7 +491,10 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
     -- address arithmetic near the leaves is integer arithmetic
     have cast_eq (a b : ℕ) (ha : a < 2 ^ 33) (hb : b < 2 ^ 33) (h : (a : ZMod p) = b) : a = b :=
       natCast_inj (p := p) (by omega) (by omega) h
-    have hdisj := (List.nodup_append.1 (by simpa using hnd : (L1.map leafKey ++ L2.map leafKey).Nodup)).2.2
+    have hnd' : ((L1.filter fun ℓ => ℓ[0]! = (MEMORY_STORE_OP : ZMod p)).map leafKey ++
+        (L2.filter fun ℓ => ℓ[0]! = (MEMORY_STORE_OP : ZMod p)).map leafKey).Nodup := by
+      simpa only [WriteKeys, List.filter_append, List.map_append] using hnd
+    have hdisj := (List.nodup_append.1 hnd').2.2
     rcases store8_cases hp h1 e10 e13 with hL1 | ⟨op1, -, -, -, ho1, ho1', rfl, Lr1, Lw1, Lw2, Lr2,
       rfl, t11, t12, t13, -⟩ <;>
     rcases store8_cases hp h2 e20 e23 with hL2 | ⟨op2, -, -, -, ho2, ho2', rfl, Lr1', Lw1', Lw2',
@@ -526,11 +539,12 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
         (by push_cast; exact ea)
       have hs : op2.step = op1.step := by
         simpa [(AlignOp.msg_get op1).2.2.1, (AlignOp.msg_get op2).2.2.1] using es
-      refine absurd ?_ (hdisj _ (List.mem_map_of_mem (f := leafKey)
-        (show AlignOp.wordMsg true (op1.addr + 1) (op1.step + 1) (op1.after / 2 ^ 64) ∈
-          Lr1 ++ Lw1 ++ [_] ++ Lr2 by simp)) _ (List.mem_map_of_mem (f := leafKey)
-        (show AlignOp.wordMsg true op2.addr (op2.step + 1) (op2.after % 2 ^ 64) ∈
-          Lr1' ++ [_] ++ Lw2' ++ Lr2' by simp)))
+      refine absurd ?_ (hdisj _ (List.mem_map_of_mem (f := leafKey) (List.mem_filter.2
+        ⟨show AlignOp.wordMsg true (op1.addr + 1) (op1.step + 1) (op1.after / 2 ^ 64) ∈
+          Lr1 ++ Lw1 ++ [_] ++ Lr2 by simp, by simp [AlignOp.opCode]⟩)) _
+        (List.mem_map_of_mem (f := leafKey) (List.mem_filter.2
+        ⟨show AlignOp.wordMsg true op2.addr (op2.step + 1) (op2.after % 2 ^ 64) ∈
+          Lr1' ++ [_] ++ Lw2' ++ Lr2' by simp, by simp [AlignOp.opCode]⟩)))
       have h83 : op2.addr * 8 = op1.addr * 8 + 8 := by
         rw [e1, e3]
         have : m3 = m1 + 1 := by omega
@@ -760,12 +774,13 @@ lemma AlignOp.read_sources (hp : 2 ^ 40 < p) {op : AlignOp p} (hv : op.Valid)
       exact this
 
 /-- **A word written through one more op.** A store of 8 bytes, resolved by a tree whose leaves
-are messages Mem may push with distinct keys, is a leaf, or the push of a MemAlign write whose
-leaves are reads at its step and writes one step later, each holding what it writes. -/
+are messages Mem may push, no two writes at the same key, is a leaf, or the push of a MemAlign
+write whose leaves are reads at its step and writes one step later, each holding what it
+writes. -/
 lemma word_detour (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod p))}
     (h : Tree u Lu) (h0 : u[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : u[3]! = 8)
     (hleaf : ∀ ℓ ∈ Lu, LeafMsg ℓ ∧ (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) → Canon ℓ))
-    (hnd : (Lu.map leafKey).Nodup) :
+    (hnd : WriteKeys Lu) :
     Lu = [u] ∨
       (∀ ℓ ∈ Lu, (ℓ[0]! = (MEMORY_STORE_OP : ZMod p) ∧ ℓ[2]! = u[2]! + 1) ∨
         (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ ℓ[2]! = u[2]!)) ∧
@@ -781,7 +796,7 @@ lemma word_detour (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod
   obtain ⟨rfl, rfl⟩ := pair_absurd hp _ _ _ Lw1 Lw2 le_rfl t2 t3 (by simp [AlignOp.opCode])
     (by simp [AlignOp.opCode]) (by simp) (by simp) (by simp; ring) (by simp)
     (fun ℓ hℓ => (hleaf ℓ (by simp at hℓ ⊢; tauto)).1)
-    (hnd.sublist (List.Sublist.map _ (by simp)))
+    (hnd.sublist ((by simp)))
   obtain ⟨l1, l2, src⟩ := AlignOp.read_sources hp hv t1 (fun _ => t4)
     (fun ℓ hℓ => hleaf ℓ (by simp at hℓ ⊢; tauto))
   obtain ⟨f1, f2⟩ := AlignOp.word_facts hp hv hw src
@@ -837,7 +852,7 @@ lemma single_word (hp : 2 ^ 40 < p) {q u : Array (ZMod p)} {w : ℕ}
     (hfacts : WordFacts q w u Lr)
     (hin : ∀ j < w, ∃ j0 : ℕ, j0 < 8 ∧ q[1]! + (j : ZMod p) = u[1]! + (j0 : ZMod p))
     (ht : Tree u Lu) (hleaf : ∀ ℓ ∈ Lu, LeafMsg ℓ ∧ (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) → Canon ℓ))
-    (hnd : (Lu.map leafKey).Nodup) : Written q (Lr ++ Lu) := by
+    (hnd : WriteKeys Lu) : Written q (Lr ++ Lu) := by
   have mono (S : List (Array (ZMod p))) (hS : ∀ x ∈ S, x ∈ Lr ++ Lu) {ℓ : Array (ZMod p)}
       (h : WordFacts q w ℓ S) : WordFacts q w ℓ (Lr ++ Lu) :=
     ⟨h.1, fun i hi => (h.2 i hi).imp_right fun h => ⟨h.1, h.2.mono hS⟩⟩
@@ -873,12 +888,12 @@ lemma single_word (hp : 2 ^ 40 < p) {q u : Array (ZMod p)} {w : ℕ}
           · exact List.mem_append_left _ hx) ((hf ℓ hℓ hs).compose hfacts hin)
 
 /-- **A store is a tree of one write, or two.** A store resolved by a tree whose leaves are
-messages Mem may push with distinct keys, its reads canonical, is a leaf, or it writes its bytes
-one or two steps later (`Written`). -/
+messages Mem may push, no two writes at the same key, its reads canonical, is a leaf, or it writes
+its bytes one or two steps later (`Written`). -/
 theorem store_tree (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}
     (h : Tree q L) (h0 : q[0]! = (MEMORY_STORE_OP : ZMod p))
     (hleaf : ∀ ℓ ∈ L, LeafMsg ℓ ∧ (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) → Canon ℓ))
-    (hnd : (L.map leafKey).Nodup) : L = [q] ∨ Written q L := by
+    (hnd : WriteKeys L) : L = [q] ∨ Written q L := by
   have hp2 : 2 < p := by omega
   cases h with
   | leaf m => exact .inl rfl
@@ -907,7 +922,7 @@ theorem store_tree (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
         obtain ⟨rfl, rfl⟩ := pair_absurd hp _ _ _ Lw1 Lw2 le_rfl t2 t3
           (by simp [AlignOp.opCode]) (by simp [AlignOp.opCode]) (by simp) (by simp)
           (by simp; ring) (by simp) (fun ℓ hℓ => (hleaf ℓ (by simp at hℓ ⊢; tauto)).1)
-          (hnd.sublist (List.Sublist.map _ (by
+          (hnd.sublist ((by
             have := (List.infix_append Lr1 (Lw1 ++ Lw2) (Lr2)).sublist
             simpa only [List.append_assoc] using this)))
         obtain ⟨l1, l2, src⟩ := AlignOp.read_sources hp hv t1 (fun _ => t4)
@@ -957,7 +972,7 @@ theorem store_tree (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
           (by simp [AlignOp.opCode]) (by simp) (by simp [g2]) f1
           (fun j hj => ⟨op.offset + j, by omega, by rw [g1]; simp; ring⟩) t2
           (fun ℓ hℓ => hleaf ℓ (List.mem_append_right _ hℓ))
-          (hnd.sublist (List.Sublist.map _ (List.sublist_append_right _ _)))
+          (hnd.sublist ((List.sublist_append_right _ _)))
     | byte op =>
       have hv : op.Valid := ho
       obtain ⟨g0, g1, g2, g3, gn⟩ := ByteOp.msg_get op
@@ -989,7 +1004,7 @@ theorem store_tree (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
           obtain rfl : j = 0 := by omega
           rw [g1]; simp⟩) t2
         (fun ℓ hℓ => hleaf ℓ (List.mem_append_right _ hℓ))
-        (hnd.sublist (List.Sublist.map _ (List.sublist_append_right _ _)))
+        (hnd.sublist ((List.sublist_append_right _ _)))
 
 /-! ## Where the Leaves Are, before Their Values -/
 
@@ -1030,7 +1045,7 @@ theorem load_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod
 and writes one step later. -/
 lemma word_shape (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod p))}
     (h : Tree u Lu) (h0 : u[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : u[3]! = 8)
-    (hleaf : ∀ ℓ ∈ Lu, LeafMsg ℓ) (hnd : (Lu.map leafKey).Nodup) :
+    (hleaf : ∀ ℓ ∈ Lu, LeafMsg ℓ) (hnd : WriteKeys Lu) :
     Lu = [u] ∨ ∀ ℓ ∈ Lu, (ℓ[0]! = (MEMORY_STORE_OP : ZMod p) ∧ ℓ[2]! = u[2]! + 1) ∨
       (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ ℓ[2]! = u[2]!) := by
   rcases store8_cases hp h h0 h3 with hL | ⟨op, hv, hw, hw8, ho0, ho8, rfl, Lr1, Lw1, Lw2, Lr2,
@@ -1040,7 +1055,7 @@ lemma word_shape (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod 
   obtain ⟨rfl, rfl⟩ := pair_absurd hp _ _ _ Lw1 Lw2 le_rfl t2 t3 (by simp [AlignOp.opCode])
     (by simp [AlignOp.opCode]) (by simp) (by simp) (by simp; ring) (by simp)
     (fun ℓ hℓ => hleaf ℓ (by simp at hℓ ⊢; tauto))
-    (hnd.sublist (List.Sublist.map _ (by simp)))
+    (hnd.sublist ((by simp)))
   have l1 := load_shape hp t1 (by simp [AlignOp.opCode]) fun ℓ hℓ => hleaf ℓ (by simp [hℓ])
   have l2 := load_shape hp t4 (by simp [AlignOp.opCode]) fun ℓ hℓ => hleaf ℓ (by simp [hℓ])
   obtain ⟨-, -, g2, -⟩ := AlignOp.msg_get op
@@ -1056,7 +1071,7 @@ lemma word_shape (hp : 2 ^ 40 < p) {u : Array (ZMod p)} {Lu : List (Array (ZMod 
 or two steps, writes `d` steps later and reads at its step (or, if `d = 2`, the next). -/
 theorem store_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}
     (h : Tree q L) (h0 : q[0]! = (MEMORY_STORE_OP : ZMod p)) (hleaf : ∀ ℓ ∈ L, LeafMsg ℓ)
-    (hnd : (L.map leafKey).Nodup) :
+    (hnd : WriteKeys L) :
     L = [q] ∨ ∃ d : ℕ, (d = 1 ∨ d = 2) ∧ ∀ ℓ ∈ L,
       (ℓ[0]! = (MEMORY_STORE_OP : ZMod p) ∧ ℓ[2]! = q[2]! + (d : ZMod p)) ∨
       (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ (ℓ[2]! = q[2]! ∨ (d = 2 ∧ ℓ[2]! = q[2]! + 1))) := by
@@ -1070,7 +1085,7 @@ theorem store_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMo
         (hLr : ∀ ℓ ∈ Lr, ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ ℓ[2]! = (MemOp.push o)[2]!)
         (hu0 : u[0]! = (MEMORY_STORE_OP : ZMod p)) (hu3 : u[3]! = 8)
         (hu2 : u[2]! = (MemOp.push o)[2]! + 1) (tu : Tree u Lw)
-        (hl : ∀ ℓ ∈ Lw, LeafMsg ℓ) (hn : (Lw.map leafKey).Nodup) :
+        (hl : ∀ ℓ ∈ Lw, LeafMsg ℓ) (hn : WriteKeys Lw) :
         ∃ d : ℕ, (d = 1 ∨ d = 2) ∧ ∀ ℓ ∈ Lr ++ Lw,
           (ℓ[0]! = (MEMORY_STORE_OP : ZMod p) ∧ ℓ[2]! = (MemOp.push o)[2]! + (d : ZMod p)) ∨
           (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∧ (ℓ[2]! = (MemOp.push o)[2]! ∨
@@ -1107,7 +1122,7 @@ theorem store_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMo
         obtain ⟨rfl, rfl⟩ := pair_absurd hp _ _ _ Lw1 Lw2 le_rfl t2 t3
           (by simp [AlignOp.opCode]) (by simp [AlignOp.opCode]) (by simp) (by simp)
           (by simp; ring) (by simp) (fun ℓ hℓ => hleaf ℓ (by simp at hℓ ⊢; tauto))
-          (hnd.sublist (List.Sublist.map _ (by
+          (hnd.sublist ((by
             have := (List.infix_append Lr1 (Lw1 ++ Lw2) (Lr2)).sublist
             simpa only [List.append_assoc] using this)))
         have l1 := load_shape hp t1 (by simp [AlignOp.opCode]) fun ℓ hℓ => hleaf ℓ (by simp [hℓ])
@@ -1130,7 +1145,7 @@ theorem store_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMo
             rw [(l1 ℓ hℓ).2]; simp [MemOp.push, g2]⟩)
           (by simp [AlignOp.opCode]) (by simp) (by simp [MemOp.push, g2]) t2
           (fun ℓ hℓ => hleaf ℓ (List.mem_append_right _ hℓ))
-          (hnd.sublist (List.Sublist.map _ (List.sublist_append_right _ _)))
+          (hnd.sublist ((List.sublist_append_right _ _)))
     | byte op =>
       obtain ⟨g0, g1, g2, g3, -⟩ := ByteOp.msg_get op
       simp only [MemOp.push] at h0 hleaf hnd ⊢
@@ -1147,8 +1162,81 @@ theorem store_shape (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMo
           rw [(l1 ℓ hℓ).2]; simp [MemOp.push, g2]⟩)
         (by simp [ByteOp.opCode]) (by simp) (by simp [MemOp.push, g2]) t2
         (fun ℓ hℓ => hleaf ℓ (List.mem_append_right _ hℓ))
-        (hnd.sublist (List.Sublist.map _ (List.sublist_append_right _ _)))
+        (hnd.sublist ((List.sublist_append_right _ _)))
 
 end
+
+/-! ## The Operations of a Tree -/
+
+/-- An op pushes a load or a store. -/
+lemma MemOp.push_op (o : MemOp p) :
+    (o.push)[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ (o.push)[0]! = (MEMORY_STORE_OP : ZMod p) := by
+  cases o with
+  | align op =>
+    simp only [MemOp.push, (AlignOp.msg_get op).1, AlignOp.opCode]
+    split_ifs <;> simp
+  | byte op =>
+    simp only [MemOp.push, (ByteOp.msg_get op).1, ByteOp.opCode]
+    split_ifs <;> simp
+
+/-- An op pulls loads and stores. -/
+lemma MemOp.pulls_op (o : MemOp p) :
+    ∀ m ∈ o.pulls, m[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ m[0]! = (MEMORY_STORE_OP : ZMod p) := by
+  intro m hm
+  cases o with
+  | align op =>
+    simp only [MemOp.pulls, AlignOp.wordMsgs] at hm
+    split_ifs at hm <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hm <;>
+      rcases hm with rfl | rfl | rfl | rfl <;> simp [AlignOp.opCode]
+  | byte op =>
+    simp only [MemOp.pulls, ByteOp.wordMsgs] at hm
+    split_ifs at hm <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hm <;>
+      rcases hm with rfl | rfl <;> simp [ByteOp.opCode]
+
+/-- The leaves of a tree whose root is a load or a store are loads and stores. -/
+lemma Tree.leaf_ops {q : Array (ZMod p)} {L : List (Array (ZMod p))} (h : Tree q L)
+    (hq : q[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ q[0]! = (MEMORY_STORE_OP : ZMod p)) :
+    ∀ ℓ ∈ L, ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ ℓ[0]! = (MEMORY_STORE_OP : ZMod p) := by
+  induction h with
+  | leaf m =>
+    intro ℓ hℓ
+    rw [List.mem_singleton.1 hℓ]; exact hq
+  | node o _ C hC _ ih =>
+    intro ℓ hℓ
+    obtain ⟨x, hx, hℓx⟩ := List.mem_flatMap.1 hℓ
+    exact ih x hx (MemOp.pulls_op o x.1 (hC ▸ List.mem_map_of_mem hx)) ℓ hℓx
+
+/-- A tree whose root is neither a load nor a store is its root alone: no op pushes it. -/
+lemma Tree.eq_leaf {q : Array (ZMod p)} {L : List (Array (ZMod p))} (h : Tree q L)
+    (h1 : q[0]! ≠ (MEMORY_LOAD_OP : ZMod p)) (h2 : q[0]! ≠ (MEMORY_STORE_OP : ZMod p)) : L = [q] := by
+  cases h with
+  | leaf m => rfl
+  | node o _ C _ _ => rcases MemOp.push_op o with h | h <;> contradiction
+
+variable [Fact p.Prime] in
+/-- **An aligned word is written by itself.** A store of 8 bytes at the byte address of a word
+`8 k`, `k < 2²⁹`, resolved by a tree whose leaves are messages Mem may push, no two writes at the
+same key, is a leaf: a MemAlign op would write it at a byte address `8 n + offset`, with the offset
+between 1 and 7. -/
+lemma aligned_store_leaf (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}
+    (h : Tree q L) (h0 : q[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : q[3]! = 8)
+    (hleaf : ∀ ℓ ∈ L, LeafMsg ℓ) (hnd : WriteKeys L) {k : ℕ} (hk : k < 2 ^ 29)
+    (h1 : q[1]! = 8 * (k : ZMod p)) : L = [q] := by
+  rcases store8_cases hp h h0 h3 with hL | ⟨op, -, -, -, ho0, ho8, rfl, Lr1, Lw1, Lw2, Lr2, rfl,
+    -, t2, t3, -⟩
+  · exact hL
+  · exfalso
+    -- the two words the op writes are leaves, at a byte address `8 n`
+    obtain ⟨rfl, -⟩ := pair_absurd hp _ _ _ Lw1 Lw2 le_rfl t2 t3 (by simp [AlignOp.opCode])
+      (by simp [AlignOp.opCode]) (by simp) (by simp) (by simp; ring) (by simp)
+      (fun ℓ hℓ => hleaf ℓ (by simp at hℓ ⊢; tauto)) (hnd.sublist (by simp))
+    obtain ⟨-, -, -, n, hn, e⟩ := hleaf (AlignOp.wordMsg true op.addr (op.step + 1)
+      (op.after % 2 ^ 64)) (by simp)
+    rw [(AlignOp.wordMsg_get _ _ _ _).2.1] at e
+    rw [(AlignOp.msg_get op).2.1, e] at h1
+    -- so the store is at `8 n + offset`, not a multiple of 8
+    have := natCast_inj (p := p) (m := 8 * n + op.offset) (n := 8 * k) (by omega) (by omega)
+      (by push_cast; exact h1)
+    omega
 
 end Zisk

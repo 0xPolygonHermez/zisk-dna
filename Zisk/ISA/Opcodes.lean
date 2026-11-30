@@ -15,6 +15,8 @@ The op codes are grouped as follows:
 * `0x50`–`0x5A`: absolute value comparisons, bit manipulation, shift-and-add and alignment.
 * `0xA0`: `PUBOUT`.
 * `0xB0`–`0xBF`: multiplications and divisions.
+* `0xF6`–`0xF8`: the free-input calls `FCALL_PARAM`, `FCALL` and `FCALL_GET`.
+* `0xFF`: the `HALT` operation.
 -/
 
 namespace Zisk
@@ -290,6 +292,20 @@ def OP_DIV_W : ℕ := 0xBE
 /-- The operation ID for the 32-bit signed remainder, sign-extended. -/
 def OP_REM_W : ℕ := 0xBF
 
+/-! ## Free-Input Calls and Halting -/
+
+/-- The operation ID for passing a parameter to a free-input call. -/
+def OP_FCALL_PARAM : ℕ := 0xF6
+
+/-- The operation ID for a free-input call. -/
+def OP_FCALL : ℕ := 0xF7
+
+/-- The operation ID for getting the next result of a free-input call. -/
+def OP_FCALL_GET : ℕ := 0xF8
+
+/-- The operation ID for halting with an error. -/
+def OP_HALT : ℕ := 0xFF
+
 attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_GT OP_EQ OP_ADD OP_SUB OP_LEU OP_LE OP_AND OP_OR
   OP_XOR OP_MINU_W OP_MIN_W OP_MAXU_W OP_MAX_W OP_LTU_W OP_LT_W OP_GT_W
@@ -300,5 +316,6 @@ attribute [opcodes] OP_FLAG OP_COPYB OP_MINU OP_MIN OP_MAXU OP_MAX OP_LTU OP_LT
   OP_SLL OP_SRL OP_SRA OP_SLL_W OP_SRL_W OP_SRA_W OP_SIGNEXTEND_B OP_SIGNEXTEND_H OP_SIGNEXTEND_W
   OP_REV8 OP_PACK OP_PACK_H OP_PACK_W OP_ROL OP_ROL_W OP_ROR OP_ROR_W OP_CLZ OP_CLZ_W OP_CTZ
   OP_CTZ_W OP_CPOP OP_CPOP_W OP_ORC_B OP_BCLR OP_BEXT OP_BINV OP_BSET OP_SLL_U_W
+  OP_FCALL_PARAM OP_FCALL OP_FCALL_GET OP_HALT
 
 end Zisk

@@ -1,0 +1,136 @@
+// InputData: Mem(N: 2**22, RC: 2, bytes: 8, base_address: 0x1000_0000, size_mb: 2048, immutable: 1, free_input_mem: 1, enable_flag: 1, large_mem: 1, dual_mem: 0, continuous_addresses: 0, lanes_x_row: 1)
+airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
+                const int base_address = 0x1000_0000, const int size_mb = 2048, int immutable = 1,
+                const int free_input_mem = 1, const expr enable_flag = 1, const int large_mem = 1,
+                const int dual_mem = 0, const int continuous_addresses = 0, const int lanes_x_row = 1) {
+    const expr SEGMENT_L1 = get_L1();
+    const expr SEGMENT_LAST = SEGMENT_L1';
+
+    // In this air an address is a word address (internal): on the bus it is multiplied by `bytes`
+    // to get the byte address.
+    assert(bytes == 8);
+    assert(size_mb <= 4096);
+
+    // SECURITY: the rows of a segment cannot wrap its addresses around the field.
+    //
+    // The region checks below bound only the first and the last address of a segment. Within it,
+    // each row keeps the address, or raises it by at most 2^24 (the range check of delta_addr), as
+    // a relation in the field. The first address is below 2^33, and N * 2^24 + 2^34 < p keeps the
+    // whole climb below p.
+    assert(N <= 2**24);
+
+    const expr mem_size = size_mb * 1024 * 1024;
+    const expr internal_base_address = base_address / bytes;
+    const expr internal_end_address = (base_address + mem_size - 1) / bytes;
+
+    airval segment_number;
+    airval is_first_segment;
+    airval is_last_segment;
+    is_first_segment * (1 - is_first_segment) === 0;
+    is_last_segment * (1 - is_last_segment) === 0;
+
+    // The segment_number must start at 0
+    is_first_segment * segment_number === 0;
+
+    col witness addr, step;
+    col witness addr_changes;
+    col witness is_access; // 1 on a row that holds a memory access, 0 on a padding row
+    addr_changes * (1 - addr_changes) === 0;
+    is_access * (1 - is_access) === 0;
+
+    // The inputs are free: each value is two well-formed 32-bit limbs, in 16-bit chunks.
+    col witness value_word[RC * 2];
+    const expr value[RC];
+    for (int i = 0; i < RC; ++i) {
+        value[i] = value_word[i * 2] + 2**16 * value_word[i * 2 + 1];
+        range_check(value_word[i * 2], 0, 2**16 - 1);
+        range_check(value_word[i * 2 + 1], 0, 2**16 - 1);
+    }
+
+    // The inputs are read-only: every access is a read (wr = 0).
+
+    // A free read, of the region's first word (FREE_INPUT_ADDR), returns any well-formed 64-bit
+    // value, however many times it is read: the results of fcalls and other free inputs.
+    col witness is_free_read;
+    is_free_read * (1 - is_free_read) === 0;
+    is_free_read * (internal_base_address - addr) === 0;
+
+
+    // CONTINUATIONS
+
+    // We assume the previous segment's last access is available for the continuation
+    airval segment_previous_value[RC];
+    airval segment_previous_addr, segment_previous_step;
+    direct_update_assumes(MEMORY_CONTINUATION_ID, [base_address, segment_number, is_first_segment,
+        segment_previous_addr, segment_previous_step, ...segment_previous_value]);
+
+    // We prove the last access of the current segment is available for the continuation
+    airval segment_last_value[RC];
+    airval segment_last_addr, segment_last_step;
+    for (int i = 0; i < RC; ++i) {
+        SEGMENT_LAST * (value[i] - segment_last_value[i]) === 0;
+    }
+    SEGMENT_LAST * (addr - segment_last_addr) === 0;
+    SEGMENT_LAST * (step - segment_last_step) === 0;
+
+    direct_update_proves(MEMORY_CONTINUATION_ID, [base_address, segment_number + 1, 0,
+        segment_last_addr, segment_last_step, ...segment_last_value], sel: 1 - is_last_segment);
+
+    // Open the cycle of segments, once: at the region's first word, whose value is 0.
+    direct_global_update_proves(MEMORY_CONTINUATION_ID,
+        [base_address, 0, 1, internal_base_address, 0, 0, 0]);
+
+
+    // REGION
+
+    // The first address of a segment is in the region. The distances may be up to 2^32, so each is
+    // checked "positive" in two chunks of 16 bits.
+    airval distance_base[2];
+    segment_previous_addr - internal_base_address === distance_base[0] + 0x10000 * distance_base[1];
+    range_check(expression: distance_base[0], min: 0, max: 0xFFFF);
+    range_check(expression: distance_base[1], min: 0, max: 0xFFFF);
+
+    // The last address of a segment is in the region. Since addresses are either equal or
+    // increasing, every address of the segment is.
+    airval distance_end[2];
+    internal_end_address - segment_last_addr === distance_end[0] + 0x10000 * distance_end[1];
+    range_check(expression: distance_end[0], min: 0, max: 0xFFFF);
+    range_check(expression: distance_end[1], min: 0, max: 0xFFFF);
+
+
+    // ORDER OF THE ADDRESSES
+
+    // The address of the row before: the previous row's, or, on the first row, the last of the
+    // previous segment. Unlike the RAM, the first row of the first segment may stay at the region's
+    // first word, the global start's, and then reads its value, 0.
+    const expr previous_addr = SEGMENT_L1 * (segment_previous_addr - 'addr) + 'addr;
+    const expr delta_addr = addr - previous_addr;
+
+    // A new address is higher; the steps are not ordered, since the values never change.
+    range_check(expression: delta_addr - 1, min: 0, max: 2**24 - 1, sel: addr_changes);
+
+    // If the address does not change, the current address and previous must be the same.
+    (1 - addr_changes) * (addr - previous_addr) === 0;
+
+
+    // VALUES
+
+    // The value of the row before, chunk by chunk: the previous row's, or, on the first row, the
+    // last of the previous segment.
+    const expr previous_value[RC];
+    for (int i = 0; i < RC; ++i) {
+        previous_value[i] =
+            SEGMENT_L1 * (segment_previous_value[i] - 'value[i]) + 'value[i];
+    }
+
+    // The first read of an address is free; every other returns the value before it, unless it is
+    // a free read.
+    for (int i = 0; i < RC; ++i) {
+        (1 - addr_changes) * (1 - is_free_read) * (value[i] - previous_value[i]) === 0;
+    }
+
+    // PADDING: the rows after the last read repeat it, with is_access = 0, and reach no bus.
+
+    // On the bus, the address is a byte address: the word address times `bytes`.
+    permutation_proves(MEMORY_ID, [MEMORY_LOAD_OP, addr * bytes, step, bytes, ...value], sel: is_access);
+}

@@ -1,4 +1,6 @@
-airtemplate BinaryAdd(const int N = 2**21, const int RC = 2) {
+// BinaryAdd: BinaryAdd(N: 2**22, RC: 2, lanes_x_row: 1, sh3add_x_row: 0)
+airtemplate BinaryAdd(const int N = 2**22, const int RC = 2, const int lanes_x_row = 1,
+                      int sh3add_x_row = 0) {
     col witness bits(32) a[RC];
     col witness bits(32) b[RC];
     col witness bits(16) c_chunks[RC*2];

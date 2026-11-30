@@ -315,7 +315,7 @@ open Binary in
 bus terms, transcribed from ZisK's PIL in `pil/binary.pil`. -/
 def binaryAir : Air where
   name := "Binary"
-  N := 2 ^ 21
+  N := 2 ^ 22
   witness := ["b_op"] ++ (List.range 8).map (s!"free_in_a[{·}]") ++
     (List.range 8).map (s!"free_in_b[{·}]") ++ (List.range 8).map (s!"free_in_c[{·}]") ++
     (List.range 8).map (s!"carry[{·}]") ++
@@ -511,7 +511,7 @@ theorem binaryAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZMod p)
     -- the operation push: the lookups are below it
     have hp8 : 2 ^ 8 < p := by omega
     have : Fact (1 < p) := ⟨by omega⟩
-    have r : rowAt 2097152 i 0 = i := rowAt_zero hi
+    have r : rowAt 4194304 i 0 = i := rowAt_zero hi
     obtain ⟨bm32, bcout, br, bu, bcs, hbos, hm32cs⟩ := binaryAir_row_constraints hc hi
     obtain ⟨g0, g1, g2, g3, g4, g5, g6, g7⟩ :=
       binaryAir_row_lookups h_table hg (fun y hy => by rw [hy]; exact h_rank _ _) hi
