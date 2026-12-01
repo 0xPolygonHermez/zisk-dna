@@ -303,7 +303,7 @@ lemma store_eq {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} (hp : 2 ^ 3
       have hI1 : storeIndVal inst j = 1 := by rw [hSI, hi]; simp
       have hwidth : (bytesCVal inst j).val = (prog.at (pcVal inst j)).indWidth := by
         simp only [bytesCVal, hI1, one_mul, sub_add_cancel, hW]
-        have := hv.indWidth
+        have := hv.indWidth (.inr hi)
         exact val_natCast_of_lt (by omega)
       have ha : limbs (aVal inst j 0) (aVal inst j 1) = (aVal inst j 0).val := by
         simp [limbs, ha1 (.inr hi)]

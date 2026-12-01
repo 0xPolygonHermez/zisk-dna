@@ -529,7 +529,7 @@ def Instr.validB (ins : Instr) : Bool :=
     decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
     (!ins.bSrcImm || !ins.bSrcMem) && (!ins.bSrcInd || (!ins.bSrcImm && !ins.bSrcMem)) &&
     (!ins.storeInd || !ins.storeMem) &&
-    decide (ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8) &&
+    (!(ins.bSrcInd || ins.storeInd) || decide (ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8)) &&
     decide (ins.bIndOffset.natAbs < 2 ^ 32) && decide (ins.storeIndOffset.natAbs < 2 ^ 32) &&
     (!ins.aSrcReg || (!ins.aSrcImm && !ins.aSrcMem && decide (1 ≤ ins.aImm ∧ ins.aImm ≤ 39))) &&
     (!ins.bSrcReg || (!ins.bSrcImm && !ins.bSrcMem && !ins.bSrcInd &&
@@ -544,7 +544,7 @@ lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid :=
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩,
     h14⟩, h15⟩, h16⟩ := h
   refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun hi => ?_,
-    fun hs => ?_, h10, h11, h12, fun hr => ?_, fun hr => ?_, fun hr => ?_, fun hm => ?_⟩
+    fun hs => ?_, fun hw => ?_, h11, h12, fun hr => ?_, fun hr => ?_, fun hr => ?_, fun hm => ?_⟩
   · rcases h1 with h | h
     · simp [he] at h
     · exact h
@@ -562,6 +562,10 @@ lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid :=
     · exact h
   · rcases h9 with h | h
     · simp [hs] at h
+    · exact h
+  · rcases h10 with h | h
+    · simp only [Bool.or_eq_false_iff] at h
+      rcases hw with hw | hw <;> simp_all
     · exact h
   · rcases h13 with h | h
     · simp [hr] at h

@@ -1152,7 +1152,7 @@ theorem mainAir_step (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
           one_mul]
       have ewidth : (indWidthVal inst i).val = (prog.instr r).indWidth := by
         rw [indWidthVal, hw, val_natCast_of_lt]
-        rcases hv.indWidth with h | h | h | h <;> rw [h] <;> omega
+        have := hv.indWidth (.inl hind); omega
       refine ⟨xb0, xb1, ?_⟩
       simp only [bVal] at hload
       -- an indirect load of `b` is not a read from a register

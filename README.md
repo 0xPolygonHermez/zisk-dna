@@ -71,38 +71,6 @@ establishes it.
    no field: segments that form one chain, the offline memory check, a step clock that does not
    wrap around, and relays that resolve to what the roots hold.
 
-## Layout
-
-Three Lean libraries, built together by `lake build`:
-
-```
-Zisk/            ZisK, the goal
-  ISA/           the machine the proof is about
-  Buses.lean     the bus IDs
-  OperationBus.lean  writing on the operation bus, and what its messages mean
-  Airs/          the AIRs, one file each, with their PIL in pil/ folders
-  System.lean    the system and its soundness
-  Segments.lean  the Main, Mem, InputData and RomData segments form chains
-  MemoryBus.lean Main's memory accesses resolve to words the memories hold
-  Registers.lean Main's registers, on the memory bus, hold the last value written to them
-  Correct.lean   what an accepted proof shows: the run, down to the public inputs
-  Programs/      running concrete programs, and some examples
-  Axioms.lean    the trust base of the final theorem, checked at build time
-PilLean/         the framework
-  IR/            expressions, bus terms and AIRs, as data
-  Semantics/     interactions and bus balance, evaluating an AIR, what the verifier accepts
-  Security/      channels, soundness of one AIR, soundness of a system
-  Arguments/     Chain, Links, Memory, Clock, Relay: proof arguments on lists
-  Std/           the PIL std library: lookups, permutations, direct updates, range checks,
-                 range tables
-  Utils/         arithmetic in ZMod p and on bytes, flat maps of lists
-  Axioms.lean    the trust base of the framework's theorems, checked at build time
-Examples/        small examples of the framework, one feature each
-docs/
-  site/          the website, see its README
-  presentation/  slides (Typst), see its README
-```
-
 ## Building
 
 Install Lean with [elan](https://github.com/leanprover/elan); the toolchain is pinned in
@@ -227,6 +195,10 @@ ZisK's ISA specification.
   with (`bootMem`), one step (`State.step`), and the outputs.
 - [`Opcodes.lean`](Zisk/ISA/Opcodes.lean) and [`Operations.lean`](Zisk/ISA/Operations.lean): the
   op codes, and what each operation computes and says about the public outputs.
+
+Not in the statement yet, but meant for it: [`Zisk/RiscV/`](Zisk/RiscV) decodes a RISC-V word
+(`decode`) and gives the ZisK instructions ZisK's transpiler emits for it (`translate`), each of
+them valid (`translate_valid`).
 
 **5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
 only its `.system`: the list of AIRs, built from the program, and the global terms. At this point
@@ -380,6 +352,10 @@ and the website's *The Statement, Unfolded* lists them clause by clause.
   Mem (the RAM), InputData (the inputs), RomData (the program's read-only data, which the ROM's
   data rows tie to the program, with its read-write data written into the RAM), MemAlign and
   MemAlignByte with their tables, and continuations for Main, Mem, InputData and RomData.
+- In progress: the link to RISC-V. `Zisk/RiscV/` covers RV64IM with `fence`, `ecall` and `ebreak`,
+  and the bit manipulation of ZisK's default build (Zba, Zbb, Zbs, Zbkb), and agrees with ZisK's
+  transpiler, instruction by instruction, on several thousand words tested against it; the RISC-V
+  machine and the simulation are next.
 - Not modelled yet: Main's lanes, the proof values
   `enable_input_data` and `enable_rom_data`, and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,

@@ -46,6 +46,8 @@ quoted in each file's docstring, and may deviate from it where a variant is more
 easier to verify: say so in the docstring, and why. `Zisk/ISA/` is the machine the proof is about:
 op codes, what operations compute, programs, and the machine's step. It knows nothing of AIRs or
 channels; whatever is about the machine goes there, whatever is about an AIR stays with the AIR.
+`Zisk/RiscV/` is RISC-V, and ZisK's transpiler from it to `Zisk/ISA/`'s instructions; it knows
+nothing of AIRs either.
 
 `Examples/` are small and self-contained, one feature of the framework each (namespace
 `Examples.<Name>`). They double as tests of the framework.

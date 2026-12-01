@@ -29,6 +29,14 @@ def BOOT_ADDR : ℕ := 0x1000
 /-- The address the run ends at. -/
 def END_PC_ADDR : ℕ := 0x1004
 
+/-- Where the BIOS's entry/exit block starts: after its entry jump and end instruction, at the
+boot address. -/
+def ENTRY_EXIT_JMP_ADDR : ℕ := BOOT_ADDR + 4 * 2
+
+/-- Where `ecall` jumps: the BIOS's ecall handler, after the entry/exit block's 13 setup and
+output instructions and its jump to the end. -/
+def ECALL_HANDLER_ADDR : ℕ := ENTRY_EXIT_JMP_ADDR + 4 * (13 + 1)
+
 /-- An instruction of the program. -/
 structure Instr where
   /-- The operation. -/
@@ -107,7 +115,8 @@ structure Instr.Valid (ins : Instr) : Prop where
   /-- A store is direct or indirect, not both. -/
   storeKind : ins.storeInd = true → ins.storeMem = false
   /-- An indirect access reads or writes 1, 2, 4 or 8 bytes. -/
-  indWidth : ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
+  indWidth : ins.bSrcInd = true ∨ ins.storeInd = true →
+    ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
   /-- The offsets of indirect accesses are below `2³²` in size. -/
   bIndOffset : ins.bIndOffset.natAbs < 2 ^ 32
   /-- The offset of an indirect store is below `2³²` in size. -/
