@@ -1,6 +1,7 @@
 name = "PilLean"
 version = "0.2.0"
 defaultTargets = ["PilLean", "Zisk", "Examples"]
+
 # Mathlib uses the module system, and this package does not yet.
 allowNonModules = true
 
@@ -25,8 +26,14 @@ name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.36.0"
 
-# sail-riscv, the official RISC-V model, generated to Lean
+# The official RISC-V model, auto-generated
 [[require]]
-name = "sail-riscv-zisk-lean"
+name = "LeanRV64D"
 git = "https://github.com/hecmas/sail-riscv-zisk-lean"
-rev = "e13e3d46325410167ede4301b4467f5c9d302e7d"
+rev = "ddc9e0f7fad5a91065a2aa6f7526731eb778b314"
+
+# The hand-polished RISC-V model
+[[require]]
+name = "RISCV"
+git = "https://github.com/hecmas/riscv-lean"
+rev = "b848a039fcc43c60f5c4968890b1f20a86be498b"

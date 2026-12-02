@@ -132,11 +132,12 @@ what it can skip.
 |---|---|---|
 | [Lean4](https://github.com/leanprover/lean4) | `leanprover/lean4:v4.36.0` (`lean-toolchain`) | The Lean 4 theorem prover itself |
 | [Mathlib](https://github.com/leanprover-community/mathlib4) | `leanprover-community/mathlib4:v4.36.0` | Modular arithmetic and tactics the proofs use |
-| [LeanRV64D](https://github.com/hecmas/sail-riscv-zisk-lean) | `hecmas/sail-riscv-zisk-lean:e13e3d4` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean |
-| [Sail](https://github.com/rems-project/lean-sail) | `rems-project/lean-sail:v10` | Sail's Lean library, which the generated model imports |
+| [LeanRV64D](https://github.com/hecmas/sail-riscv-zisk-lean) | `hecmas/sail-riscv-zisk-lean:ddc9e0f` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean |
+| [RISCV](https://github.com/hecmas/riscv-lean/tree/zisk-lean-4.36) | `hecmas/riscv-lean:b848a03` | [riscv-lean](https://github.com/opencompl/riscv-lean), the hand-polished RISC-V model, proven equivalent to the official one |
+| [Sail](https://github.com/rems-project/lean-sail) | `rems-project/lean-sail:v10` | [Sail](https://github.com/rems-project/sail)'s Lean library, which the generated model imports |
 
-All are on the same Lean. Moving to another Lean means Mathlib's tag for it, and
-sail-riscv-zisk-lean rebuilt on it (see its README).
+All are on the same Lean. Moving to another Lean means Mathlib's tag for it, sail-riscv-zisk-lean
+rebuilt on it (see its README), and the riscv-lean fork with it.
 
 ## Credits
 
