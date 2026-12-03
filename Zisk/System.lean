@@ -373,7 +373,7 @@ def ziskSystem (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program)
     memAlignRomFormal _ channels_memAlignRom,
     memAlignFormal _ channels_memAlignRom channels_dualByte channels_memory
       (by have := (Fact.out : 2 ^ 36 < p); omega),
-    inputDataFormal M hM _ (channels_range _ _) (channels_range _ _) channels_memory
+    inputDataFormal M hM _ (channels_range _ _) channels_memory
       channels_memoryContinuation (by have := (Fact.out : 2 ^ 36 < p); omega),
     romDataFormal M hM _ channels_memory channels_romDataContinuation
       (by have := (Fact.out : 2 ^ 36 < p); omega) ]
@@ -404,7 +404,7 @@ def ziskSystem (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program)
       MemAlignByte.proveByte, memAlignRomFormal, memAlignRomAir, memAlignFormal, memAlignAir,
       MemAlign.rangeRegs, MemAlign.readRom, MemAlign.access, memAlignRom,
       inputDataFormal, inputDataAir, InputData.proveRead, InputData.pullStart, InputData.pushEnd,
-      InputData.rangeDelta, romDataFormal, romDataAir, RomData.proveAccess, RomData.pullStart,
+      InputData.rangeDeltaLo, InputData.rangeDeltaHi, romDataFormal, romDataAir, RomData.proveAccess, RomData.pullStart,
       RomData.pushEnd, romDataContinuation,
       or_imp, forall_and, forall_exists_index, and_imp]
     -- the flush: on the memory bus or the range bus of the register steps
@@ -476,7 +476,7 @@ def ziskSystem (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program)
       MemAlignByte.proveByte, DUAL_RANGE_BYTE_BUS_ID, memAlignRomAir, memAlignAir,
       MemAlign.rangeRegs, MemAlign.readRom, MemAlign.access, MEMORY_ALIGN_ROM_BUS_ID,
       inputDataAir, InputData.proveRead, InputData.pullStart, InputData.pushEnd,
-      InputData.rangeDelta, romDataAir, RomData.proveAccess, RomData.pullStart, RomData.pushEnd,
+      InputData.rangeDeltaLo, InputData.rangeDeltaHi, romDataAir, RomData.proveAccess, RomData.pullStart, RomData.pushEnd,
       eq_rangeBusId_false (busId := 1000) (by decide), eq_rangeBusId_false (busId := 10) (by decide),
       eq_rangeBusId_false (busId := 11) (by decide), eq_rangeBusId_false (busId := 12) (by decide),
       BINARY_TABLE_BUS_ID, ROM_BUS_ID, OPERATION_BUS_ID, MEMORY_BUS_ID, MEMORY_CONTINUATION_BUS_ID,
@@ -862,7 +862,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : 
       MemAlignByte.storeWord, MemAlignByte.proveByte, DUAL_RANGE_BYTE_BUS_ID,
       memAlignRomFormal, memAlignRomAir, memAlignFormal, memAlignAir, MemAlign.rangeRegs,
       MemAlign.readRom, MemAlign.access, MEMORY_ALIGN_ROM_BUS_ID, inputDataFormal, inputDataAir,
-      InputData.proveRead, InputData.pullStart, InputData.pushEnd, InputData.rangeDelta,
+      InputData.proveRead, InputData.pullStart, InputData.pushEnd, InputData.rangeDeltaLo, InputData.rangeDeltaHi,
       romDataFormal, romDataAir, RomData.proveAccess, RomData.pullStart, RomData.pushEnd,
       ROM_DATA_CONTINUATION_BUS_ID, hxbus, hr, OPERATION_BUS_ID, ROM_BUS_ID, BINARY_TABLE_BUS_ID, BINARY_EXTENSION_TABLE_BUS_ID,
       ARITH_TABLE_BUS_ID,
@@ -1120,7 +1120,7 @@ theorem ziskSystem_rom_instance (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Pr
       MemAlignByte.storeWord, MemAlignByte.proveByte, DUAL_RANGE_BYTE_BUS_ID,
       memAlignRomFormal, memAlignRomAir, memAlignFormal, memAlignAir, MemAlign.rangeRegs,
       MemAlign.readRom, MemAlign.access, MEMORY_ALIGN_ROM_BUS_ID, inputDataFormal, inputDataAir,
-      InputData.proveRead, InputData.pullStart, InputData.pushEnd, InputData.rangeDelta,
+      InputData.proveRead, InputData.pullStart, InputData.pushEnd, InputData.rangeDeltaLo, InputData.rangeDeltaHi,
       romDataFormal, romDataAir, RomData.proveAccess, RomData.pullStart, RomData.pushEnd,
       binaryAddFormal, binaryAddAir, BinaryAdd.proveAdd, BinaryAdd.padding, binaryFormal, binaryAir,
       Binary.lookupTable, Binary.proveOp, Binary.padding, binaryExtensionFormal,

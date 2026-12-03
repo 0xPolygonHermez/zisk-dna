@@ -218,10 +218,10 @@ lemma mem_rowAccessesW {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ}
   simp only [rowAccessesW, List.mem_append]
   split_ifs <;> simp_all [or_assoc]
 
-/-- A load of a row reads the memory `mem`: at an address below `2³²`, its value, in 32-bit
+/-- A load of a row reads the memory `mem`: at an address below `2³³`, its value, in 32-bit
 limbs, is the bytes of `mem` from that address, as many as its width. -/
 def ReadsMem (mem : ℕ → ℕ) (y : MemAccess (ZMod p × ZMod p) × ZMod p) : Prop :=
-  y.1.addr < 2 ^ 32 ∧ y.1.value.1.val < 2 ^ 32 ∧ y.1.value.2.val < 2 ^ 32 ∧
+  y.1.addr < 2 ^ 33 ∧ y.1.value.1.val < 2 ^ 32 ∧ y.1.value.2.val < 2 ^ 32 ∧
     limbs y.1.value.1 y.1.value.2 = loadN mem y.1.addr y.2.val
 
 /-- **A row's loads.** If the loads of a row read the memory, and its reads from registers the
@@ -272,11 +272,11 @@ lemma loadsFrom_of_reads {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} {
     exact e
 
 omit [Fact (2 ^ 36 < p)] in
-/-- **The store of a row**, of 8 bytes or of one, at an address below `2³²`: its bytes of `c` at
+/-- **The store of a row**, of 8 bytes or of one, at an address below `2³³`: its bytes of `c` at
 the address of its access, if it stores. -/
 lemma store_eq {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} (hp : 2 ^ 34 < p)
     (hr : RowReads prog inst j) (ha0 : (aVal inst j 0).val < 2 ^ 32)
-    (hb : ∀ x ∈ rowAccesses N inst j, x.addr < 2 ^ 32) (mem : ℕ → ℕ) (c : ℕ) :
+    (hb : ∀ x ∈ rowAccesses N inst j, x.addr < 2 ^ 33) (mem : ℕ → ℕ) (c : ℕ) :
     (prog.at (pcVal inst j)).store (limbs (aVal inst j 0) (aVal inst j 1)) mem c =
       if storeMemVal inst j + storeIndVal inst j = 1 then
         storeN mem (addr2Val inst j).val c (bytesCVal inst j).val
@@ -483,8 +483,8 @@ lemma accessMsg_get (x : MemAccess (ZMod p × ZMod p)) :
   all_goals simp [accessMsg, toBytes, msgNum]
 
 omit [Fact (2 ^ 36 < p)] in
-/-- A word access of Mem, at a word address below `2²⁹`, is a message Mem may push. -/
-lemma leafMsg_access {x : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 29) :
+/-- A word access of Mem, at a word address below `2³⁰`, is a message Mem may push. -/
+lemma leafMsg_access {x : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 30) :
     LeafMsg (accessMsg (toBytes x)) := by
   refine ⟨by simp [accessMsg], ?_, (accessMsg_get x).2.2.2.1, x.addr, hx, ?_⟩
   · rw [(accessMsg_get x).1]; split_ifs <;> simp
@@ -511,17 +511,17 @@ lemma read_bytes {mem : ℕ → ℕ} (hmem : ∀ a, mem a < 256) {x : MemAccess 
   rw [byteAt, (accessMsg_get x).2.2.2.2, e, load8_byte hmem _ hi]
 
 /-- **What a load resolves to.** A load resolved by a tree whose leaves are the memories' word
-accesses at word addresses below `2²⁹`, its reads returning the words of `mem`, is of width 1, 2, 4 or 8, at an
-address below `2³²`, and its value, in 32-bit limbs, is the bytes of `mem` from there. -/
+accesses at word addresses below `2³⁰`, its reads returning the words of `mem`, is of width 1, 2, 4 or 8, at an
+address below `2³³`, and its value, in 32-bit limbs, is the bytes of `mem` from there. -/
 theorem load_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a < 256)
     {q : Array (ZMod p)} {L : List (Array (ZMod p))} (ht : Tree q L)
     (hq0 : q[0]! = (MEMORY_LOAD_OP : ZMod p))
-    (hleaf : ∀ ℓ ∈ L, ∃ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 29 ∧
+    (hleaf : ∀ ℓ ∈ L, ∃ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 30 ∧
       ℓ = accessMsg (toBytes x) ∧ (x.write = false →
         (x.addr = INPUT_INTERNAL_BASE_ADDR → x.value.1.val < 2 ^ 32 ∧ x.value.2.val < 2 ^ 32) ∧
         (x.addr ≠ INPUT_INTERNAL_BASE_ADDR → x.value = split (load8 mem (8 * x.addr)))) ∧
       (x.write = true → x.addr ≠ INPUT_INTERNAL_BASE_ADDR)) :
-    ∃ w : ℕ, (w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) ∧ q[3]! = (w : ZMod p) ∧ q[1]!.val < 2 ^ 32 ∧
+    ∃ w : ℕ, (w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) ∧ q[3]! = (w : ZMod p) ∧ q[1]!.val < 2 ^ 33 ∧
       Canon q ∧ msgNum q = loadN (withFree mem (freeWord q[1]!.val w (msgNum q))) q[1]!.val w := by
   have hp2 : 2 < p := by omega
   have hF := free_word
@@ -539,7 +539,7 @@ theorem load_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a 
     · exact (read_bytes hmem ((hv hw).2 hb)).1
   obtain ⟨hshape, hcq, w, hw, h3, hz, hb⟩ := load_tree hp ht hq0 hL
   -- byte `j` of the load is the byte of `mem` at its address, outside the free input's word
-  have byte (j : ℕ) (hj : j < w) : ∃ a : ℕ, a < 2 ^ 32 ∧ q[1]! + (j : ZMod p) = (a : ZMod p) ∧
+  have byte (j : ℕ) (hj : j < w) : ∃ a : ℕ, a < 2 ^ 33 ∧ q[1]! + (j : ZMod p) = (a : ZMod p) ∧
       (¬ (FREE_INPUT_ADDR ≤ a ∧ a < FREE_INPUT_ADDR + 8) → byteAt q j = mem a) := by
     obtain ⟨ℓ, hℓ, i, hi, ea, eb⟩ := hb j hj
     obtain ⟨x, hx, rfl, hv, -⟩ := hleaf ℓ hℓ
@@ -586,24 +586,24 @@ lemma msgNum_of_bytes {m : Array (ZMod p)} (hc : Canon m) {f : ℕ → ℕ}
   exact bytesN_congr hf
 
 /-- **What a store resolves to.** A canonical store resolved by a tree whose leaves are Mem's word
-accesses at word addresses below `2²⁹`, with distinct addresses and steps, its reads returning the
-words of `mem`, is of width 1, 2, 4 or 8, at an address below `2³²`; each word it writes holds the
+accesses at word addresses below `2³⁰`, with distinct addresses and steps, its reads returning the
+words of `mem`, is of width 1, 2, 4 or 8, at an address below `2³³`; each word it writes holds the
 word of `mem` with the store's bytes written in (`storeN`); and a word it does not write is
 untouched by them. -/
 theorem store_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a < 256)
     {q : Array (ZMod p)} {L : List (Array (ZMod p))} (ht : Tree q L)
     (hq0 : q[0]! = (MEMORY_STORE_OP : ZMod p)) (hcq : Canon q)
-    (hleaf : ∀ ℓ ∈ L, ∃ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 29 ∧
+    (hleaf : ∀ ℓ ∈ L, ∃ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 30 ∧
       ℓ = accessMsg (toBytes x) ∧ (x.write = false →
         (x.addr = INPUT_INTERNAL_BASE_ADDR → x.value.1.val < 2 ^ 32 ∧ x.value.2.val < 2 ^ 32) ∧
         (x.addr ≠ INPUT_INTERNAL_BASE_ADDR → x.value = split (load8 mem (8 * x.addr)))) ∧
       (x.write = true → x.addr ≠ INPUT_INTERNAL_BASE_ADDR))
     (hnd : WriteKeys L) :
-    ∃ w : ℕ, (w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) ∧ q[3]! = (w : ZMod p) ∧ q[1]!.val < 2 ^ 32 ∧
-      (∀ ℓ ∈ L, ∀ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 29 → ℓ = accessMsg (toBytes x) →
+    ∃ w : ℕ, (w = 1 ∨ w = 2 ∨ w = 4 ∨ w = 8) ∧ q[3]! = (w : ZMod p) ∧ q[1]!.val < 2 ^ 33 ∧
+      (∀ ℓ ∈ L, ∀ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 30 → ℓ = accessMsg (toBytes x) →
         x.write = true →
         x.value = split (load8 (storeN mem q[1]!.val (msgNum q) w) (8 * x.addr))) ∧
-      (∀ n : ℕ, (∀ ℓ ∈ L, ∀ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 29 →
+      (∀ n : ℕ, (∀ ℓ ∈ L, ∀ x : MemAccess (ZMod p × ZMod p), x.addr < 2 ^ 30 →
         ℓ = accessMsg (toBytes x) → x.write = true → x.addr ≠ n) →
         load8 (storeN mem q[1]!.val (msgNum q) w) (8 * n) = load8 mem (8 * n)) := by
   have hp2 : 2 < p := by omega
@@ -624,7 +624,7 @@ theorem store_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a
     · simpa [Canon, accessMsg, toBytes] using (hv hw).1 hb
     · exact (read_bytes hmem ((hv hw).2 hb)).1
   -- the same message, the same word
-  have same_addr {x y : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 29) (hy : y.addr < 2 ^ 29)
+  have same_addr {x y : MemAccess (ZMod p × ZMod p)} (hx : x.addr < 2 ^ 30) (hy : y.addr < 2 ^ 30)
       (i j : ℕ) (hi : i < 8) (hj : j < 8)
       (h : (accessMsg (toBytes x))[1]! + (i : ZMod p) = (accessMsg (toBytes y))[1]! + (j : ZMod p)) :
       8 * x.addr + i = 8 * y.addr + j := by
@@ -661,7 +661,7 @@ theorem store_of_tree (hp : 2 ^ 40 < p) {mem : ℕ → ℕ} (hmem : ∀ a, mem a
       rw [show (8 : ZMod p) * x0.addr + i0 = ((8 * x0.addr + i0 : ℕ) : ZMod p) by push_cast; ring,
         ZMod.val_natCast_of_lt (by omega)]
     -- addresses near the store are numbers
-    have near (x : MemAccess (ZMod p × ZMod p)) (hx : x.addr < 2 ^ 29) (i j : ℕ) (hi : i < 8)
+    have near (x : MemAccess (ZMod p × ZMod p)) (hx : x.addr < 2 ^ 30) (i j : ℕ) (hi : i < 8)
         (hj : j < 8) : (accessMsg (toBytes x))[1]! + (i : ZMod p) = q[1]! + (j : ZMod p) ↔
           8 * x.addr + i = q[1]!.val + j := by
       have eq : q[1]! = ((q[1]!.val : ℕ) : ZMod p) := (ZMod.natCast_zmod_val _).symm
@@ -734,7 +734,7 @@ lemma accessMsgW_get (x : MemAccess (ZMod p × ZMod p)) (w : ZMod p) :
   all_goals simp [accessMsgW, msgNum, Canon]
 
 /-- **The run.** Let the Main segments of a proof, in order, be `rows`, and `input` bytes.
-Suppose the memories' accesses `Mall` are at word addresses below `2²⁹`, and some of them `A`,
+Suppose the memories' accesses `Mall` are at word addresses below `2³⁰`, and some of them `A`,
 those below step `2³⁹` among them, are a log from the memory the run on `input` starts with, once
 the writes are below that step; each access of a row is resolved by a tree in `T` (one per access)
 down to the memories' accesses, with no two writes among the leaves at the same address and step;
@@ -744,7 +744,7 @@ and after its `m · N` steps the run is at `END_PC_ADDR` with `c = 0`. -/
 theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
     (hT : m * N ≤ MAX_STEPS) (hp40 : 2 ^ 40 < p) (hin : ∀ a, input a < 256)
     {Mall A : List (MemAccess (ZMod p × ZMod p))}
-    (hAll : ∀ x ∈ Mall, x.addr < 2 ^ 29 ∧ x.step < p)
+    (hAll : ∀ x ∈ Mall, x.addr < 2 ^ 30 ∧ x.step < p)
     (hAM : ∀ x ∈ A, x ∈ Mall)
     (hMA : ∀ x ∈ Mall, x.step < 2 ^ 39 → x.addr ≠ INPUT_INTERNAL_BASE_ADDR → x ∈ A)
     (hfreeR : ∀ x ∈ Mall, x.addr = INPUT_INTERNAL_BASE_ADDR →
@@ -1132,7 +1132,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
       have leafReads (e : Array (ZMod p) × List (Array (ZMod p))) (he : e ∈ T)
           (y : MemAccess (ZMod p × ZMod p) × ZMod p) (hy : y ∈ rowAccessesW N (I (r / N)) (r % N))
           (hey : e.1 = accessMsgW y.1 y.2) : ∀ ℓ ∈ e.2, ∃ x : MemAccess (ZMod p × ZMod p),
-            x.addr < 2 ^ 29 ∧ ℓ = accessMsg (toBytes x) ∧ (x.write = false →
+            x.addr < 2 ^ 30 ∧ ℓ = accessMsg (toBytes x) ∧ (x.write = false →
               (x.addr = INPUT_INTERNAL_BASE_ADDR → x.value.1.val < 2 ^ 32 ∧
                 x.value.2.val < 2 ^ 32) ∧
               (x.addr ≠ INPUT_INTERNAL_BASE_ADDR → x.value = split (load8 (mem r) (8 * x.addr)))) ∧
@@ -1159,8 +1159,8 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
         have hW' : (bytesCVal (I (r / N)) (r % N)).val = w := by
           have : bytesCVal (I (r / N)) (r % N) = (w : ZMod p) := by rw [← h3, g3]
           rw [this, ZMod.val_natCast_of_lt (by omega)]
-        -- the row's accesses are at addresses below `2³²`
-        have hb : ∀ x ∈ rowAccesses N (I (r / N)) (r % N), x.addr < 2 ^ 32 := by
+        -- the row's accesses are at addresses below `2³³`
+        have hb : ∀ x ∈ rowAccesses N (I (r / N)) (r % N), x.addr < 2 ^ 33 := by
           intro x hx
           obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
           cases hyw : y.1.write
@@ -1170,7 +1170,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
               · rw [hyw] at h; exact absurd h (by simp)
               · rw [h, hyst_def]; simp [hstepVal r hr 2])
             rw [this]
-            show (addr2Val (I (r / N)) (r % N)).val < 2 ^ 32
+            show (addr2Val (I (r / N)) (r % N)).val < 2 ^ 33
             rw [← hA']; exact hA
         have hmem1 : mem (r + 1) = storeN (mem r) (addr2Val (I (r / N)) (r % N)).val
             (limbs (storeValueVal (I (r / N)) (r % N) 0) (storeValueVal (I (r / N)) (r % N) 1))
@@ -1210,7 +1210,7 @@ theorem run_of_rows (rows : Rows N prog publics m I) (hN : 0 < N) (hm : 0 < m)
           exact hno x0 (leafKept r hr x0 hx0 hl0 (wNotFree x0 hx0 hw0)) hw0 (ha0 ▸ hxa)
             ⟨w3 hw0, w2⟩
       · -- the row does not store: its memory stays
-        have hb : ∀ x ∈ rowAccesses N (I (r / N)) (r % N), x.addr < 2 ^ 32 := by
+        have hb : ∀ x ∈ rowAccesses N (I (r / N)) (r % N), x.addr < 2 ^ 33 := by
           intro x hx
           obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
           cases hyw : y.1.write
@@ -1689,9 +1689,9 @@ theorem ziskSystem_input (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
     ∃ input : ℕ → ℕ, (∀ b, input b < 256) ∧
       ∀ x ∈ inputAccesses w, x.addr ≠ INPUT_INTERNAL_BASE_ADDR →
         split (load8 (bootMem prog input) (8 * x.addr)) = x.value := by
-  have hpM24 : M * 2 ^ 24 + 2 ^ 34 < p := by
+  have hpM32 : M * 2 ^ 32 + 2 ^ 34 < p := by
     nlinarith
-  obtain ⟨hInpA, hInpV⟩ := ziskSystem_inputs N M hN hM prog hprog hpM24 publics w accepts
+  obtain ⟨hInpA, hInpV⟩ := ziskSystem_inputs N M hN hM prog hprog hpM32 publics w accepts
   -- the input: the value the reads return at each word, in bytes
   classical
   set word : ℕ → ℕ := fun a =>
@@ -1816,14 +1816,14 @@ lemma ziskSystem_ramAccess (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
   obtain ⟨hb', hr, -⟩ := ziskSystem_mem_bounds accepts inst hinst
   exact Mem.addr_le hpM34 hM (accepts.1 _ inst hinst) hb' hr i (List.mem_range.1 hi)
 
-/-- **The memories' accesses are at word addresses below `2²⁹`, at steps below `p`.** -/
+/-- **The memories' accesses are at word addresses below `2³⁰`, at steps below `p`.** -/
 theorem ziskSystem_accessBounds (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
     (accepts :
       (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment) :
-    ∀ x ∈ allAccesses w, x.addr < 2 ^ 29 ∧ x.step < p := by
+    ∀ x ∈ allAccesses w, x.addr < 2 ^ 30 ∧ x.step < p := by
   have hb := internal_addrs
   have hib := input_internal_addrs
-  have hpM24 : M * 2 ^ 24 + 2 ^ 34 < p := by
+  have hpM32 : M * 2 ^ 32 + 2 ^ 34 < p := by
     nlinarith
   intro x hx
   rcases List.mem_append.1 hx with hx | hx
@@ -1834,7 +1834,7 @@ theorem ziskSystem_accessBounds (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
       exact ⟨by omega, by simp only [Mem.access, Mem.stepVal]; exact ZMod.val_lt _⟩
     · obtain ⟨inst, -, hxi⟩ := List.mem_flatMap.1 h
       obtain ⟨i, -, rfl⟩ := List.mem_map.1 hxi
-      have := (ziskSystem_inputs N M hN hM prog hprog hpM24 publics w accepts).1 _ h
+      have := (ziskSystem_inputs N M hN hM prog hprog hpM32 publics w accepts).1 _ h
       exact ⟨by omega, by simp only [InputData.access]; exact ZMod.val_lt _⟩
   · obtain ⟨-, d, hd, hrom, wd, hwd, ha, -⟩ := ziskSystem_romReads accepts x hx
     obtain ⟨-, -, hreg, -⟩ := rowWord_facts hprog hd hwd
@@ -1848,7 +1848,7 @@ theorem ziskSystem_accessBounds (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
 read-write data at its address, at `MEMORY_INIT_STEP`: reads of the ROM's data have another
 operation. -/
 lemma dataWrite_fields (hprog : prog.Valid p) {x : MemAccess (ZMod p × ZMod p)}
-    (ha : x.addr < 2 ^ 29) (hs : x.step < p) {d : DataRow} (hd : d ∈ prog.data) {wd : ℕ × ℕ}
+    (ha : x.addr < 2 ^ 30) (hs : x.step < p) {d : DataRow} (hd : d ∈ prog.data) {wd : ℕ × ℕ}
     (hwd : wd ∈ d.words) (e : accessMsg (toBytes x) = d.wordMsg wd) :
     d.rom = false ∧ x.write = true ∧ 8 * x.addr = wd.1 ∧ x.step = MEMORY_INIT_STEP ∧
       x.value = split wd.2 := by
@@ -1995,13 +1995,13 @@ theorem ziskSystem_trees (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hpM : M * 2 ^ 
   · -- every write of the memories is a leaf of a Main tree, or a word of the RAM's data
     intro x hx hxw
     have hxR : x ∈ ramAccesses w := by
-      have hpM24 : M * 2 ^ 24 + 2 ^ 34 < p := by
+      have hpM32 : M * 2 ^ 32 + 2 ^ 34 < p := by
         nlinarith
       rcases List.mem_append.1 hx with hx | hx
       · rcases List.mem_append.1 hx with h | h
         · exact h
         · exact absurd hxw (by
-            rw [((ziskSystem_inputs N M hN hM prog hprog hpM24 publics w accepts).1 x h).1]; simp)
+            rw [((ziskSystem_inputs N M hN hM prog hprog hpM32 publics w accepts).1 x h).1]; simp)
       · exact absurd hxw (by rw [(ziskSystem_romReads accepts x hx).1]; simp)
     have hm : accessMsg (toBytes x) ∈ memMsgs w :=
       List.mem_append_left _ (List.mem_map_of_mem (List.mem_append_left _ hxR))
@@ -2097,10 +2097,10 @@ theorem ziskSystem_bootLog (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
   have hib := input_internal_addrs
   have hpM38 : M * 2 ^ 38 + 2 ^ 40 < p := by
     nlinarith
-  have hpM24 : M * 2 ^ 24 + 2 ^ 34 < p := by
+  have hpM32 : M * 2 ^ 32 + 2 ^ 34 < p := by
     nlinarith
   have hAll := ziskSystem_accessBounds hpM accepts
-  obtain ⟨hInpA, hInpV⟩ := ziskSystem_inputs N M hN hM prog hprog hpM24 publics w accepts
+  obtain ⟨hInpA, hInpV⟩ := ziskSystem_inputs N M hN hM prog hprog hpM32 publics w accepts
   -- a read of the ROM's region reads the word there, which the run starts with
   have hRdInit : ∀ x ∈ romDataReads w, x.write = false ∧ x.value = bootInit prog input x.addr ∧
       ROM_ADDR ≤ 8 * x.addr ∧ 8 * x.addr + 8 ≤ ROM_ADDR + ROM_SIZE := by
@@ -2290,14 +2290,14 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
   -- the accesses at the free input's word: InputData's reads, of 64-bit values
   have hfreeR : ∀ x ∈ allAccesses w, x.addr = INPUT_INTERNAL_BASE_ADDR →
       x.write = false ∧ x.value.1.val < 2 ^ 32 ∧ x.value.2.val < 2 ^ 32 := by
-    have hpM24 : M * 2 ^ 24 + 2 ^ 34 < p := by nlinarith
+    have hpM32 : M * 2 ^ 32 + 2 ^ 34 < p := by nlinarith
     have hib := input_internal_addrs
     intro x hx hxb
     rcases List.mem_append.1 hx with hx | hx
     · rcases List.mem_append.1 hx with h | h
       · have := (ziskSystem_ramAccess hpM accepts x h).1
         rw [hb.1] at this; rw [hib.1] at hxb; omega
-      · obtain ⟨hw, -, -, h0, h1⟩ := (ziskSystem_inputs N M hN hM prog hprog hpM24 publics w accepts).1 x h
+      · obtain ⟨hw, -, -, h0, h1⟩ := (ziskSystem_inputs N M hN hM prog hprog hpM32 publics w accepts).1 x h
         exact ⟨hw, h0, h1⟩
     · obtain ⟨-, d, hd, hrom, wd, hwd, ha, -⟩ := ziskSystem_romReads accepts x hx
       obtain ⟨-, -, hreg, -⟩ := rowWord_facts hprog hd hwd

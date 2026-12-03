@@ -743,12 +743,12 @@ lemma InputData.same_value {l : List (ℕ × (ZMod p × ZMod p))} (h : l.IsChain
     · exact absurd h hb
 
 /-- **The inputs.** In an accepted proof, with `M` rows per InputData instance and
-`M · 2²⁴ + 2³⁴ < p`, every read of InputData is a read, at a word of the inputs, of a value of two
+`M · 2³² + 2³⁴ < p`, every read of InputData is a read, at a word of the inputs, of a value of two
 32-bit limbs; and two reads at the same address, other than the region's first word, the free
 input, return the same value: the input there. -/
 theorem ziskSystem_inputs (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p)
-    (hpM : M * 2 ^ 24 + 2 ^ 34 < p) (publics : ℕ → ZMod p)
+    (hpM : M * 2 ^ 32 + 2 ^ 34 < p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hN hM prog hprog).system.Witness (ZMod p))
     (accepts :
       (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment) :

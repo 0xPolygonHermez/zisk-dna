@@ -578,18 +578,18 @@ theorem ziskSystem_resolve
     (fun q => q[2]!) O' hlenO hcl hst g (hG g hg) hs
 
 /-- **The memories' messages are word accesses.** Each is a load or a store of 8 bytes at a byte
-address `8 n` with `n < 2²⁹`. -/
+address `8 n` with `n < 2³⁰`. -/
 theorem ziskSystem_memLeaf (hpM : M * 2 ^ 38 + 2 ^ 34 < p)
     (accepts :
       (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment) :
     ∀ ℓ ∈ (memAccesses w).map (fun x => accessMsg (toBytes x)), LeafMsg ℓ ∧
       ∃ x : MemAccess (ZMod p × ZMod p),
-      x.addr < 2 ^ 29 ∧ ℓ = accessMsg (toBytes x) ∧ x ∈ memAccesses w := by
+      x.addr < 2 ^ 30 ∧ ℓ = accessMsg (toBytes x) ∧ x ∈ memAccesses w := by
   have hb := internal_addrs
   have hi := input_internal_addrs
   intro ℓ hℓ
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hℓ
-  have ha : x.addr < 2 ^ 29 := by
+  have ha : x.addr < 2 ^ 30 := by
     rcases List.mem_append.1 hx with hx' | hx'
     · obtain ⟨inst, hinst, hx'⟩ := List.mem_flatMap.1 hx'
       obtain ⟨i, hi', rfl⟩ := List.mem_map.1 hx'

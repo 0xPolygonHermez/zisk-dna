@@ -24,8 +24,8 @@ Where it deviates from ZisK:
 
 1. Our model is narrower, so some fields carry no information
 
-  - One region, ZisK's RAM: `base_address = 0xA000_0000` and `size_mb = 512`,
-    so word addresses from `0x1400_0000` to `0x17FF_FFFF`. The
+  - One region, ZisK's RAM: `base_address = 0xC000_0000` and `size_mb = 2048`,
+    so word addresses from `0x1800_0000` to `0x27FF_FFFF`. The
     continuation messages carry `base_address` to keep the regions' chains apart,
     and the chain starts at the region's first word.
   - The region checks (`distance_base`, `distance_end`) are ZisK's for a large region (`large_mem`,
@@ -114,8 +114,8 @@ def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES
 region. -/
 def INTERNAL_END_ADDR : ℕ := (BASE_ADDRESS + SIZE_MB * 1024 * 1024 - 1) / MEM_BYTES
 
-/-- The region is the RAM: the `2²⁶` words from `0x1400_0000`, the bytes from `0xA000_0000`. -/
-lemma internal_addrs : INTERNAL_BASE_ADDR = 0x1400_0000 ∧ INTERNAL_END_ADDR = 0x17FF_FFFF := by
+/-- The region is the RAM. -/
+lemma internal_addrs : INTERNAL_BASE_ADDR = 0x1800_0000 ∧ INTERNAL_END_ADDR = 0x27FF_FFFF := by
   decide
 
 namespace Mem

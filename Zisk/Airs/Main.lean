@@ -734,7 +734,7 @@ def RowReads {p : ℕ} (prog : Program) (inst : Instance (ZMod p)) (i : ℕ) : P
 
 /-- Row `i` loads what the memories and the registers hold, `memA` for `a` and `memB` for `b`: if it
 loads `a`, its limbs are 32-bit and stand for the word of the 8 bytes at its byte address in `memA`,
-and the same for `b` in `memB`; if it loads `b` indirectly, its address is a number below `2³²`, and
+and the same for `b` in `memB`; if it loads `b` indirectly, its address is a number below `2³³`, and
 `b` stands for the `ind_width` bytes there; and if it reads `a` or `b` from a register, its limbs
 are 32-bit and stand for the register's value in `regs`. -/
 def LoadsFrom {p : ℕ} (memA memB regs : ℕ → ℕ) (inst : Instance (ZMod p)) (i : ℕ) : Prop :=
@@ -743,7 +743,7 @@ def LoadsFrom {p : ℕ} (memA memB regs : ℕ → ℕ) (inst : Instance (ZMod p)
   (bSrcMemVal inst i = 1 → (bVal inst i 0).val < 2 ^ 32 ∧ (bVal inst i 1).val < 2 ^ 32 ∧
     limbs (bVal inst i 0) (bVal inst i 1) = load8 memB (bOffsetVal inst i).val) ∧
   (bSrcIndVal inst i = 1 → (bVal inst i 0).val < 2 ^ 32 ∧ (bVal inst i 1).val < 2 ^ 32 ∧
-    (addr1Val inst i).val < 2 ^ 32 ∧
+    (addr1Val inst i).val < 2 ^ 33 ∧
     limbs (bVal inst i 0) (bVal inst i 1) =
       loadN memB (addr1Val inst i).val (indWidthVal inst i).val) ∧
   (aSrcRegVal inst i = 1 → (aVal inst i 0).val < 2 ^ 32 ∧ (aVal inst i 1).val < 2 ^ 32 ∧
@@ -958,10 +958,10 @@ lemma operand_src {srcImm srcMem srcReg : Bool} {imm m rv : ℕ} (hp : 2 ^ 32 < 
     exact ⟨h0, h1, by simpa [hI, hM] using h⟩
 
 omit [Fact (2 ^ 36 < p)] in
-/-- An indirect address read as a number: if `offset + a` is, in the field, a number below `2³²`,
+/-- An indirect address read as a number: if `offset + a` is, in the field, a number below `2³³`,
 then it is that number, `a + offset` without wrapping. -/
 lemma indAddr_of_field (hp : 2 ^ 34 < p) {a X : ℕ} {off : ℤ} (ha : a < 2 ^ 32)
-    (hoff : off.natAbs < 2 ^ 32) (hX : X < 2 ^ 32)
+    (hoff : off.natAbs < 2 ^ 32) (hX : X < 2 ^ 33)
     (h : (off : ZMod p) + (a : ZMod p) = (X : ZMod p)) : indAddr a off = X := by
   have e := intCast_inj (p := p) (a := (a : ℤ) + off) (b := X) (by push_cast; linear_combination h)
     (by rw [abs_lt]; constructor <;> omega)

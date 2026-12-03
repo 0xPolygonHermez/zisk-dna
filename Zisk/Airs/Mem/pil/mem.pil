@@ -1,6 +1,6 @@
-// RAM: Mem(N: 2**22, RC: 2, bytes: 8, base_address: 0xA000_0000, size_mb: 512, immutable: 0, free_input_mem: 0, enable_flag: 1, large_mem: 1, dual_mem: 0, continuous_addresses: 0, lanes_x_row: 1)
+// RAM: Mem(N: 2**22, RC: 2, bytes: 8, base_address: 0xC000_0000, size_mb: 2048, immutable: 0, free_input_mem: 0, enable_flag: 1, large_mem: 1, dual_mem: 0, continuous_addresses: 0, lanes_x_row: 1)
 airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
-                const int base_address = 0xA000_0000, const int size_mb = 512, int immutable = 0,
+                const int base_address = 0xC000_0000, const int size_mb = 2048, int immutable = 0,
                 const int free_input_mem = 0, const expr enable_flag = 1, const int large_mem = 1,
                 const int dual_mem = 0, const int continuous_addresses = 0, const int lanes_x_row = 1) {
     const expr SEGMENT_L1 = get_L1();
