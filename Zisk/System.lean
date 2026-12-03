@@ -376,14 +376,16 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
     inputDataFormal M hM _ (channels_range _ _) (channels_range _ _) channels_memory
       channels_memoryContinuation (by have := (Fact.out : 2 ^ 36 < p); omega),
     romDataFormal M hM _ channels_memory channels_romDataContinuation
-      (by have := (Fact.out : 2 ^ 36 < p); omega) ]
+      (by have := (Fact.out : 2 ^ 36 < p); omega) ,
+    binaryAddHiFormal _ channels_operation (channels_range _ _) ]
   ranked := by
     simp only [List.forall_mem_cons]
     -- only the AIRs that prove operations need anything of the rank
     exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial,
       trivial, trivial, ziskRank_lt_op (rangeBusId_ne_op _ _), ziskRank_lt_op (by decide),
       ⟨ziskRank_lt_op (by decide), ziskRank_lt_op (rangeBusId_ne_op _ _)⟩, arithRanks_ziskRank,
-      trivial, trivial, trivial, trivial, trivial, trivial, trivial, by simp⟩
+      trivial, trivial, trivial, trivial, trivial, trivial, trivial,
+      ziskRank_lt_op (rangeBusId_ne_op _ _), by simp⟩
   arity := by
     simp [Air.RespectsArity, rangeTableFormal, rangeTableAir, binaryTableFormal, binaryTableAir,
       romFormal, romAir, Rom.proveRow, Rom.initWord, binaryAddFormal, binaryAddAir,
@@ -405,7 +407,8 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
       inputDataFormal, inputDataAir, InputData.proveRead, InputData.pullStart, InputData.pushEnd,
       InputData.rangeDelta, romDataFormal, romDataAir, RomData.proveAccess, RomData.pullStart,
       RomData.pushEnd, romDataContinuation,
-      or_imp, forall_and, forall_exists_index, and_imp]
+      or_imp, forall_and, forall_exists_index, and_imp, binaryAddHiFormal, binaryAddHiAir,
+      BinaryAddHi.padding, BinaryAddHi.proveAdd]
   normal _ := inferInstanceAs (Channel.toRaw _).Normal
   globalTerms := [Main.initialState, Main.finalState, Mem.memoryStart, InputData.inputStart,
       RomData.romDataStart] ++
@@ -443,17 +446,17 @@ def ziskSystem (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog : prog.Valid p) 
     -- operations use none of them, and those that use one count it
     intro a ha bus hbus hused
     simp only [List.flatMap_cons, List.flatMap_nil, rangeTableFormal, binaryTableFormal, romFormal,
-      binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
+      binaryAddHiFormal, binaryAddFormal, binaryFormal, binaryExtensionTableFormal, binaryExtensionFormal,
       arithTableFormal, arithRangeTableFormal, arithFormal, memFormal, mainFormal,
       dualRangeFormal, memAlignByteFormal, memAlignRomFormal, memAlignFormal, inputDataFormal,
       romDataFormal, List.nil_append, List.append_nil, List.cons_append, List.mem_cons,
       List.not_mem_nil, or_false] at ha hbus
     rcases hbus with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [rangeTableAir, binaryTableAir, romAir, Rom.proveRow, Rom.initWord, binaryAddAir,
-      BinaryAdd.proveAdd,
-      BinaryAdd.padding, binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding,
+      BinaryAdd.proveAdd, BinaryAdd.padding, binaryAddHiAir, BinaryAddHi.proveAdd, BinaryAddHi.padding,
+      binaryAir, Binary.lookupTable, Binary.proveOp, Binary.padding,
       binaryExtensionTableAir, binaryExtensionAir, BinaryExtension.lookupByte,
       BinaryExtension.rangeB0, BinaryExtension.proveOp, BinaryExtension.padding,
       BINARY_EXTENSION_TABLE_BUS_ID,
@@ -674,7 +677,7 @@ lemma ziskSystem_countedBuses_other (N M : ℕ) (hM : 0 < M) (prog : Program)
     (hk6 : k ≠ romDataIndex N M hM prog hprog) :
     ((ziskSystem (p := p) N M hM prog hprog).formal k).ledger.buses = [] := by
   obtain ⟨k, hk9⟩ := k
-  have hk9 : k < 22 := by simpa [FormalSystem.system, ziskSystem] using hk9
+  have hk9 : k < 23 := by simpa [FormalSystem.system, ziskSystem] using hk9
   interval_cases k
   all_goals first
     | exact absurd rfl hk
@@ -821,7 +824,7 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
   have hpub_ne (o : ℕ) (ho : o < 2 ^ 8) (hne : o ≠ OP_PUBOUT) : (o : ZMod p) ≠ OP_PUBOUT := by
     intro h
     exact hne (natCast_inj (by omega) (by simp [OP_PUBOUT]; omega) h)
-  have hk9 : k < 22 := by simpa [FormalSystem.system, ziskSystem] using hk
+  have hk9 : k < 23 := by simpa [FormalSystem.system, ziskSystem] using hk
   have hr : ∀ a b, ((5000 : ℕ) = rangeBusId a b) = False :=
     fun a b => eq_false fun h => rangeBusId_ne_operation a b h.symm
   interval_cases k
@@ -993,6 +996,15 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
     exact ⟨inst, hinst, j, hj, hsel.resolve_left hxmult, hop,
       by simp [limbs, aVal, ha0, ha1, val_natCast_of_lt (show i < p by omega)],
       by simp [publicOutput, bVal, hb0, hb1]⟩
+  · -- BinaryAddHi carries additions only
+    rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨22, hk⟩ : Fin _)] = binaryAddHiAir by
+      simp [FormalSystem.system, ziskSystem, binaryAddHiFormal]] at hx
+    have hadd := hpub_ne OP_ADD (by simp [OP_ADD]) (by simp [OP_ADD, OP_PUBOUT])
+    obtain ⟨t, ht, ⟨-, r, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
+    · simp only [binaryAddHiAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with rfl | rfl | rfl | rfl | rfl | rfl <;>
+        simp [BusTerm.eval, BinaryAddHi.proveAdd, BinaryAddHi.padding] at hxbus hm0 <;>
+        exact (hadd hm0).elim
 
 end Zisk
 
@@ -1050,7 +1062,7 @@ theorem ziskSystem_rom_instance (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog
         InputData.inputStart, RomData.romDataStart, publicOutputTerm, ROM_BUS_ID,
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, ROM_DATA_CONTINUATION_BUS_ID,
         OPERATION_BUS_ID] at hbbus
-  have hk9 : k < 22 := by simpa [FormalSystem.system, ziskSystem] using hk
+  have hk9 : k < 23 := by simpa [FormalSystem.system, ziskSystem] using hk
   have hr : ∀ a b, ((7890 : ℕ) = rangeBusId a b) = False :=
     fun a b => eq_false fun h => rangeBusId_ne_of_lt (by decide) a b h.symm
   interval_cases k
@@ -1087,6 +1099,7 @@ theorem ziskSystem_rom_instance (N M : ℕ) (hM : 0 < M) (prog : Program) (hprog
       MemAlign.readRom, MemAlign.access, MEMORY_ALIGN_ROM_BUS_ID, inputDataFormal, inputDataAir,
       InputData.proveRead, InputData.pullStart, InputData.pushEnd, InputData.rangeDelta,
       romDataFormal, romDataAir, RomData.proveAccess, RomData.pullStart, RomData.pushEnd,
+      binaryAddHiFormal, binaryAddHiAir, BinaryAddHi.proveAdd, BinaryAddHi.padding,
       binaryAddFormal, binaryAddAir, BinaryAdd.proveAdd, BinaryAdd.padding, binaryFormal, binaryAir,
       Binary.lookupTable, Binary.proveOp, Binary.padding, binaryExtensionFormal,
       binaryExtensionAir, BinaryExtension.lookupByte, BinaryExtension.rangeB0,

@@ -1,0 +1,25 @@
+// BinaryAddHi: BinaryAddHi(N: 2**22, lanes_x_row: 1, sh3add_x_row: 1)
+airtemplate BinaryAddHi(const int N = 2**22) {
+    col witness bits(32) a;
+    col witness bits(32) b;
+    col witness bits(16) c_chunks[2];
+    col witness bits(1) sel_b_hi_is_ff;
+    col witness bits(1) sel_sh3add;
+
+    const expr c = c_chunks[1] * 2 ** 16 + c_chunks[0];
+    range_check(expression: c_chunks[0], min: 0, max: 2**16 - 1);
+    range_check(expression: c_chunks[1], min: 0, max: 2**16 - 1);
+
+    // sel_b_hi_is_ff selects b high = 0xFFFF_FFFF. The low limb carries iff sel_b_hi_is_ff = 1,
+    // so: sel = 0 => a + b = c ; sel = 1 => a + b = c + 2^32.
+    (1 - sel_b_hi_is_ff) * (a + sel_sh3add * a * 7 + b - c_chunks[1] * 2 ** 16 - c_chunks[0]) === 0;
+    sel_b_hi_is_ff * (a + sel_sh3add * a * 7 + b - c_chunks[1] * 2 ** 16 - c_chunks[0] - 0x1_0000_0000) === 0;
+    sel_sh3add * (1 - sel_sh3add) === 0;
+    sel_b_hi_is_ff * (1 - sel_b_hi_is_ff) === 0;
+
+    proves_operation(op: OP_ADD + sel_sh3add * (OP_SH3ADD - OP_ADD),
+                     a: [a, 0], b: [b, sel_b_hi_is_ff * 0xFFFF_FFFF], c: [c, 0]);
+
+    airval padding_size;
+    assumes_padding_operation(op: OP_ADD, padding_size:);
+}

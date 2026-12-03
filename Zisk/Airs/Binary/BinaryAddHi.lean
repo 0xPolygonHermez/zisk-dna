@@ -133,7 +133,8 @@ theorem binaryAddHiAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
     have r : rowAt (2 ^ 22) i 0 = i := rowAt_zero hi
     have r' : rowAt 4194304 i 0 = i := rowAt_zero hi
     -- the row's constraint
-    have hrow : ∀ e ∈ binaryAddHiAir.constraints, e.eval (binaryAddHiAir.env publics inst) i = 0 :=
+    have hrow : ∀ e ∈ binaryAddHiAir.constraints,
+        e.eval (binaryAddHiAir.env publics inst) i = 0 :=
       fun e he => hc e he i hi
     simp only [binaryAddHiAir, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at hrow
     have e0 := hrow
@@ -153,7 +154,8 @@ theorem binaryAddHiAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval,
       Air.env, a, b, c, cChunks, r']
     intro _ ha hb
-    have := add32 (a := inst.witness 0 i) (b := inst.witness 1 i) (by linear_combination e0) (range 0 (by omega)) (range 1 (by omega)) ha hb
+    have := add32 (a := inst.witness 0 i) (b := inst.witness 1 i) (by linear_combination e0)
+      (range 0 (by omega)) (range 1 (by omega)) ha hb
     norm_num at this ⊢
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd : OP_ADD ∈ aluOps := by simp [aluOps]
