@@ -3,6 +3,7 @@ import PilLean.Security.System
 import PilLean.Std.RangeTable
 import Zisk.Airs.Binary.BinaryTable
 import Zisk.Airs.Binary.BinaryAdd
+import Zisk.Airs.Binary.BinaryAddHi
 import Zisk.Airs.Binary.Binary
 import Zisk.Airs.Binary.BinaryExtensionTable
 import Zisk.Airs.Binary.BinaryExtension
