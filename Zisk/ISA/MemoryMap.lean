@@ -32,4 +32,17 @@ def RAM_ADDR : ℕ := 0xA000_0000
 /-- The bytes of the RAM: 512 MB. -/
 def RAM_SIZE : ℕ := 0x2000_0000
 
+/-- The bytes of the stack, the first part of the RAM: 4 MB. -/
+def STACK_SIZE : ℕ := 0x40_0000
+
+/-- The first byte of the system area, after the stack: the registers' slots, the CSRs and the
+precompiles' parameters. -/
+def SYS_ADDR : ℕ := RAM_ADDR + STACK_SIZE
+
+/-- The bytes of the system area: 64 KB. -/
+def SYS_SIZE : ℕ := 0x1_0000
+
+/-- The first byte of the output, after the system area: the words a successful run publishes. -/
+def OUTPUT_ADDR : ℕ := SYS_ADDR + SYS_SIZE
+
 end Zisk
