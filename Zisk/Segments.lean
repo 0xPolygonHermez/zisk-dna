@@ -29,12 +29,13 @@ variable {p : ℕ} [Fact p.Prime] [Fact (2 ^ 36 < p)]
 
 /-! ## Main's Segments -/
 
-/-- `[k, 0, pc, c0, c1]`: segment `k` starts at `pc`, with result `(c0, c1)`. -/
-def segStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
-  #[(k : ZMod p), 0, b.1, b.2.1, b.2.2]
+/-- `[k, 0, step, pc, c0, c1]`: segment `k` starts at `step` and `pc`, with result `(c0, c1)`. -/
+def segStartMsg (k : ℕ) (b : ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
+  #[(k : ZMod p), 0, b.1, b.2.1, b.2.2.1, b.2.2.2]
 
-/-- `[0, 1, pc, c0, c1]`: the run ends at `pc`, with result `(c0, c1)`. -/
-def segEndMsg (b : ZMod p × ZMod p × ZMod p) : Array (ZMod p) := #[0, 1, b.1, b.2.1, b.2.2]
+/-- `[0, 1, step, pc, c0, c1]`: the run ends at `pc`, with result `(c0, c1)`; `step` is 0. -/
+def segEndMsg (b : ZMod p × ZMod p × ZMod p × ZMod p) : Array (ZMod p) :=
+  #[0, 1, b.1, b.2.1, b.2.2.1, b.2.2.2]
 
 /-- What a Main instance of an accepted proof establishes: its spec and its constraints, with the
 proof's public inputs. -/
@@ -48,8 +49,8 @@ lemma ziskSystem_main (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program) (hp
 
 /-- The segments of an accepted proof form one chain: its Main instances are numbered
 `0, …, n - 1`, one each; segment 0 starts at `BOOT_ADDR` with `c = 0`; each starts where the one
-before ended; and only the last one, `n - 1`, is the last, and ends at `END_PC_ADDR` with
-`c = 0`. -/
+before ended; only the last one, `n - 1`, is the last, and ends at `END_PC_ADDR` with `c = 0`; and
+segment `k` starts at step `k · N`. -/
 theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program)
     (hprog : prog.Valid p) (hN_max : N ≤ MAX_STEPS) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hN hM prog hprog).system.Witness (ZMod p))
@@ -68,7 +69,9 @@ theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Progra
       (∀ inst ∈ w.instances (mainIndex N M hN hM prog hprog),
         inst.airval 0 = 1 ↔ (inst.airval 1).val + 1 = n) ∧
       (∀ inst ∈ w.instances (mainIndex N M hN hM prog hprog), inst.airval 0 = 1 →
-        inst.airval 5 = (END_PC_ADDR : ZMod p) ∧ inst.airval 6 = 0 ∧ inst.airval 7 = 0) := by
+        inst.airval 5 = (END_PC_ADDR : ZMod p) ∧ inst.airval 6 = 0 ∧ inst.airval 7 = 0) ∧
+      (∀ inst ∈ w.instances (mainIndex N M hN hM prog hprog),
+        (inst.airval 125).val = (inst.airval 1).val * N) := by
   have hp := (Fact.out : 2 ^ 36 < p)
   set L := w.instances (mainIndex N M hN hM prog hprog) with hL
   -- every Main instance: its segment number is in range, and its last flag a boolean
@@ -99,11 +102,11 @@ theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Progra
   have epush : w.pushed publics MAIN_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hN hM prog hprog).formal k).ledgerPushes
         MAIN_CONTINUATION_BUS_ID publics) =
-      segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) ::
-        L.map fun inst => (pushEnd.eval ((mainAir N).env publics inst) 0).msg := by
+      segStartMsg 0 (0, (BOOT_ADDR : ZMod p), 0, 0) ::
+        L.map fun inst => ((pushEnd N).eval ((mainAir N).env publics inst) 0).msg := by
     have hg : pushesOn MAIN_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hN hM prog hprog).system.globalInteractions publics) =
-        [segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0)] := by
+        [segStartMsg 0 (0, (BOOT_ADDR : ZMod p), 0, 0)] := by
       simp [pushesOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
         Mem.memoryStart, InputData.inputStart, RomData.romDataStart, ROM_DATA_CONTINUATION_BUS_ID, publicOutputTerm, Main.regInit, MEMORY_BUS_ID, segStartMsg, System.globalEnv,
@@ -111,7 +114,7 @@ theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Progra
         MAIN_CONTINUATION_BUS_ID, MEMORY_CONTINUATION_BUS_ID, OPERATION_BUS_ID]
     have hl : ((ziskSystem (p := p) N M hN hM prog hprog).formal
         (mainIndex N M hN hM prog hprog)).ledgerPushes MAIN_CONTINUATION_BUS_ID publics =
-        fun inst => [(pushEnd.eval ((mainAir N).env publics inst) 0).msg] := by
+        fun inst => [((pushEnd N).eval ((mainAir N).env publics inst) 0).msg] := by
       funext inst
       simp [FormalAir.ledgerPushes, (ziskSystem_formal_main N M hN hM prog hprog).1,
         (ziskSystem_formal_main N M hN hM prog hprog).2.1, Main.pushes]
@@ -121,11 +124,11 @@ theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Progra
   have epull : w.pulled publics MAIN_CONTINUATION_BUS_ID (fun k =>
       ((ziskSystem (p := p) N M hN hM prog hprog).formal k).ledgerPulls
         MAIN_CONTINUATION_BUS_ID publics) =
-      segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) ::
+      segEndMsg (0, (END_PC_ADDR : ZMod p), 0, 0) ::
         L.map fun inst => (pullStart.eval ((mainAir N).env publics inst) 0).msg := by
     have hg : pullsOn MAIN_CONTINUATION_BUS_ID
         ((ziskSystem (p := p) N M hN hM prog hprog).system.globalInteractions publics) =
-        [segEndMsg ((END_PC_ADDR : ZMod p), 0, 0)] := by
+        [segEndMsg (0, (END_PC_ADDR : ZMod p), 0, 0)] := by
       simp [pullsOn, System.globalInteractions, FormalSystem.system, ziskSystem, List.filter_map,
         Function.comp_def, BusTerm.eval, BusKind.sign, Main.initialState, Main.finalState,
         Mem.memoryStart, InputData.inputStart, RomData.romDataStart, ROM_DATA_CONTINUATION_BUS_ID, publicOutputTerm, Main.regInit, MEMORY_BUS_ID, segEndMsg, System.globalEnv, one_ne,
@@ -141,9 +144,9 @@ theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Progra
     rfl
   -- on the continuation bus, every message is pushed as many times as it is pulled
   have hcount : ∀ m : Array (ZMod p),
-      (if segStartMsg 0 ((BOOT_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
-          L.countP (fun inst => (pushEnd.eval ((mainAir N).env publics inst) 0).msg = m) =
-        (if segEndMsg ((END_PC_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
+      (if segStartMsg 0 (0, (BOOT_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
+          L.countP (fun inst => ((pushEnd N).eval ((mainAir N).env publics inst) 0).msg = m) =
+        (if segEndMsg (0, (END_PC_ADDR : ZMod p), 0, 0) = m then 1 else 0) +
           L.countP (fun inst => (pullStart.eval ((mainAir N).env publics inst) 0).msg = m) := by
     intro m
     have h := ((ziskSystem_matched accepts (bus := MAIN_CONTINUATION_BUS_ID) (by simp)).1).count_eq m
@@ -152,51 +155,87 @@ theorem ziskSystem_segments (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Progra
     simp only [beq_iff_eq] at h
     omega
   -- the messages: injective, and starts are not ends
-  have hinj : ∀ k ≤ MAX_STEPS / N, ∀ k' ≤ MAX_STEPS / N, ∀ b b' : ZMod p × ZMod p × ZMod p,
+  have hinj : ∀ k ≤ MAX_STEPS / N, ∀ k' ≤ MAX_STEPS / N, ∀ b b' : ZMod p × ZMod p × ZMod p × ZMod p,
       segStartMsg k b = segStartMsg k' b' → k = k' ∧ b = b' := by
     intro k hk k' hk' b b' h
     simp only [segStartMsg, Array.mk.injEq, List.cons.injEq, and_true] at h
-    obtain ⟨h1, -, h3, h4, h5⟩ := h
-    exact ⟨natCast_inj (by omega) (by omega) h1, Prod.ext h3 (Prod.ext h4 h5)⟩
-  have hend_inj : ∀ b b' : ZMod p × ZMod p × ZMod p, segEndMsg b = segEndMsg b' → b = b' := by
+    obtain ⟨h1, -, h3, h4, h5, h6⟩ := h
+    exact ⟨natCast_inj (by omega) (by omega) h1, Prod.ext h3 (Prod.ext h4 (Prod.ext h5 h6))⟩
+  have hend_inj : ∀ b b' : ZMod p × ZMod p × ZMod p × ZMod p, segEndMsg b = segEndMsg b' →
+      b = b' := by
     intro b b' h
     simp only [segEndMsg, Array.mk.injEq, List.cons.injEq, and_true, true_and] at h
-    obtain ⟨h3, h4, h5⟩ := h
-    exact Prod.ext h3 (Prod.ext h4 h5)
-  have hne : ∀ k (b b' : ZMod p × ZMod p × ZMod p), segStartMsg k b ≠ segEndMsg b' := by
+    obtain ⟨h3, h4, h5, h6⟩ := h
+    exact Prod.ext h3 (Prod.ext h4 (Prod.ext h5 h6))
+  have hne : ∀ k (b b' : ZMod p × ZMod p × ZMod p × ZMod p), segStartMsg k b ≠ segEndMsg b' := by
     intro k b b' h
     simp only [segStartMsg, segEndMsg, Array.mk.injEq, List.cons.injEq] at h
     exact zero_ne_one h.2.1
   -- what each Main instance pulls and pushes
+  -- the step a segment starts at, and the one the next starts at
+  set S : Instance (ZMod p) → ZMod p := fun inst => inst.airval 125 with hS
   have hpull : ∀ inst ∈ L, (pullStart.eval ((mainAir N).env publics inst) 0).msg =
-      segStartMsg (inst.airval 1).val (inst.airval 2, inst.airval 3, inst.airval 4) := by
+      segStartMsg (inst.airval 1).val (S inst, inst.airval 2, inst.airval 3, inst.airval 4) := by
     intro inst _
-    simp [BusTerm.eval, pullStart, segStartMsg, segmentNumber, segmentInitialPc, segmentPreviousC]
-  have hpush : ∀ inst ∈ L, (pushEnd.eval ((mainAir N).env publics inst) 0).msg =
-      if decide (inst.airval 0 = 1) then segEndMsg (inst.airval 5, inst.airval 6, inst.airval 7)
-      else segStartMsg ((inst.airval 1).val + 1) (inst.airval 5, inst.airval 6, inst.airval 7) := by
+    simp [BusTerm.eval, pullStart, segStartMsg, segmentNumber, segmentInitialStep,
+      segmentInitialPc, segmentPreviousC, hS]
+  have hpush : ∀ inst ∈ L, ((pushEnd N).eval ((mainAir N).env publics inst) 0).msg =
+      if decide (inst.airval 0 = 1) then
+        segEndMsg ((S inst + (N : ZMod p)) * (1 - inst.airval 0), inst.airval 5, inst.airval 6, inst.airval 7)
+      else segStartMsg ((inst.airval 1).val + 1)
+        ((S inst + (N : ZMod p)) * (1 - inst.airval 0), inst.airval 5, inst.airval 6, inst.airval 7) := by
     intro inst hinst
     rcases hbool inst hinst with h0 | h0
-    · simp [BusTerm.eval, pushEnd, nextSegmentNumber, isLastSegment, segmentNumber,
-        segmentNextPc, segmentLastC, segStartMsg, h0]
-    · simp [BusTerm.eval, pushEnd, nextSegmentNumber, isLastSegment, segmentNumber,
-        segmentNextPc, segmentLastC, segEndMsg, h0]
+    · simp [BusTerm.eval, pushEnd, nextSegmentNumber, segmentNextStep, isLastSegment,
+        segmentNumber, segmentInitialStep, segmentNextPc, segmentLastC, segStartMsg, h0, hS]
+    · simp [BusTerm.eval, pushEnd, nextSegmentNumber, segmentNextStep, isLastSegment,
+        segmentNumber, segmentInitialStep, segmentNextPc, segmentLastC, segEndMsg, h0, hS]
   obtain ⟨n, hn0, hlt, hex, huniq, h0, hlink, hlast, hfin⟩ := chain_of_counts L (MAX_STEPS / N)
     (fun inst => (inst.airval 1).val) (fun inst => decide (inst.airval 0 = 1))
-    (fun inst => (inst.airval 2, inst.airval 3, inst.airval 4))
-    (fun inst => (inst.airval 5, inst.airval 6, inst.airval 7))
+    (fun inst => (S inst, inst.airval 2, inst.airval 3, inst.airval 4))
+    (fun inst => ((S inst + (N : ZMod p)) * (1 - inst.airval 0), inst.airval 5, inst.airval 6, inst.airval 7))
     segStartMsg segEndMsg
     (fun inst => (pullStart.eval ((mainAir N).env publics inst) 0).msg)
-    (fun inst => (pushEnd.eval ((mainAir N).env publics inst) 0).msg)
-    ((BOOT_ADDR : ZMod p), 0, 0) ((END_PC_ADDR : ZMod p), 0, 0)
+    (fun inst => ((pushEnd N).eval ((mainAir N).env publics inst) 0).msg)
+    (0, (BOOT_ADDR : ZMod p), 0, 0) (0, (END_PC_ADDR : ZMod p), 0, 0)
     hseg hinj hend_inj hne hpull hpush hcount
+  -- segment `k` starts at step `k · N`: segment 0 at 0, and each other `N` after the one before
+  have hstep : ∀ k, ∀ inst ∈ L, (inst.airval 1).val = k → S inst = ((k * N : ℕ) : ZMod p) := by
+    intro k
+    induction k with
+    | zero =>
+      intro inst hinst hs
+      simpa using (Prod.ext_iff.1 (h0 inst hinst hs)).1
+    | succ k ih =>
+      intro j hj hs
+      obtain ⟨i, hi, his⟩ := hex k (by have := hlt j hj; omega)
+      obtain ⟨hnl, e⟩ := hlink i hi j hj (by rw [hs, his])
+      have hi0 : i.airval 0 = 0 := by
+        rcases hbool i hi with h | h
+        · exact h
+        · simp [h] at hnl
+      have e1 := (Prod.ext_iff.1 e).1
+      simp only [hi0, sub_zero, mul_one] at e1
+      rw [e1, ih i hi his]
+      push_cast
+      ring
   refine ⟨n, hn0, hlt, hex, huniq, fun inst hinst hs => ?_, fun i hi j hj hs => ?_,
-    fun inst hinst => ?_, fun inst hinst hl => ?_⟩
-  · simpa [segStartMsg, Prod.ext_iff] using h0 inst hinst hs
-  · simpa [Prod.ext_iff] using (hlink i hi j hj hs).2
+    fun inst hinst => ?_, fun inst hinst hl => ?_, fun inst hinst => ?_⟩
+  · simpa [segStartMsg, Prod.ext_iff] using (Prod.ext_iff.1 (h0 inst hinst hs)).2
+  · simpa [Prod.ext_iff] using (Prod.ext_iff.1 (hlink i hi j hj hs).2).2
   · simpa using hlast inst hinst
   · have := hfin inst hinst (by simpa using hl)
-    simpa [Prod.ext_iff] using this
+    simpa [Prod.ext_iff] using (Prod.ext_iff.1 this).2
+  · -- the step is a number: `k · N ≤ MAX_STEPS < p`
+    have hk := hseg inst hinst
+    have hkN : (inst.airval 1).val * N < p := by
+      have h1 : ((inst.airval 1).val + 1) * N ≤ MAX_STEPS / N * N := Nat.mul_le_mul_right N hk
+      have h2 := Nat.div_mul_le_self MAX_STEPS N
+      have : (inst.airval 1).val * N < MAX_STEPS := by rw [Nat.add_mul, one_mul] at h1; omega
+      simp only [MAX_STEPS, MAX_STEP_BITS] at this ⊢
+      omega
+    show (S inst).val = _
+    rw [hstep _ inst hinst rfl, ZMod.val_natCast_of_lt hkN]
 
 /-! ## The Segments of a Memory Region
 

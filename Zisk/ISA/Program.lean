@@ -104,8 +104,12 @@ structure Instr.Valid (ins : Instr) : Prop where
   aImm : ins.aImm < 2 ^ 64
   /-- The immediate of `b` is a 64-bit value. -/
   bImm : ins.bImm < 2 ^ 64
-  /-- The address a direct store writes to is below `2³²`. -/
-  storeOffset : ins.storeOffset < 2 ^ 32
+  /-- The address a direct store writes to is below `2³³`. -/
+  storeOffset : ins.storeOffset < 2 ^ 33
+  /-- The address `a` is read from is below `2³³`. -/
+  aMem : ins.aSrcMem = true → ins.aImm < 2 ^ 33
+  /-- The address `b` is read from is below `2³³`. -/
+  bMem : ins.bSrcMem = true → ins.bImm < 2 ^ 33
   /-- `a` comes from an immediate or from memory, not both. -/
   aSrc : ins.aSrcImm = true → ins.aSrcMem = false
   /-- `b` comes from an immediate or from memory, not both. -/

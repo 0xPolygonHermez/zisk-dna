@@ -39,26 +39,26 @@ def pointMsg (R : ℕ) (pt : ℕ × (ZMod p × ZMod p)) : Array (ZMod p) :=
   regPoint (R : ZMod p) (pt.1 : ZMod p) pt.2.1 pt.2.2
 
 /-- The read of `a` from a register on row `j`, as a link with its register. -/
-def aLink (N : ℕ) (inst : Instance (ZMod p)) (j : ℕ) : ℕ × Link (ZMod p × ZMod p) :=
-  ((aOffsetVal inst j).val, ⟨memStepVal N inst j 0, (aRegPrevVal inst j).val,
+def aLink (inst : Instance (ZMod p)) (j : ℕ) : ℕ × Link (ZMod p × ZMod p) :=
+  ((aOffsetVal inst j).val, ⟨memStepVal inst j 0, (aRegPrevVal inst j).val,
     (aVal inst j 0, aVal inst j 1), (aVal inst j 0, aVal inst j 1)⟩)
 
 /-- The read of `b` from a register on row `j`, as a link with its register. -/
-def bLink (N : ℕ) (inst : Instance (ZMod p)) (j : ℕ) : ℕ × Link (ZMod p × ZMod p) :=
-  ((bOffsetVal inst j).val, ⟨memStepVal N inst j 1, (bRegPrevVal inst j).val,
+def bLink (inst : Instance (ZMod p)) (j : ℕ) : ℕ × Link (ZMod p × ZMod p) :=
+  ((bOffsetVal inst j).val, ⟨memStepVal inst j 1, (bRegPrevVal inst j).val,
     (bVal inst j 0, bVal inst j 1), (bVal inst j 0, bVal inst j 1)⟩)
 
 /-- The store to a register on row `j`, as a link with its register. -/
-def sLink (N : ℕ) (inst : Instance (ZMod p)) (j : ℕ) : ℕ × Link (ZMod p × ZMod p) :=
-  ((storeOffsetVal inst j).val, ⟨memStepVal N inst j 2, (storeRegPrevVal inst j).val,
+def sLink (inst : Instance (ZMod p)) (j : ℕ) : ℕ × Link (ZMod p × ZMod p) :=
+  ((storeOffsetVal inst j).val, ⟨memStepVal inst j 2, (storeRegPrevVal inst j).val,
     (storeRegPrevValueVal inst j 0, storeRegPrevValueVal inst j 1),
     (storeValueVal inst j 0, storeValueVal inst j 1)⟩)
 
 /-- The accesses of row `j` to its registers, as links, each with its register. -/
-def rowLinks (N : ℕ) (inst : Instance (ZMod p)) (j : ℕ) : List (ℕ × Link (ZMod p × ZMod p)) :=
-  (if aSrcRegVal inst j = 1 then [aLink N inst j] else []) ++
-  (if bSrcRegVal inst j = 1 then [bLink N inst j] else []) ++
-  (if storeRegVal inst j = 1 then [sLink N inst j] else [])
+def rowLinks (inst : Instance (ZMod p)) (j : ℕ) : List (ℕ × Link (ZMod p × ZMod p)) :=
+  (if aSrcRegVal inst j = 1 then [aLink inst j] else []) ++
+  (if bSrcRegVal inst j = 1 then [bLink inst j] else []) ++
+  (if storeRegVal inst j = 1 then [sLink inst j] else [])
 
 /-- The last value of the register `r + 1` in the segment, `last_reg_value[r]`. -/
 def lastValue (inst : Instance (ZMod p)) (r : ℕ) : ZMod p × ZMod p :=
@@ -77,7 +77,7 @@ def flushPoints (inst : Instance (ZMod p)) : List (ℕ × (ℕ × (ZMod p × ZMo
 /-- The links of a segment: its rows' accesses to registers, then its flush, but in the last
 segment. -/
 def instLinks (N : ℕ) (inst : Instance (ZMod p)) : List (ℕ × Link (ZMod p × ZMod p)) :=
-  (List.range N).flatMap (rowLinks N inst) ++ flushLinks N inst
+  (List.range N).flatMap (rowLinks inst) ++ flushLinks N inst
 
 omit [Fact (2 ^ 36 < p)] in
 /-- What a segment pulls of its registers are its links' points. -/
@@ -113,15 +113,15 @@ omit [Fact (2 ^ 36 < p)] in
 /-- The links of the segments are those of their rows and of their flushes. -/
 lemma mem_allLinks {N m : ℕ} {I : ℕ → Instance (ZMod p)} {x : ℕ × Link (ZMod p × ZMod p)} :
     x ∈ allLinks N m I ↔
-      ∃ s < m, (∃ j < N, x ∈ rowLinks N (I s) j) ∨ x ∈ flushLinks N (I s) := by
+      ∃ s < m, (∃ j < N, x ∈ rowLinks (I s) j) ∨ x ∈ flushLinks N (I s) := by
   simp [allLinks, instLinks]
 
 omit [Fact (2 ^ 36 < p)] in
 /-- The links of a row: the reads of `a` and `b` and the store, those it makes. -/
-lemma mem_rowLinks {N : ℕ} {inst : Instance (ZMod p)} {j : ℕ} {x : ℕ × Link (ZMod p × ZMod p)} :
-    x ∈ rowLinks N inst j ↔ (aSrcRegVal inst j = 1 ∧ x = aLink N inst j) ∨
-      (bSrcRegVal inst j = 1 ∧ x = bLink N inst j) ∨
-      (storeRegVal inst j = 1 ∧ x = sLink N inst j) := by
+lemma mem_rowLinks {inst : Instance (ZMod p)} {j : ℕ} {x : ℕ × Link (ZMod p × ZMod p)} :
+    x ∈ rowLinks inst j ↔ (aSrcRegVal inst j = 1 ∧ x = aLink inst j) ∨
+      (bSrcRegVal inst j = 1 ∧ x = bLink inst j) ∨
+      (storeRegVal inst j = 1 ∧ x = sLink inst j) := by
   simp only [rowLinks, List.mem_append]
   split_ifs <;> simp_all [or_assoc]
 
@@ -159,13 +159,13 @@ lemma regKeys {prog : Program} {inst : Instance (ZMod p)} {j : ℕ} (hr : RowRea
     · rw [e] at hx; simp at hx
     · rfl
   refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
-  · obtain ⟨-, -, h1, h2⟩ := hv.aReg (flag h hAR)
-    rw [hA, val_natCast_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  · obtain ⟨hI, -, h1, h2⟩ := hv.aReg (flag h hAR)
+    simp only [hA, Instr.aOffset0, hI, Bool.false_eq_true, ite_false]
+    rw [val_natCast_of_lt (by omega)]
     exact ⟨h1, h2⟩
-  · obtain ⟨-, -, hi, h1, h2⟩ := hv.bReg (flag h hBR)
-    rw [hB, Instr.bOffset0, ite_eq_right (by simp [hi]), Int.cast_natCast,
-      val_natCast_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega)]
+  · obtain ⟨hI, -, hi, h1, h2⟩ := hv.bReg (flag h hBR)
+    simp only [hB, Instr.bOffset0, hi, hI, Bool.false_eq_true, ite_false, Int.cast_natCast]
+    rw [val_natCast_of_lt (by omega)]
     exact ⟨h1, h2⟩
   · obtain ⟨-, hi, h1, h2⟩ := hv.storeRegKind (flag h hSR)
     rw [hS, Instr.storeOffset0, ite_eq_right (by simp [hi]), Int.cast_natCast,
@@ -251,7 +251,7 @@ theorem ziskSystem_regs (hp : 2 ^ 40 < p)
     {m : ℕ} {I : ℕ → Instance (ZMod p)} (hm : 0 < m)
     (hperm : (w.instances (mainIndex N M hN hM prog hprog)).Perm ((List.range m).map I))
     (hspec : ∀ s < m, MainSpec N prog publics (I s))
-    (hseg : ∀ s < m, ((I s).airval 1).val = s)
+    (hinit : ∀ s < m, ((I s).airval 125).val = s * N)
     (hlast : ∀ s < m, (I s).airval 0 = if s + 1 = m then 1 else 0)
     (hT : m * N ≤ MAX_STEPS) :
     ∃ val : ℕ → ℕ → ZMod p × ZMod p, (∀ R, val R 1 = (0, 0)) ∧
@@ -260,10 +260,10 @@ theorem ziskSystem_regs (hp : 2 ^ 40 < p)
   set L := allLinks N m I with hL
   -- the steps of the rows and of the flushes
   have hms (s : ℕ) (hs : s < m) (j k : ℕ) :
-      memStepVal N (I s) j k = 1 + 4 * (s * N + j) + k := by
-    simp [memStepVal, hseg s hs]
+      memStepVal (I s) j k = 1 + 4 * (s * N + j) + k := by
+    simp [memStepVal, hinit s hs]
   have hfs (s : ℕ) (hs : s < m) : flushStepVal N (I s) = 4 * (s * N + N) := by
-    simp [flushStepVal, hseg s hs]
+    simp [flushStepVal, hinit s hs]
   have hrow (s : ℕ) (hs : s < m) (j : ℕ) (hj : j < N) : s * N + j < m * N := by
     have := Nat.mul_le_mul_right N (show s + 1 ≤ m by omega)
     rw [Nat.add_mul, one_mul] at this
@@ -277,8 +277,8 @@ theorem ziskSystem_regs (hp : 2 ^ 40 < p)
     · have hsj := hrow s hs j hj
       obtain ⟨kA, kB, kS⟩ := regKeys ((hspec s hs).reads j hj) (by omega)
       obtain ⟨bA, bB, bS⟩ := (hspec s hs).regBefore j hj
-      have back {F : ZMod p} {k : ℕ} (h : Before (memStepVal N (I s) j k : ZMod p) F) :
-          ∃ d < 2 ^ 24, (memStepVal N (I s) j k : ZMod p) = ((F.val + d + 1 : ℕ) : ZMod p) := by
+      have back {F : ZMod p} {k : ℕ} (h : Before (memStepVal (I s) j k : ZMod p) F) :
+          ∃ d < 2 ^ 24, (memStepVal (I s) j k : ZMod p) = ((F.val + d + 1 : ℕ) : ZMod p) := by
         obtain ⟨d, hd, e⟩ := h
         exact ⟨d, hd, by rw [e]; push_cast; rw [ZMod.natCast_zmod_val]⟩
       rcases mem_rowLinks.1 hx with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
@@ -371,18 +371,18 @@ theorem ziskSystem_regs (hp : 2 ^ 40 < p)
   have hj : j < N := Nat.mod_lt t hN'
   have hs : s < m := Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht)
   have hts : t = s * N + j := by rw [hsdef, hjdef, Nat.mul_comm]; exact (Nat.div_add_mod t N).symm
-  have hstep (k : ℕ) : memStepVal N (I s) j k = 4 * t + 1 + k := by rw [hms s hs]; omega
-  have rowIn (x : ℕ × Link (ZMod p × ZMod p)) (h : x ∈ rowLinks N (I s) j) : x ∈ L :=
+  have hstep (k : ℕ) : memStepVal (I s) j k = 4 * t + 1 + k := by rw [hms s hs]; omega
+  have rowIn (x : ℕ × Link (ZMod p × ZMod p)) (h : x ∈ rowLinks (I s) j) : x ∈ L :=
     mem_allLinks.2 ⟨s, hs, .inl ⟨j, hj, h⟩⟩
   -- the links at the steps of row `t`: its own, and the flush after it
   have atStep : ∀ x ∈ L, ∀ k < 4, x.2.step = 4 * t + 1 + k →
-      (k = 0 ∧ aSrcRegVal (I s) j = 1 ∧ x = aLink N (I s) j) ∨
-      (k = 1 ∧ bSrcRegVal (I s) j = 1 ∧ x = bLink N (I s) j) ∨
-      (k = 2 ∧ storeRegVal (I s) j = 1 ∧ x = sLink N (I s) j) ∨ x.2.after = x.2.before := by
+      (k = 0 ∧ aSrcRegVal (I s) j = 1 ∧ x = aLink (I s) j) ∨
+      (k = 1 ∧ bSrcRegVal (I s) j = 1 ∧ x = bLink (I s) j) ∨
+      (k = 2 ∧ storeRegVal (I s) j = 1 ∧ x = sLink (I s) j) ∨ x.2.after = x.2.before := by
     intro x hx k hk hxs
     obtain ⟨s', hs', ⟨j', hj', hx⟩ | hx⟩ := mem_allLinks.1 hx
     · -- a row's link: at its step, it is row `t`'s
-      have same (k' : ℕ) (hk' : k' < 3) (e : memStepVal N (I s') j' k' = 4 * t + 1 + k) :
+      have same (k' : ℕ) (hk' : k' < 3) (e : memStepVal (I s') j' k' = 4 * t + 1 + k) :
           s' = s ∧ j' = j ∧ k' = k := by
         rw [hms s' hs'] at e
         have ht' : s' * N + j' = t := by omega

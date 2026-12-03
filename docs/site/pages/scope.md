@@ -6,10 +6,11 @@
 
 | Area | In ZisK | In our model |
 |---|---|---|
-| Main | Several instructions per row (`lanes_x_row: 4`), `is_precompiled` | No lanes: one instruction per row; no `is_precompiled` |
+| Main | Several instructions per row (`lanes_x_row: 4`); precompiles, marked by `is_precompiled` | No lanes: one instruction per row; `is_precompiled` always 0 |
+| Operation bus | 11 fields: the last three, `main_step`, `extended_arg` and `extra_args`, set only by precompiles | The first 8 |
 | Memory regions | The RAM with `dual_mem` and lanes; `RomData` with lanes; `InputData` and `RomData` enabled by proof values (`enable_input_data`, `enable_rom_data`) | No dual mode or lanes; `InputData` and `RomData` always enabled |
 | Mem details | Reads can share a step with the access before them | Every access needs a strictly later step |
-| Variants | Read-only and write-only `MemAlignByte`, “Large” instances, `BinaryAddHi`, the lanes of `Binary` and `BinaryAdd`, `FrequentOps` virtual tables | Not modelled |
+| Variants | Read-only and write-only `MemAlignByte`, “Large” instances, `BinaryAddHi`, the lanes of `Binary`, `BinaryAdd` and `BinaryExtension`, `BinaryAdd`'s SH3ADD, `FrequentOps` virtual tables | Not modelled |
 | Precompiles | `BigIntAdd`, `ArithEq` and `ArithEq384` (256-bit arithmetic, secp256k1, BN254), `TwistedEdwards`, `Keccakf`, `Sha256f`, `Poseidon` and `Poseidon2`, `Blake2` and `Blake3`, the DMA family, `JumpDest` (EVM) | None |
 
 ## Gaps in the Framework

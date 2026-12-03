@@ -225,8 +225,8 @@ lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) (v : �
 memory, directly or indirectly. -/
 def readsInput (prog : Program) (s : NState) : Bool :=
   let ins := prog.atNat s.pc
-  (!ins.aSrcImm && ins.aSrcMem && hitsInput (ins.aImm % 2 ^ 32) 8) ||
-  (!ins.bSrcImm && ins.bSrcMem && hitsInput (ins.bImm % 2 ^ 32) 8) ||
+  (!ins.aSrcImm && ins.aSrcMem && hitsInput ins.aImm 8) ||
+  (!ins.bSrcImm && ins.bSrcMem && hitsInput ins.bImm 8) ||
   (!ins.bSrcImm && !ins.bSrcMem && ins.bSrcInd &&
     hitsInput (indAddr (ins.srcA s.c (memGet s.mem) (regGet s.regs)) ins.bIndOffset) ins.indWidth)
 
@@ -396,7 +396,7 @@ def inInput (x w : ℕ) : Bool :=
 immediate index, an immediate or a word of the input data's region. -/
 def Instr.pubStatic (ins : Instr) : Bool :=
   !(ins.external && decide (ins.op = OP_PUBOUT)) ||
-    (ins.aSrcImm && (ins.bSrcImm || (ins.bSrcMem && inInput (ins.bImm % 2 ^ 32) 8)))
+    (ins.aSrcImm && (ins.bSrcImm || (ins.bSrcMem && inInput ins.bImm 8)))
 
 /-- Whether the instruction never stores into the input data's region: no indirect store, and a
 direct one outside it. -/
@@ -406,7 +406,7 @@ def Instr.keepsInput (ins : Instr) : Bool :=
 /-- The value a `PUBOUT` known before the run writes, on the input `input`: its immediate, or the
 word of the input at its address. -/
 def Instr.pubValue (ins : Instr) (input : ℕ → ℕ) : ℕ :=
-  if ins.bSrcImm then ins.bImm else load8 (inputMem input) (ins.bImm % 2 ^ 32)
+  if ins.bSrcImm then ins.bImm else load8 (inputMem input) ins.bImm
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The instruction at an address is one of the program's, or the one programs fall back to. -/
@@ -526,7 +526,8 @@ def Instr.validB (ins : Instr) : Bool :=
   (!ins.external || decide (ins.op ∈ instructionOps)) &&
     (ins.external || decide (ins.op ∈ mainOps)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
-    decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
+    decide (ins.storeOffset < 2 ^ 33) && (!ins.aSrcMem || decide (ins.aImm < 2 ^ 33)) &&
+    (!ins.bSrcMem || decide (ins.bImm < 2 ^ 33)) && (!ins.aSrcImm || !ins.aSrcMem) &&
     (!ins.bSrcImm || !ins.bSrcMem) && (!ins.bSrcInd || (!ins.bSrcImm && !ins.bSrcMem)) &&
     (!ins.storeInd || !ins.storeMem) &&
     (!(ins.bSrcInd || ins.storeInd) || decide (ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8)) &&
@@ -541,15 +542,22 @@ def Instr.validB (ins : Instr) : Bool :=
 /-- An instruction whose check passes is valid. -/
 lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
   simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩,
-    h14⟩, h15⟩, h16⟩ := h
-  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun hi => ?_,
-    fun hs => ?_, fun hw => ?_, h11, h12, fun hr => ?_, fun hr => ?_, fun hr => ?_, fun hm => ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hA⟩, hB⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩,
+    h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩ := h
+  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun ha => ?_,
+    fun hb => ?_, fun hi => ?_, fun hs => ?_, fun hw => ?_, h11, h12, fun hr => ?_, fun hr => ?_,
+    fun hr => ?_, fun hm => ?_⟩
   · rcases h1 with h | h
     · simp [he] at h
     · exact h
   · rcases h2 with h | h
     · simp [he] at h
+    · exact h
+  · rcases hA with h | h
+    · simp [ha] at h
+    · exact h
+  · rcases hB with h | h
+    · simp [hb] at h
     · exact h
   · rcases h6 with h | h
     · simp [ha] at h

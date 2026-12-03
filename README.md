@@ -135,8 +135,9 @@ what it can skip.
 | [LeanRV64D](https://github.com/hecmas/sail-riscv-zisk-lean) | `hecmas/sail-riscv-zisk-lean:a7360d2` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean on ZisK's profile |
 | [RISCV](https://github.com/hecmas/riscv-lean/tree/zisk-lean-4.36) | `hecmas/riscv-lean:b7e6437` | [riscv-lean](https://github.com/opencompl/riscv-lean), the hand-polished RISC-V model, proven equivalent to the official one |
 | [Sail](https://github.com/rems-project/lean-sail) | `rems-project/lean-sail:v10` | [Sail](https://github.com/rems-project/sail)'s Lean library, which the generated model imports |
+| [ZisK](https://github.com/0xPolygonHermez/zisk/releases/tag/v1.5.0) | `0xPolygonHermez/zisk:v1.5.0` | Not a Lake dependency: the ZisK the model follows |
 
-All are on the same Lean. Moving to another Lean means Mathlib's tag for it, sail-riscv-zisk-lean
+All the Lake dependencies are on the same Lean. Moving to another Lean means Mathlib's tag for it, sail-riscv-zisk-lean
 rebuilt on it (see its README), and the riscv-lean fork with it.
 
 ## Credits

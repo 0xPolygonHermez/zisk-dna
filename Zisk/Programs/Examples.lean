@@ -384,10 +384,8 @@ theorem echoProg_outputs (N M : ℕ) (hN : 0 < N) (hN_max : N ≤ MAX_STEPS)
     decide
   -- a word of the input, read from its region
   have word (k : ℕ) (hk : k = 8 ∨ k = 16) :
-      load8 (inputMem input) ((INPUT_ADDR + k) % 2 ^ 32) = load8 input (INPUT_ADDR + k) := by
-    rcases hk with rfl | rfl
-    · rw [Nat.mod_eq_of_lt (by decide)]; exact load8_inputMem (by decide)
-    · rw [Nat.mod_eq_of_lt (by decide)]; exact load8_inputMem (by decide)
+      load8 (inputMem input) (INPUT_ADDR + k) = load8 input (INPUT_ADDR + k) := by
+    rcases hk with rfl | rfl <;> exact load8_inputMem (by decide)
   refine ⟨input, hin, ?_, ?_, fun i hi2 hi => ?_⟩
   · obtain ⟨r, hr, he, hop, ha, hv⟩ := h 0 (by decide)
     obtain ⟨hb, hb'⟩ := h0 r hr he hop ha

@@ -62,9 +62,9 @@ Over `ZMod p` for a prime `p > 2³⁶`, the system is:
   `MemAlign`, with its ROM, which proves accesses of 1, 2, 4 or 8 bytes at any byte, from the one or
   two words they touch. Both relay on the memory bus: each op pushes an access and pulls the words
   it reads and writes, so ops may feed each other (`Zisk.Airs.Mem.Relays`).
-* Two global terms on Main's continuation bus: the initial state `[0, 0, BOOT_ADDR, 0, 0]`, the
-  run at `BOOT_ADDR` with `c = 0`, and the final state `[0, 1, END_PC_ADDR, 0, 0]`, the run
-  ended at `END_PC_ADDR` with `c = 0`.
+* Two global terms on Main's continuation bus: the initial state `[0, 0, 0, BOOT_ADDR, 0, 0]`, the
+  run at step 0 and `BOOT_ADDR` with `c = 0`, and the final state `[0, 1, 0, END_PC_ADDR, 0, 0]`,
+  the run ended at `END_PC_ADDR` with `c = 0`.
 * Two global terms on the memory continuation bus, one per region,
   `[base_address, 0, 1, internal_base_address, 0, 0, 0]`: the RAM's log starts empty, and the
   input's reads start at its first word, whose value is 0.

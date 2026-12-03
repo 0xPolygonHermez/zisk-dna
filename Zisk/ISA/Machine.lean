@@ -143,7 +143,7 @@ def State.boot (prog : Program) (input : ℕ → ℕ) : State p :=
 
 /-- The source of operand `a`. -/
 def Instr.srcA (ins : Instr) (c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
-  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem (ins.aImm % 2 ^ 32)
+  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem ins.aImm
   else if ins.aSrcReg then regs ins.aImm else c
 
 /-- The byte address `a + offset` of an indirect access, from the operand `a`. -/
@@ -151,7 +151,7 @@ def indAddr (a : ℕ) (offset : ℤ) : ℕ := ((a : ℤ) + offset).toNat
 
 /-- The source of operand `b`. -/
 def Instr.srcB (ins : Instr) (a c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
-  if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem (ins.bImm % 2 ^ 32)
+  if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem ins.bImm
   else if ins.bSrcReg then regs ins.bImm
   else if ins.bSrcInd then loadN mem (indAddr a ins.bIndOffset) ins.indWidth else c
 
