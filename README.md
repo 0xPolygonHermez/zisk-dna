@@ -132,8 +132,8 @@ what it can skip.
 |---|---|---|
 | [Lean4](https://github.com/leanprover/lean4) | `leanprover/lean4:v4.36.0` (`lean-toolchain`) | The Lean 4 theorem prover itself |
 | [Mathlib](https://github.com/leanprover-community/mathlib4) | `leanprover-community/mathlib4:v4.36.0` | Modular arithmetic and tactics the proofs use |
-| [LeanRV64D](https://github.com/hecmas/sail-riscv-zisk-lean) | `hecmas/sail-riscv-zisk-lean:a7360d2` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean on ZisK's profile |
-| [RISCV](https://github.com/hecmas/riscv-lean/tree/zisk-lean-4.36) | `hecmas/riscv-lean:b7e6437` | [riscv-lean](https://github.com/opencompl/riscv-lean), the hand-polished RISC-V model, proven equivalent to the official one |
+| [LeanRV64D](https://github.com/hecmas/sail-riscv-zisk-lean) | `hecmas/sail-riscv-zisk-lean:e1b41a4` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean on ZisK's profile |
+| [RISCV](https://github.com/hecmas/riscv-lean/tree/zisk-lean-4.36) | `hecmas/riscv-lean:9d2c9fc` | [riscv-lean](https://github.com/opencompl/riscv-lean), the hand-polished RISC-V model, proven equivalent to the official one |
 | [Sail](https://github.com/rems-project/lean-sail) | `rems-project/lean-sail:v10` | [Sail](https://github.com/rems-project/sail)'s Lean library, which the generated model imports |
 | [ZisK](https://github.com/0xPolygonHermez/zisk/releases/tag/v1.5.0) | `0xPolygonHermez/zisk:v1.5.0` | Not a Lake dependency: the ZisK the model follows |
 
