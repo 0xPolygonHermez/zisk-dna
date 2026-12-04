@@ -1,7 +1,9 @@
 import Zisk.System
 import Zisk.Correct
 import Zisk.Programs.Examples
+import Zisk.ISA.Bios
 import Zisk.RiscV.Transpile
+import Zisk.RiscV.Machine
 import Zisk.Axioms
 
 /-!

@@ -46,6 +46,15 @@ def SYS_ADDR : ℕ := RAM_ADDR + STACK_SIZE
 /-- The bytes of the system area: 64 KB. -/
 def SYS_SIZE : ℕ := 0x1_0000
 
+/-- The CSRs' slots, in the system area: 8 bytes each. -/
+def CSR_ADDR : ℕ := SYS_ADDR + 0x8000
+
+/-- The slot of `mtvec`, CSR `0x305`. -/
+def MTVEC_ADDR : ℕ := CSR_ADDR + 0x305 * 8
+
+/-- The slot of `marchid`, CSR `0xF12`. -/
+def ARCH_ID_CSR_ADDR : ℕ := CSR_ADDR + 0xF12 * 8
+
 /-- The first byte of the output, after the system area: the words a successful run publishes. -/
 def OUTPUT_ADDR : ℕ := SYS_ADDR + SYS_SIZE
 

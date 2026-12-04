@@ -1,5 +1,5 @@
 import Zisk.RiscV.Decode
-import Zisk.ISA.Program
+import Zisk.ISA.Builder
 
 /-!
 # The Transpiler
@@ -21,36 +21,7 @@ What it emits is valid (`translate_valid`): the machine can run it.
 
 namespace Zisk.RiscV
 
-/-! ## The Instruction Builder -/
-
-/-- Where operand `a` comes from. -/
-inductive SrcA
-  /-- The immediate `v`, a 64-bit value. -/
-  | imm (v : ℕ)
-  /-- The register `r`, one of `r1` to `r39`. -/
-  | reg (r : ℕ)
-  /-- The result `c` of the last instruction. -/
-  | lastC
-
-/-- Where operand `b` comes from. -/
-inductive SrcB
-  /-- The immediate `v`, a 64-bit value. -/
-  | imm (v : ℕ)
-  /-- The register `r`, one of `r1` to `r39`. -/
-  | reg (r : ℕ)
-  /-- The bytes at `a + off`, as many as the instruction's width. -/
-  | ind (off : ℤ)
-  /-- The result `c` of the last instruction. -/
-  | lastC
-
-/-- Where the value stored goes. -/
-inductive Dst
-  /-- No store. -/
-  | none
-  /-- The register `r`, one of `r1` to `r39`. -/
-  | reg (r : ℕ)
-  /-- The low bytes of the value at `a + off`, as many as the instruction's width. -/
-  | ind (off : ℤ)
+/-! ## RISC-V Operands -/
 
 /-- A RISC-V register as operand `a`. -/
 def regA (r : ℕ) : SrcA := if r = 0 then .imm 0 else .reg r
@@ -63,33 +34,6 @@ def regDst (r : ℕ) : Dst := if r = 0 then .none else .reg r
 
 /-- A signed integer as a 64-bit immediate. -/
 def u64 (z : ℤ) : ℕ := (z % 2 ^ 64).toNat
-
-/-- The ZisK instruction from its components. -/
-def mk (op : ℕ) (a : SrcA) (b : SrcB) (dst : Dst) (jmp1 jmp2 : ℤ) (setPc : Bool := false)
-    (storePc : Bool := false) (width : ℕ := 0) : Instr where
-  op := op
-  external := decide (op ∉ mainOps)
-  aSrcImm := match a with | .imm _ => true | _ => false
-  aSrcMem := false
-  aImm := match a with | .imm v => v | .reg r => r | .lastC => 0
-  bSrcImm := match b with | .imm _ => true | _ => false
-  bSrcMem := false
-  bImm := match b with | .imm v => v | .reg r => r | _ => 0
-  storeMem := false
-  storeOffset := match dst with | .reg r => r | _ => 0
-  jmp1 := jmp1
-  jmp2 := jmp2
-  setPc := setPc
-  bSrcInd := match b with | .ind _ => true | _ => false
-  bIndOffset := match b with | .ind off => off | _ => 0
-  storeInd := match dst with | .ind _ => true | _ => false
-  storeIndOffset := match dst with | .ind off => off | _ => 0
-  indWidth := width
-  aSrcReg := match a with | .reg _ => true | _ => false
-  bSrcReg := match b with | .reg _ => true | _ => false
-  storeReg := match dst with | .reg _ => true | _ => false
-  storePc := storePc && match dst with | .reg _ => true | _ => false
-  m32 := decide (op ∈ m32Ops)
 
 /-! ## The Translations -/
 
@@ -269,31 +213,6 @@ def transpile (w pc ia : ℕ) : Option (List (ℕ × Instr)) := (decode w).map (
 What the transpiler emits is valid (`Instr.Valid`): every ZisK instruction it makes of a RISC-V
 one is an instruction the machine can run. -/
 
-/-- An operand `a` a valid instruction may have. -/
-def SrcA.Valid : SrcA → Prop
-  | .imm v => v < 2 ^ 64
-  | .reg r => 1 ≤ r ∧ r ≤ 39
-  | .lastC => True
-
-/-- An operand `b` a valid instruction may have. -/
-def SrcB.Valid : SrcB → Prop
-  | .imm v => v < 2 ^ 64
-  | .reg r => 1 ≤ r ∧ r ≤ 39
-  | .ind off => off.natAbs < 2 ^ 32
-  | .lastC => True
-
-/-- A destination a valid instruction may have. -/
-def Dst.Valid : Dst → Prop
-  | .none => True
-  | .reg r => 1 ≤ r ∧ r ≤ 39
-  | .ind off => off.natAbs < 2 ^ 32
-
-/-- An immediate `a` below `2⁶⁴` is valid. -/
-lemma SrcA.valid_imm {v : ℕ} (h : v < 2 ^ 64) : (SrcA.imm v).Valid := h
-
-/-- An immediate `b` below `2⁶⁴` is valid. -/
-lemma SrcB.valid_imm {v : ℕ} (h : v < 2 ^ 64) : (SrcB.imm v).Valid := h
-
 /-- A RISC-V register as operand `a` is valid. -/
 lemma regA_valid {r : ℕ} (h : r < 32) : (regA r).Valid := by
   unfold regA; split_ifs <;> simp [SrcA.Valid]; omega
@@ -309,40 +228,11 @@ lemma regDst_valid {r : ℕ} (h : r < 32) : (regDst r).Valid := by
 /-- A 64-bit immediate is below `2⁶⁴`. -/
 lemma u64_lt (z : ℤ) : u64 z < 2 ^ 64 := by unfold u64; omega
 
-/-- Whether operand `b` is read indirectly, from memory at `a + off`. -/
-def SrcB.IsInd : SrcB → Prop
-  | .imm _ => False
-  | .reg _ => False
-  | .ind _ => True
-  | .lastC => False
-
-attribute [simp] SrcB.IsInd.eq_1 SrcB.IsInd.eq_2 SrcB.IsInd.eq_3 SrcB.IsInd.eq_4
-
-/-- Whether the value is stored indirectly, to memory at `a + off`. -/
-def Dst.IsInd : Dst → Prop
-  | .none => False
-  | .reg _ => False
-  | .ind _ => True
-
-attribute [simp] Dst.IsInd.eq_1 Dst.IsInd.eq_2 Dst.IsInd.eq_3
-
 /-- A RISC-V register as operand `b` is not read indirectly. -/
 @[simp] lemma regB_not_isInd (r : ℕ) : ¬ (regB r).IsInd := by unfold regB; split_ifs <;> simp
 
 /-- A store to a RISC-V register is not indirect. -/
 @[simp] lemma regDst_not_isInd (r : ℕ) : ¬ (regDst r).IsInd := by unfold regDst; split_ifs <;> simp
-
-/-- The builder makes a valid instruction of an operation the machine runs, valid operands and
-destination, and, if it makes an indirect access, a width of 1, 2, 4 or 8 bytes. -/
-lemma mk_valid {op : ℕ} {a : SrcA} {b : SrcB} {d : Dst} {jmp1 jmp2 : ℤ} {setPc storePc : Bool}
-    {width : ℕ} (hop : op ∈ mainOps ∨ op ∈ instructionOps) (ha : a.Valid) (hb : b.Valid)
-    (hd : d.Valid) (hw : b.IsInd ∨ d.IsInd → width = 1 ∨ width = 2 ∨ width = 4 ∨ width = 8) :
-    (mk op a b d jmp1 jmp2 setPc storePc width).Valid := by
-  have hm : op ∈ m32Ops → op ∉ mainOps := (by decide : ∀ x ∈ m32Ops, x ∉ mainOps) op
-  cases a <;> cases b <;> cases d <;>
-    simp only [SrcA.Valid, SrcB.Valid, Dst.Valid, SrcB.IsInd, Dst.IsInd] at ha hb hd hw <;>
-    constructor <;> simp [mk] <;>
-    first | omega | exact fun h => ⟨hm h, h⟩ | exact hop.resolve_left | exact hw (by simp)
 
 /-- The operation of a register-register instruction is one an instruction may run. -/
 lemma ROp.zop_mem (op : ROp) : op.zop ∈ instructionOps := by cases op <;> decide
