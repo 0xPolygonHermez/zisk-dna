@@ -130,7 +130,7 @@ lemma interpret_execute_rtype (r : rop) (rs2 rs1 rd : BitVec 5) (s : RvState) :
   | rw [rtype_or_eq] | rw [rtype_and_eq]
   all_goals exact interpret_skeleton_binary rs2 rs1 rd _ s
 
-/-! ## The Register Operations of `OP` -/
+/-! ## The Register Operations of `OP` and `OP-32` -/
 
 /-- The register operations of the opcode `OP` that the transpiler makes one ZisK step of: the base
 ones, M's, and the 64-bit ones of Zba, Zbb, Zbs and Zbkb. -/
@@ -140,7 +140,16 @@ def opRegOps : List ROp :=
     .andn, .orn, .xnor, .min, .minu, .max, .maxu, .rol, .ror,
     .bclr, .bext, .binv, .bset, .sh1add, .sh2add, .sh3add, .pack, .packh]
 
-/-- The model's instruction for a register operation of `OP`, on `rs2`, `rs1` and `rd`. -/
+/-- The register operations of the opcode `OP-32` that the transpiler makes one ZisK step of: the
+32-bit ones of the base, M, Zbb and Zbkb. -/
+def opRegWOps : List ROp :=
+  [.addw, .subw, .sllw, .srlw, .sraw, .mulw, .divw, .divuw, .remw, .remuw, .rolw, .rorw, .packw]
+
+/-- The register operations the transpiler makes one ZisK step of: those of `OP` and `OP-32`. -/
+def regOps : List ROp := opRegOps ++ opRegWOps
+
+/-- The model's instruction for a register operation of `OP` or `OP-32`, on `rs2`, `rs1` and
+`rd`. -/
 def sailRInst (op : ROp) (rs2 rs1 rd : regidx) : instruction :=
   match op with
   | .add => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .ADD))
@@ -179,9 +188,23 @@ def sailRInst (op : ROp) (rs2 rs1 rd : regidx) : instruction :=
   | .sh3add => .Make_instruction_Z (.ZBA_RTYPE (rs2, rs1, rd, 3#2))
   | .pack => .Make_instruction_Z (.ZBKB_RTYPE (rs2, rs1, rd, .PACK))
   | .packh => .Make_instruction_Z (.ZBKB_RTYPE (rs2, rs1, rd, .PACKH))
+  | .addw => .Make_instruction_R (.RTYPEW (rs2, rs1, rd, .ADDW))
+  | .subw => .Make_instruction_R (.RTYPEW (rs2, rs1, rd, .SUBW))
+  | .sllw => .Make_instruction_R (.RTYPEW (rs2, rs1, rd, .SLLW))
+  | .srlw => .Make_instruction_R (.RTYPEW (rs2, rs1, rd, .SRLW))
+  | .sraw => .Make_instruction_R (.RTYPEW (rs2, rs1, rd, .SRAW))
+  | .mulw => .Make_instruction_M (.MULW (rs2, rs1, rd))
+  | .divw => .Make_instruction_D (.DIVW (rs2, rs1, rd, false))
+  | .divuw => .Make_instruction_D (.DIVW (rs2, rs1, rd, true))
+  | .remw => .Make_instruction_R (.REMW (rs2, rs1, rd, false))
+  | .remuw => .Make_instruction_R (.REMW (rs2, rs1, rd, true))
+  | .rolw => .Make_instruction_Z (.ZBB_RTYPEW (rs2, rs1, rd, .ROLW))
+  | .rorw => .Make_instruction_Z (.ZBB_RTYPEW (rs2, rs1, rd, .RORW))
+  | .packw => .Make_instruction_Z (.ZBKB_PACKW (rs2, rs1, rd))
   | _ => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .ADD))
 
-/-- riscv-lean's value of a register operation of `OP`, on the values of `rs1` and `rs2`. -/
+/-- riscv-lean's value of a register operation of `OP` or `OP-32`, on the values of `rs1` and
+`rs2`. -/
 def sailRFun (op : ROp) (x y : BitVec 64) : BitVec 64 :=
   match op with
   | .add => SailRV64.rtype .ADD y x | .sub => SailRV64.rtype .SUB y x
@@ -205,22 +228,32 @@ def sailRFun (op : ROp) (x y : BitVec 64) : BitVec 64 :=
   | .sh1add => SailRV64.zba_rtype y x 1 | .sh2add => SailRV64.zba_rtype y x 2
   | .sh3add => SailRV64.zba_rtype y x 3
   | .pack => SailRV64.zbkb_rtype y x .PACK | .packh => SailRV64.zbkb_rtype y x .PACKH
+  | .addw => SailRV64.rtypew .ADDW y x | .subw => SailRV64.rtypew .SUBW y x
+  | .sllw => SailRV64.rtypew .SLLW y x | .srlw => SailRV64.rtypew .SRLW y x
+  | .sraw => SailRV64.rtypew .SRAW y x | .mulw => SailRV64.mulw y x
+  | .divw => SailRV64.divw y x false | .divuw => SailRV64.divw y x true
+  | .remw => SailRV64.remw false y x | .remuw => SailRV64.remw true y x
+  | .rolw => SailRV64.zbb_rtypew y x .ROLW | .rorw => SailRV64.zbb_rtypew y x .RORW
+  | .packw => SailRV64.zbkb_packw y x
   | _ => 0
 
-/-- A register operation of `OP`: riscv-lean's value of it on `x rs1` and `x rs2`, written to
-`x rd`. -/
-lemma interpret_execute_sailR (op : ROp) (hop : op ∈ opRegOps) (rs2 rs1 rd : BitVec 5)
+/-- A register operation of `OP` or `OP-32`: riscv-lean's value of it on `x rs1` and `x rs2`,
+written to `x rd`. -/
+lemma interpret_execute_sailR (op : ROp) (hop : op ∈ regOps) (rs2 rs1 rd : BitVec 5)
     (s : RvState) :
     interpret fi pick (execute (sailRInst op (.Regidx rs2) (.Regidx rs1) (.Regidx rd))) s =
       .ok (.Retire_Success ())
         (s.setX rd.toNat (sailRFun op (s.x rs1.toNat) (s.x rs2.toNat))) := by
-  cases op <;> simp [opRegOps] at hop <;>
+  cases op <;> simp [regOps, opRegOps, opRegWOps] at hop <;>
     first
     | exact interpret_execute_rtype _ rs2 rs1 rd s
     | (simp only [sailRInst, execute]
        first
         | rw [mul_eq] | rw [div_eq] | rw [rem_signed_eq] | rw [rem_unsigned_eq]
         | rw [zbb_rtype_eq] | rw [zbs_rtype_eq] | rw [zba_rtype_eq] | rw [zbkb_rtype_eq]
+        | rw [rtypew_add_eq] | rw [rtypew_sub_eq] | rw [rtypew_sllw_eq] | rw [rtypew_srlw_eq]
+        | rw [rtypew_sraw_eq] | rw [mulw_eq] | rw [divw_eq] | rw [remw_signed_eq]
+        | rw [remw_unsigned_eq] | rw [zbb_rtypew_eq] | rw [zbkb_packw_eq]
        exact interpret_skeleton_binary rs2 rs1 rd _ s)
 
 end Zisk.RiscV

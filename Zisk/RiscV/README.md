@@ -10,24 +10,6 @@ on `ecall`, on where the registers live, on what a CSR is. [Where ZisK and RISC-
 Differ](#where-zisk-and-risc-v-differ), below, lists each disagreement and how the theorem handles
 it. It is as much a part of the statement as the Lean code is.
 
-## Status
-
-| File | What it is | State |
-|---|---|---|
-| [`Decode.lean`](Decode.lean) | A 32-bit word as the RISC-V instruction ZisK's decoder reads in it (`decode`) | Done |
-| [`Transpile.lean`](Transpile.lean) | ZisK's transpiler: the ZisK instructions it emits for each RISC-V instruction (`translate`, `transpile`), each one valid (`translate_valid`) | Done, checked against ZisK's Rust |
-| [`Machine.lean`](Machine.lean) | What a RISC-V program means when ZisK runs it: sail-riscv's step, run on a state of our own, with ZisK's start and end (`IsStart`, `step`, `run`) | Defined |
-| [`Interpret.lean`](Interpret.lean) | How `interpret` runs the model's programs, and the tactics that step through one (`sail_rfl`, `sail_step`) | Done |
-| [`Extensions.lean`](Extensions.lean) | The extensions ZisK's profile leaves out read as off (`currentlyEnabled_…`) | Grows as needed |
-| [`SailDecode.lean`](SailDecode.lean) | sail-riscv's decoder on the words ZisK translates (`sail_decode_rtype`) | The ten base register operations; the rest to do |
-| [`SailStep.lean`](SailStep.lean) | The parts of sail-riscv's step around the instruction: interrupts, debug triggers, the pc | Each part done; the whole step to do |
-| [`SailMem.lean`](SailMem.lean) | sail-riscv's memory accesses: no translation in machine mode, the regions (`ziskRegions`), a fetch's check | The read itself to do |
-| [`Statement.lean`](Statement.lean) | The end-to-end theorem (`riscv_run`) and the lemmas it is built from | Stated; the BIOS lemmas proved, the rest `sorry` |
-
-So far the instructions are RV64I but the CSR instructions, with `fence` and `fence.i`, M, and the
-bit manipulation of ZisK's default build (Zba, Zbb, Zbs, Zbkb). A program that uses anything else
-(the atomics, the CSRs, ZisK's precompiles) is outside the theorem for now.
-
 ## The Shape of the Proof
 
 `riscv_run` composes ZisK's own theorem, `ziskSystem_run` (an accepted proof gives a run of ZisK's
@@ -36,7 +18,7 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
 - **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
   run once ZisK's BIOS has jumped to the program.
 - **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps of
-  its transpilation, and the states stay related.
+  its transpilation, and the states stay related. Proved for the 49 register operations of the opcodes `OP` and `OP-32` (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step.
 - **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
   accesses memory outside ZisK's regions, neither of which ZisK can prove.
 - **Exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK

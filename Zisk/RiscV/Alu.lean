@@ -9,8 +9,8 @@ import Zisk.ISA.Operations
 The value a ZisK operation computes (`opResult`, on natural numbers below `2⁶⁴`) and the value
 RISC-V computes for the instruction it is the transpilation of (riscv-lean's `SailRV64.rtype`, on
 64-bit vectors) are the same (`opResult_rtype`). This is where the transpiler's choice of operation
-is checked against RISC-V, operation by operation. So far: the register operations of the opcode
-`OP` (`opResult_sailRFun`): the base ones, M's, and the 64-bit ones of Zba, Zbb, Zbs and Zbkb.
+is checked against RISC-V, operation by operation. So far: the register operations of the opcodes
+`OP` and `OP-32` (`opResult_sailRFun`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb.
 -/
 
 open PilLean LeanRV64D LeanRV64D.Functions Sail
@@ -573,11 +573,297 @@ lemma opResult_bext (x y : BitVec 64) :
 
 /-! ## Every Register Operation of `OP` -/
 
+/-! ## The 32-Bit Operations -/
+
+/-- ZisK's sign extension of a 32-bit value is Sail's. -/
+lemma sext32_eq (v : BitVec 32) : sext32 v.toNat = (sign_extend (m := 64) v).toNat := by
+  simp only [sign_extend, Sail.BitVec.signExtend, sext32]
+  rw [BitVec.toNat_signExtend, BitVec.toNat_setWidth, BitVec.msb_eq_decide]
+  have := v.isLt
+  rw [Nat.mod_eq_of_lt (by omega)]
+  split <;> simp only [decide_eq_true_eq] <;> split <;> omega
+
+/-- The low 32 bits of a 64-bit value, as a number. -/
+lemma low32 (x : BitVec 64) : (Sail.BitVec.extractLsb x 31 0).toNat = x.toNat % 2 ^ 32 := by
+  simp [sail_extract_toNat]
+
+/-- ZisK's arithmetic shift right of a 32-bit value, as complement, shift, complement. -/
+lemma sraBits_eq32 (a s : ℕ) (ha : a < 2 ^ 32) (hs : s < 32) :
+    sraBits 32 a s = if 2 ^ 31 ≤ a then 2 ^ 32 - 1 - (2 ^ 32 - 1 - a) / 2 ^ s else a / 2 ^ s := by
+  unfold sraBits
+  have hk : 0 < 2 ^ s := Nat.two_pow_pos s
+  have hmk : 2 ^ (32 - s) * 2 ^ s = 2 ^ 32 := by rw [← pow_add]; congr 1; omega
+  have hm1 : 2 ^ (32 - s) ≥ 2 := by
+    calc 2 ^ (32 - s) ≥ 2 ^ 1 := Nat.pow_le_pow_right (by norm_num) (by omega)
+      _ = 2 := by norm_num
+  by_cases h : 2 ^ 31 ≤ a
+  · rw [ite_eq_left (by simpa using h), ite_eq_left h]
+    -- `a = q 2ˢ + r`, and its complement shifted is `2^(64-s) - 1 - q`
+    set q := a / 2 ^ s
+    set r := a % 2 ^ s
+    have hqr : a = q * 2 ^ s + r := (Nat.div_add_mod' a (2 ^ s)).symm
+    have hr : r < 2 ^ s := Nat.mod_lt _ hk
+    have hq : q < 2 ^ (32 - s) := by
+      rw [Nat.div_lt_iff_lt_mul hk, hmk]; exact ha
+    have hd : (2 ^ 32 - 1 - a) / 2 ^ s = 2 ^ (32 - s) - 1 - q := by
+      have e : 2 ^ 32 - 1 - a = (2 ^ (32 - s) - 1 - q) * 2 ^ s + (2 ^ s - 1 - r) := by
+        have : (2 ^ (32 - s) - 1 - q) * 2 ^ s + q * 2 ^ s + 2 ^ s = 2 ^ 32 := by
+          rw [← hmk, ← Nat.add_mul, ← Nat.succ_mul]; congr 1; omega
+        omega
+      rw [e, Nat.mul_comm, Nat.mul_add_div hk, Nat.div_eq_of_lt (by omega), Nat.add_zero]
+    rw [hd]
+    have hM : 2 ^ (32 - s) ≤ 2 ^ 32 := Nat.pow_le_pow_right (by norm_num) (by omega)
+    generalize 2 ^ (32 - s) = M at *
+    clear_value q r
+    omega
+  · rw [ite_eq_right (by simpa using h), ite_eq_right h]; simp
+
+/-- ZisK's signed reading of a 32-bit value is the two's complement one. -/
+lemma toSignedW_eq_toInt32 (x : BitVec 32) : PilLean.Utils.toSignedW 32 x.toNat = x.toInt := by
+  rw [BitVec.toInt_eq_toNat_cond]
+  unfold PilLean.Utils.toSignedW
+  by_cases h : x.toNat < 2 ^ (32 - 1)
+  · rw [ite_eq_left h, ite_eq_left (by omega)]
+  · rw [ite_eq_right h, ite_eq_right (by omega)]; push_cast; rfl
+
+/-- ZisK's rotation left of a 32-bit value is the rotation left. -/
+lemma rolBits_eq32 (x : BitVec 32) {s : ℕ} (hs : s < 32) :
+    rolBits 32 x.toNat s = (x.rotateLeft s).toNat := by
+  rw [BitVec.toNat_rotateLeft, Nat.mod_eq_of_lt hs, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
+    rolBits]
+  have hx := x.isLt
+  have hm : 2 ^ 32 = 2 ^ (32 - s) * 2 ^ s := by rw [← Nat.pow_add]; congr 1; omega
+  have hq : x.toNat / 2 ^ (32 - s) < 2 ^ s := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), Nat.mul_comm, ← hm]; exact hx
+  rw [hm, Nat.mul_mod_mul_right, Nat.mul_comm (x.toNat % 2 ^ (32 - s)),
+    Nat.two_pow_add_eq_or_of_lt hq]
+
+/-- ZisK's rotation right of a 32-bit value is the rotation right. -/
+lemma rorBits_eq32 (x : BitVec 32) {s : ℕ} (hs : s < 32) :
+    rorBits 32 x.toNat s = (x.rotateRight s).toNat := by
+  rw [BitVec.toNat_rotateRight, Nat.mod_eq_of_lt hs, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
+    rorBits]
+  have hx := x.isLt
+  have hm : 2 ^ 32 = 2 ^ s * 2 ^ (32 - s) := by rw [← Nat.pow_add]; congr 1; omega
+  have hq : x.toNat / 2 ^ s < 2 ^ (32 - s) := by
+    rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), Nat.mul_comm, ← hm]; exact hx
+  rw [hm, Nat.mul_mod_mul_right, Nat.mul_comm (x.toNat % 2 ^ s), Nat.or_comm,
+    ← Nat.two_pow_add_eq_or_of_lt hq, Nat.add_comm]
+
+/-- `addw`: ZisK's operation is RISC-V's. -/
+lemma opResult_addw (x y : BitVec 64) :
+    opResult OP_ADD_W x.toNat y.toNat = (SailRV64.rtypew .ADDW y x).toNat := by
+  rw [show OP_ADD_W = OP_ADD + 0x10 from rfl, (opResult_of_w (by decide)).1]
+  simp (config := {decide := true}) only [wResult, aluResult, ↓reduceIte]
+  simp only [SailRV64.rtypew, ← sext32_eq, BitVec.toNat_add, low32]
+
+/-- The signed reading of a 32-bit value is its unsigned one, modulo `2³²`. -/
+lemma toInt_emod32 (x : BitVec 32) : x.toInt % 2 ^ 32 = x.toNat := by
+  rw [BitVec.toInt_eq_toNat_cond]
+  have := x.isLt
+  split <;> omega
+
+/-- The shift amount of a 32-bit shift: the low 5 bits of `rs2`. -/
+lemma shamt5 (y : BitVec 64) :
+    (Sail.BitVec.extractLsb (Sail.BitVec.extractLsb y 31 0) 4 0).toNat = y.toNat % 32 := by
+  rw [sail_extract_toNat, low32]; omega
+
+/-- `subw`: ZisK's operation is RISC-V's. -/
+lemma opResult_subw (x y : BitVec 64) :
+    opResult OP_SUB_W x.toNat y.toNat = (SailRV64.rtypew .SUBW y x).toNat := by
+  rw [show OP_SUB_W = OP_SUB + 0x10 from rfl, (opResult_of_w (by decide)).1]
+  simp (config := {decide := true}) only [wResult, aluResult, ↓reduceIte]
+  simp only [SailRV64.rtypew, ← sext32_eq, BitVec.toNat_sub, low32]
+  congr 1; omega
+
+/-- `sllw`: ZisK's operation is RISC-V's. -/
+lemma opResult_sllw (x y : BitVec 64) :
+    opResult OP_SLL_W x.toNat y.toNat = (SailRV64.rtypew .SLLW y x).toNat := by
+  rw [(opResult_of_ext (by decide)).1]
+  simp (config := {decide := true}) only [extResult, ↓reduceIte]
+  simp only [SailRV64.rtypew, ← sext32_eq, Sail.shift_bits_left, BitVec.shiftLeft_eq',
+    BitVec.toNat_shiftLeft, shamt5, low32, Nat.shiftLeft_eq]
+
+/-- `srlw`: ZisK's operation is RISC-V's. -/
+lemma opResult_srlw (x y : BitVec 64) :
+    opResult OP_SRL_W x.toNat y.toNat = (SailRV64.rtypew .SRLW y x).toNat := by
+  rw [(opResult_of_ext (by decide)).1]
+  simp (config := {decide := true}) only [extResult, ↓reduceIte]
+  simp only [SailRV64.rtypew, ← sext32_eq, Sail.shift_bits_right, BitVec.ushiftRight_eq',
+    BitVec.toNat_ushiftRight, shamt5, low32, Nat.shiftRight_eq_div_pow]
+
+/-- `sraw`: ZisK's operation is RISC-V's. -/
+lemma opResult_sraw (x y : BitVec 64) :
+    opResult OP_SRA_W x.toNat y.toNat = (SailRV64.rtypew .SRAW y x).toNat := by
+  rw [(opResult_of_ext (by decide)).1]
+  simp (config := {decide := true}) only [extResult, ↓reduceIte]
+  simp only [SailRV64.rtypew, ← sext32_eq, shift_bits_right_arith, BitVec.toNatInt, shamt5,
+    BitVec.toNat_sshiftRight]
+  have hm : (Int.ofNat (y.toNat % 32)).toNat = y.toNat % 32 := rfl
+  have hx := (Sail.BitVec.extractLsb x 31 0).isLt
+  rw [hm, ← low32, sraBits_eq32 _ _ hx (Nat.mod_lt _ (by decide)), BitVec.msb_eq_decide]
+  simp [Nat.shiftRight_eq_div_pow]
+
+/-- `mulw`: ZisK's operation is RISC-V's. -/
+lemma opResult_mulw (x y : BitVec 64) :
+    opResult OP_MUL_W x.toNat y.toNat = (SailRV64.mulw y x).toNat := by
+  rw [(opResult_of_mul (by decide)).1]
+  simp (config := {decide := true}) only [mulResult, ↓reduceIte]
+  simp only [SailRV64.mulw, ← sext32_eq, to_bits_truncate_toNat]
+  congr 1
+  rw [Int.mul_emod, toInt_emod32, toInt_emod32, low32, low32]
+  norm_cast
+  rw [← Nat.mul_mod]
+  omega
+
+/-- A 32-bit value is 0, signed, when it is 0. -/
+lemma toInt_eq_zero_iff32 (y : BitVec 32) : y.toInt = 0 ↔ y.toNat = 0 := by
+  rw [BitVec.toInt_eq_toNat_cond]; have := y.isLt; split <;> omega
+
+/-- A signed 32-bit value is at most `2³¹` in absolute value. -/
+lemma toInt_natAbs_le32 (x : BitVec 32) : x.toInt.natAbs ≤ 2 ^ 31 := by
+  rw [BitVec.toInt_eq_toNat_cond]; have := x.isLt; split <;> omega
+
+/-- `divw`: ZisK's operation is RISC-V's. -/
+lemma opResult_divw (x y : BitVec 64) :
+    opResult OP_DIV_W x.toNat y.toNat = (SailRV64.divw y x false).toNat := by
+  rw [(opResult_of_div (by decide)).1]
+  simp (config := {decide := true}) only [divResult, ↓reduceIte]
+  simp only [SailRV64.divw, ← sext32_eq, to_bits_truncate_toNat, toUnsignedW, LeanRV64D.not,
+    Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.true_and]
+  rw [← low32 x, ← low32 y, toSignedW_eq_toInt32, toSignedW_eq_toInt32]
+  generalize Sail.BitVec.extractLsb x 31 0 = X
+  generalize Sail.BitVec.extractLsb y 31 0 = Y
+  by_cases hy : Y.toNat = 0
+  · have : Y.toInt = 0 := (toInt_eq_zero_iff32 Y).2 hy
+    simp only [hy, this, ↓reduceIte, beq_self_eq_true]
+    decide
+  · have : Y.toInt ≠ 0 := fun h => hy ((toInt_eq_zero_iff32 Y).1 h)
+    simp only [hy, this, ↓reduceIte, beq_iff_eq]
+    have hb : (X.toInt.tdiv Y.toInt).natAbs ≤ 2 ^ 31 :=
+      (Int.natAbs_tdiv_le_natAbs _ _).trans (toInt_natAbs_le32 X)
+    generalize X.toInt.tdiv Y.toInt = q at hb ⊢
+    by_cases hq : 2 ^ 31 ≤ q
+    · have : q = 2 ^ 31 := by omega
+      subst this; decide
+    · split
+      · rename_i h; simp at h; omega
+      · rfl
+
+/-- `divuw`: ZisK's operation is RISC-V's. -/
+lemma opResult_divuw (x y : BitVec 64) :
+    opResult OP_DIVU_W x.toNat y.toNat = (SailRV64.divw y x true).toNat := by
+  rw [(opResult_of_div (by decide)).1]
+  simp (config := {decide := true}) only [divResult, ↓reduceIte]
+  simp only [SailRV64.divw, ← sext32_eq, to_bits_truncate_toNat, LeanRV64D.not, Bool.not_true,
+    Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  rw [← low32 x, ← low32 y]
+  generalize Sail.BitVec.extractLsb x 31 0 = X
+  generalize Sail.BitVec.extractLsb y 31 0 = Y
+  by_cases hy : Y.toNat = 0
+  · simp only [hy, ↓reduceIte, beq_self_eq_true, Int.natCast_zero]; decide
+  · have hx := X.isLt
+    simp only [hy, ↓reduceIte, beq_iff_eq, Int.natCast_eq_zero]
+    have hd := Nat.div_le_self X.toNat Y.toNat
+    rw [← Int.ofNat_tdiv, Int.emod_eq_of_lt (by positivity) (by omega)]
+    rfl
+
+/-- `remw`: ZisK's operation is RISC-V's. -/
+lemma opResult_remw (x y : BitVec 64) :
+    opResult OP_REM_W x.toNat y.toNat = (SailRV64.remw false y x).toNat := by
+  rw [(opResult_of_div (by decide)).1]
+  simp (config := {decide := true}) only [divResult, ↓reduceIte]
+  simp only [SailRV64.remw, ← sext32_eq, to_bits_truncate_toNat, toUnsignedW,
+    Bool.false_eq_true, ↓reduceIte]
+  rw [← low32 x, ← low32 y, toSignedW_eq_toInt32, toSignedW_eq_toInt32]
+  generalize Sail.BitVec.extractLsb x 31 0 = X
+  generalize Sail.BitVec.extractLsb y 31 0 = Y
+  by_cases hy : Y.toNat = 0
+  · have : Y.toInt = 0 := (toInt_eq_zero_iff32 Y).2 hy
+    simp only [hy, this, ↓reduceIte, beq_self_eq_true, toInt_emod32]
+    rfl
+  · have : Y.toInt ≠ 0 := fun h => hy ((toInt_eq_zero_iff32 Y).1 h)
+    simp only [hy, this, ↓reduceIte, beq_iff_eq]
+
+/-- `remuw`: ZisK's operation is RISC-V's. -/
+lemma opResult_remuw (x y : BitVec 64) :
+    opResult OP_REMU_W x.toNat y.toNat = (SailRV64.remw true y x).toNat := by
+  rw [(opResult_of_div (by decide)).1]
+  simp (config := {decide := true}) only [divResult, ↓reduceIte]
+  simp only [SailRV64.remw, ← sext32_eq, to_bits_truncate_toNat, ↓reduceIte]
+  rw [← low32 x, ← low32 y]
+  generalize Sail.BitVec.extractLsb x 31 0 = X
+  generalize Sail.BitVec.extractLsb y 31 0 = Y
+  have hx := X.isLt
+  by_cases hy : Y.toNat = 0
+  · simp only [hy, ↓reduceIte, Int.natCast_zero, beq_self_eq_true]
+    rw [Int.emod_eq_of_lt (by omega) (by omega)]; rfl
+  · simp only [hy, ↓reduceIte, beq_iff_eq, Int.natCast_eq_zero]
+    rw [← Int.ofNat_tmod, Int.emod_eq_of_lt (by omega) (by
+      have := Nat.mod_le X.toNat Y.toNat; omega)]
+    rfl
+
+/-- The shift amount of a 32-bit rotation: the low 5 bits of `rs2`. -/
+lemma shamtw (y : BitVec 64) :
+    (BitVec.toNatInt (Sail.BitVec.extractLsb y 4 0)).toNat = y.toNat % 32 := by
+  simp [BitVec.toNatInt, Sail.BitVec.extractLsb, BitVec.extractLsb, BitVec.extractLsb']
+  omega
+
+/-- The low 32 bits of a 64-bit value, as a number. -/
+lemma setWidth32 (x : BitVec 64) : (x.setWidth 32).toNat = x.toNat % 2 ^ 32 := by simp
+
+/-- `rolw`: ZisK's operation is RISC-V's. -/
+lemma opResult_rolw (x y : BitVec 64) :
+    opResult OP_ROL_W x.toNat y.toNat = (SailRV64.zbb_rtypew y x .ROLW).toNat := by
+  rw [(opResult_of_ext (by decide)).1]
+  simp (config := {decide := true}) only [extResult, ↓reduceIte]
+  simp only [SailRV64.zbb_rtypew, ← sext32_eq]
+  rw [← setWidth32, rolBits_eq32 _ (Nat.mod_lt _ (by decide))]
+  simp only [rotate_bits_left, rotatel, shamtw, Sail.BitVec.length]
+  have hs := Nat.mod_lt y.toNat (show 32 > 0 by decide)
+  obtain ⟨n, hn⟩ : ∃ n, 32 - y.toNat % 32 = n + 1 := ⟨32 - y.toNat % 32 - 1, by omega⟩
+  rw [show ((32 : ℕ) : ℤ) - ((y.toNat % 32 : ℕ) : ℤ) = ((n + 1 : ℕ) : ℤ) by omega,
+    show BitVec.setWidth 32 x >>> ((n + 1 : ℕ) : ℤ) = BitVec.setWidth 32 x >>> (n + 1) from rfl,
+    ← hn, BitVec.rotateLeft_def, Nat.mod_eq_of_lt hs]
+
+/-- `packw`: ZisK's operation is RISC-V's. -/
+lemma opResult_packw (x y : BitVec 64) :
+    opResult OP_PACK_W x.toNat y.toNat = (SailRV64.zbkb_packw y x).toNat := by
+  rw [(opResult_of_ext (by decide)).1]
+  simp (config := {decide := true}) only [extResult, ↓reduceIte]
+  simp only [SailRV64.zbkb_packw]
+  show _ = (sign_extend (m := 64) ((Sail.BitVec.extractLsb y 15 0 : BitVec 16) ++
+    (Sail.BitVec.extractLsb x 15 0 : BitVec 16) : BitVec 32)).toNat
+  rw [← sext32_eq, BitVec.toNat_append, sail_extract_toNat, sail_extract_toNat]
+  simp only [Nat.reduceSub, Nat.reduceAdd, pow_zero, Nat.div_one, Nat.shiftLeft_eq]
+  have h1 := Nat.mod_lt x.toNat (show 2 ^ 16 > 0 by decide)
+  have h2 := Nat.mod_lt y.toNat (show 2 ^ 16 > 0 by decide)
+  rw [Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt h1]
+  generalize x.toNat % 2 ^ 16 = A at *
+  generalize y.toNat % 2 ^ 16 = B at *
+  unfold sextBits sext32
+  rw [Nat.mod_eq_of_lt (by omega)]
+  split <;> split <;> omega
+
+/-- `rorw`: ZisK's operation is RISC-V's. -/
+lemma opResult_rorw (x y : BitVec 64) :
+    opResult OP_ROR_W x.toNat y.toNat = (SailRV64.zbb_rtypew y x .RORW).toNat := by
+  rw [(opResult_of_ext (by decide)).1]
+  simp (config := {decide := true}) only [extResult, ↓reduceIte]
+  simp only [SailRV64.zbb_rtypew, ← sext32_eq]
+  rw [← setWidth32, rorBits_eq32 _ (Nat.mod_lt _ (by decide))]
+  simp only [rotate_bits_right, rotater, shamtw, Sail.BitVec.length]
+  have hs := Nat.mod_lt y.toNat (show 32 > 0 by decide)
+  rw [show ((32 : ℕ) : ℤ) - ((y.toNat % 32 : ℕ) : ℤ) = ((32 - y.toNat % 32 : ℕ) : ℤ) by omega,
+    show BitVec.setWidth 32 x <<< ((32 - y.toNat % 32 : ℕ) : ℤ) =
+      BitVec.setWidth 32 x <<< (32 - y.toNat % 32) from rfl,
+    BitVec.rotateRight_def, Nat.mod_eq_of_lt hs]
+
 /-- **ZisK's register operations are RISC-V's.** On 64-bit values, the operation ZisK's transpiler
-gives a register operation of `OP` computes what riscv-lean says RISC-V computes. -/
-theorem opResult_sailRFun (op : ROp) (hop : op ∈ opRegOps) (x y : BitVec 64) :
+gives a register operation of `OP` or `OP-32` computes what riscv-lean says RISC-V computes. -/
+theorem opResult_sailRFun (op : ROp) (hop : op ∈ regOps) (x y : BitVec 64) :
     opResult op.zop x.toNat y.toNat = (sailRFun op x y).toNat := by
-  cases op <;> simp [opRegOps] at hop <;> simp only [ROp.zop, sailRFun]
+  cases op <;> simp [regOps, opRegOps, opRegWOps] at hop <;> simp only [ROp.zop, sailRFun]
   · exact opResult_rtype .ADD x y
   · exact opResult_rtype .SUB x y
   · exact opResult_rtype .SLL x y
@@ -588,6 +874,11 @@ theorem opResult_sailRFun (op : ROp) (hop : op ∈ opRegOps) (x y : BitVec 64) :
   · exact opResult_rtype .SRA x y
   · exact opResult_rtype .OR x y
   · exact opResult_rtype .AND x y
+  · exact opResult_addw x y
+  · exact opResult_subw x y
+  · exact opResult_sllw x y
+  · exact opResult_srlw x y
+  · exact opResult_sraw x y
   · exact opResult_mul x y
   · exact opResult_mulh x y
   · exact opResult_mulhsu x y
@@ -596,6 +887,11 @@ theorem opResult_sailRFun (op : ROp) (hop : op ∈ opRegOps) (x y : BitVec 64) :
   · exact opResult_divu x y
   · exact opResult_rem x y
   · exact opResult_remu x y
+  · exact opResult_mulw x y
+  · exact opResult_divw x y
+  · exact opResult_divuw x y
+  · exact opResult_remw x y
+  · exact opResult_remuw x y
   · exact opResult_andn x y
   · exact opResult_orn x y
   · exact opResult_xnor x y
@@ -605,12 +901,15 @@ theorem opResult_sailRFun (op : ROp) (hop : op ∈ opRegOps) (x y : BitVec 64) :
   · exact opResult_maxu x y
   · exact opResult_rol x y
   · exact opResult_ror x y
+  · exact opResult_rolw x y
+  · exact opResult_rorw x y
   · exact opResult_bclr x y
   · exact opResult_bext x y
   · exact opResult_binv x y
   · exact opResult_bset x y
   · exact opResult_pack x y
   · exact opResult_packh x y
+  · exact opResult_packw x y
   · exact opResult_sh1add x y
   · exact opResult_sh2add x y
   · exact opResult_sh3add x y
