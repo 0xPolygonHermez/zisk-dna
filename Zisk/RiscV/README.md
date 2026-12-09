@@ -1,41 +1,91 @@
 # ZisK and RISC-V
 
-The end-to-end theorem says that what ZisK proves for a program is what
-the program does as RISC-V; every difference below either makes that false for some programs, or is
-a convention the theorem has to state. So each one is handled in one of four ways:
+ZisK proves runs of its own machine (`Zisk/ISA/`), but its users write RISC-V programs, which its
+transpiler turns into ZisK programs. This folder links the two. The goal is one end-to-end theorem:
+**if the verifier accepts a proof for the transpilation of a RISC-V program `P`, then `P`, run as
+RISC-V on the same input, exits successfully with the outputs the proof publishes.**
 
-- **Profile**: sail-riscv's configuration for ZisK
-  ([sail-riscv-zisk-lean](https://github.com/hecmas/sail-riscv-zisk-lean), `config/zisk_profile.py`)
-  makes RISC-V behave as ZisK does.
-- **Machine**: our machine (`Zisk/RiscV/Machine.lean`) states it as a convention of the execution
-  environment, as any RISC-V platform states its own (where a program starts, how it ends).
-- **Precondition**: the theorem assumes the program does not do it. Compiled programs normally do
-  not, but the user carries the assumption.
-- **Out of scope**: not handled yet.
+That theorem is only as true as ZisK and RISC-V agree, and they do not agree everywhere: on traps,
+on `ecall`, on where the registers live, on what a CSR is. [Where ZisK and RISC-V
+Differ](#where-zisk-and-risc-v-differ), below, lists each disagreement and how the theorem handles
+it. It is as much a part of the statement as the Lean code is.
 
-How RISC-V is defined here: sail-riscv, the official model, generated to Lean, on ZisK's profile;
-run by our machine, which answers the model's effects (see `Zisk/RiscV/Machine.lean`). ZisK's side
-is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and its machine
-(`Zisk/ISA/`).
+## Status
 
-## Summary
+| File | What it is | State |
+|---|---|---|
+| [`Decode.lean`](Decode.lean) | A 32-bit word as the RISC-V instruction ZisK's decoder reads in it (`decode`) | Done |
+| [`Transpile.lean`](Transpile.lean) | ZisK's transpiler: the ZisK instructions it emits for each RISC-V instruction (`translate`, `transpile`), each one valid (`translate_valid`) | Done, checked against ZisK's Rust |
+| [`Machine.lean`](Machine.lean) | What a RISC-V program means when ZisK runs it: sail-riscv's step, run on a state of our own, with ZisK's start and end (`IsStart`, `step`, `run`) | Defined |
+| [`Interpret.lean`](Interpret.lean) | How `interpret` runs the model's programs, and the tactics that step through one (`sail_rfl`, `sail_step`) | Done |
+| [`Extensions.lean`](Extensions.lean) | The extensions ZisK's profile leaves out read as off (`currentlyEnabled_…`) | Grows as needed |
+| [`SailDecode.lean`](SailDecode.lean) | sail-riscv's decoder on the words ZisK translates (`sail_decode_rtype`) | The ten base register operations; the rest to do |
+| [`SailStep.lean`](SailStep.lean) | The parts of sail-riscv's step around the instruction: interrupts, debug triggers, the pc | Each part done; the whole step to do |
+| [`SailMem.lean`](SailMem.lean) | sail-riscv's memory accesses: no translation in machine mode, the regions (`ziskRegions`), a fetch's check | The read itself to do |
+| [`Statement.lean`](Statement.lean) | The end-to-end theorem (`riscv_run`) and the lemmas it is built from | Stated; the BIOS lemmas proved, the rest `sorry` |
 
-| # | Difference | Handled by | Could ZisK change it? |
-|---|---|---|---|
-| 1 | Extensions ZisK does not implement | Profile | Not needed |
-| 2 | A trap ends the run | Machine | Possibly: trap to a handler |
-| 3 | `ecall` overwrites `ra` | Precondition | **Yes**: keep `ra`, use `mepc` |
-| 4 | Where a run starts and how it ends | Machine | Not needed: a convention |
-| 5 | Memory: three regions | Profile | Not needed |
-| 6 | ZisK's registers live in the RAM | Precondition (or profile) | **Yes**: keep them out of the program's RAM |
-| 7 | CSRs are plain memory cells | Precondition | Partly |
-| 8 | ZisK's calls hijack CSR numbers | Out of scope | **Yes**: a custom extension, or `ecall` |
-| 9 | The free input | Machine | Not needed: an input device |
-| 10 | `lr`/`sc` keep no reservation | Out of scope | **Yes**: one reservation register |
-| 11 | Code runs only from what was transpiled | Precondition | Partly |
-| 12 | Execute-only code is not readable | Precondition | **Yes**: copy code into the ROM data |
+So far the instructions are RV64I but the CSR instructions, with `fence` and `fence.i`, M, and the
+bit manipulation of ZisK's default build (Zba, Zbb, Zbs, Zbkb). A program that uses anything else
+(the atomics, the CSRs, ZisK's precompiles) is outside the theorem for now.
 
-## The Differences
+## The Shape of the Proof
+
+`riscv_run` composes ZisK's own theorem, `ziskSystem_run` (an accepted proof gives a run of ZisK's
+machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK's:
+
+- **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
+  run once ZisK's BIOS has jumped to the program.
+- **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps of
+  its transpilation, and the states stay related.
+- **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
+  accesses memory outside ZisK's regions, neither of which ZisK can prove.
+- **Exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK
+  publishing the same output words and ending; an exit with another code, by ZisK never ending
+  without halting first.
+
+ZisK's run is a function of its input and free values, so the run `ziskSystem_run` gives is the one
+the simulation follows. It ends, so the RISC-V run cannot have failed: it exited with code 0.
+
+The start and the exits go through ZisK's BIOS (`Zisk/ISA/Bios.lean`), checked against the ROM rows
+ZisK's `rom_layout.rs` builds: its theorems say what ZisK's run does there (`bios_start`,
+`bios_output`, `bios_exit_zero`, `bios_exit_halt`, `bios_ecall_return`).
+
+One hypothesis of `riscv_run` stands for work not done yet:
+
+- **`InRegionsUntil`**: ZisK's run accesses no memory outside its regions. ZisK's memory AIRs make
+  such an access unprovable, but `ziskSystem_run` does not say so yet. To be proved from the AIRs.
+
+## Where ZisK and RISC-V Differ
+
+Each difference either makes the theorem false for some programs, or is a convention the theorem
+has to state. Each one is handled in one of four ways:
+
+- **Profile**: sail-riscv's configuration for ZisK (above) makes RISC-V behave as ZisK does.
+- **Machine**: `Machine.lean` states it as a convention of the execution environment, as any RISC-V
+  platform states its own (where a program starts, how it ends).
+- **Precondition**: the theorem assumes the program does not do it (`Breaks`, or `Translates`).
+  Compiled programs normally do not, but the user carries the assumption.
+- **Out of scope**: not handled yet. A program that does it is outside the theorem.
+
+Under each difference, **In the Lean** says where the statement handles it, and **Status** says
+whether we checked ZisK's side against its source, and where (paths in ZisK's repository).
+
+### Summary
+
+| # | Difference | Handled by | In the Lean | Could ZisK change it? |
+|---|---|---|---|---|
+| [1](#1-extensions-zisk-does-not-implement) | Extensions ZisK does not implement | Profile | `decode`, `Breaks` | Not needed |
+| [2](#2-a-trap-ends-the-run) | A trap ends the run | Machine | `TRAP_ADDR`, `step` | Possibly: trap to a handler |
+| [3](#3-ecall-overwrites-ra) | `ecall` overwrites `ra` | Precondition | `Breaks` | **Yes**: keep `ra`, use `mepc` |
+| [4](#4-where-a-run-starts-and-how-it-ends) | Where a run starts and how it ends | Machine | `IsStart`, `step`, `bios` | Not needed: a convention |
+| [5](#5-memory-three-regions) | Memory: three regions | Profile | `InRegionsUntil` | Not needed |
+| [6](#6-zisks-registers-live-in-the-ram) | ZisK's registers live in the RAM | Precondition (or profile) | `Breaks` | **Yes**: keep them out of the program's RAM |
+| [7](#7-csrs-are-plain-memory-cells) | CSRs are plain memory cells | Precondition | `Breaks` | Partly |
+| [8](#8-zisks-calls-hijack-csr-numbers) | ZisK's calls hijack CSR numbers | Out of scope | `Breaks` | **Yes**: a custom extension, or `ecall` |
+| [9](#9-the-free-input) | The free input | Machine | `interpret`, `Breaks` | Not needed: an input device |
+| [10](#10-lrsc-keep-no-reservation) | `lr`/`sc` keep no reservation | Out of scope | `Breaks` | **Yes**: one reservation register |
+| [11](#11-code-runs-only-from-what-was-transpiled) | Code runs only from what was transpiled | Precondition | `Breaks` | Partly |
+| [12](#12-execute-only-code-is-not-readable) | Execute-only code is not readable | Precondition | `Translates` | **Yes**: copy code into the ROM data |
 
 ### 1. Extensions ZisK does not implement
 
@@ -46,6 +96,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   behind features off by default; a word it does not translate becomes a halt with an error.
 - **Handled by**: the profile enables exactly these extensions, so RISC-V's illegal instruction and
   ZisK's halt are both a failure of the run (with 2).
+- **In the Lean**: `decode` covers less than the profile for now (not A, not the CSR
+  instructions); `Breaks` assumes away a program word it does not decode.
 - **Status**: verified (`transpilers/riscv/Cargo.toml`, features; `riscv2zisk_context.rs`,
   `Reserved => halt_with_error`).
 
@@ -58,6 +110,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
 - **Handled by**: the machine. It points `mtvec` outside every region, and a step that traps ends
   the run in failure. A program that relies on a trap handler (to emulate misaligned accesses, say)
   is not one ZisK can run.
+- **In the Lean**: `IsStart` sets `mtvec` to `TRAP_ADDR`; `step` reports a failure when the pc
+  lands there.
 - **Could ZisK change it?** Possibly: ZisK already keeps `mtvec` in a CSR cell; a trap could jump
   there, as RISC-V does. Whether it is worth it depends on whether programs need handlers.
 - **Status**: verified for halts (`halt_with_error`); the machine's convention is ours.
@@ -70,11 +124,12 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   (`x1`), which the program loses.
 - **Handled by**: a precondition, for now: the program makes no `ecall` but the exit system call
   (`a7 = 93`), which does not return, so `ra` does not matter. The machine ends the run there.
+- **In the Lean**: `Breaks` assumes away any other `ecall`; `step` ends the run at the exit call.
 - **Could ZisK change it?** **Yes**: store the return address where RISC-V does (`mepc`, a CSR
   cell), or in one of ZisK's own registers (`r32`–`r39`), and leave `ra` alone. Then every `ecall`
   is RISC-V's, and the precondition goes.
-- **Status**: verified (`riscv2zisk_context.rs`, `ecall`; `Zisk/RiscV/Transpile.lean`, `ecall`,
-  checked against the Rust).
+- **Status**: verified (`riscv2zisk_context.rs`, `ecall`; `Transpile.lean`, `ecall`, checked
+  against the Rust).
 
 ### 4. Where a run starts and how it ends
 
@@ -84,7 +139,9 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   output's, `ra` = a return address into the BIOS; the run ends in success when the program returns
   there, or makes the exit system call (`ecall`, `a7 = 93`) with `a0 = 0`; the output is the words
   at `OUTPUT_ADDR`.
-- **Handled by**: the machine, as conventions of the execution environment (`IsStart`, `step`).
+- **Handled by**: the machine, as conventions of the execution environment.
+- **In the Lean**: `IsStart` and `step` on the RISC-V side; on ZisK's side, the BIOS (`bios`) and
+  its theorems (`bios_start`, `bios_output`, `bios_exit_zero`, `bios_exit_halt`).
 - **Status**: verified (`core/src/rom_layout.rs`: `store("reg", 10)`, `store("reg", 11)`,
   `store_pc("reg", 1)`, `CAUSE_EXIT = 93`).
 
@@ -95,6 +152,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   (read and write); an access outside them, or against them, cannot be proved.
 - **Handled by**: the profile declares exactly these regions, with these permissions, so an access
   outside them is an access fault (a failure, with 2) on both sides.
+- **In the Lean**: `step_failure` matches a RISC-V access fault with a ZisK access outside the
+  regions; that ZisK cannot prove one is the hypothesis `InRegionsUntil`, for now.
 - **Status**: verified (`core/src/mem.rs`; `config/zisk_profile.py` and the generated
   `initialize_registers`, which sets `pma_regions`).
 
@@ -106,6 +165,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
 - **Handled by**: a precondition: the program accesses none of the system area but the output. Or,
   better, the profile: leave the system area out of the regions, so an access there faults on the
   RISC-V side too.
+- **In the Lean**: `Breaks` assumes away a load or store that touches the system area
+  (`TouchesSystemArea`); `Related` leaves the system area out of the memory it compares.
 - **Could ZisK change it?** **Yes**: put the system area outside the program's RAM, or make the
   memory machines refuse program accesses there.
 - **Status**: the layout is verified (`core/src/mem.rs`); what ZisK does when a program accesses a
@@ -119,6 +180,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   with none of those meanings (`cycle` reads what the cell holds).
 - **Handled by**: a precondition: the program accesses no CSR (bar reading `marchid`, which ZisK's
   BIOS sets to ZisK's ID, as the profile does).
+- **In the Lean**: `decode` has no CSR instruction yet, so `Breaks` assumes away all of them,
+  `marchid` included.
 - **Could ZisK change it?** Partly: give the CSRs programs use (`cycle`, `instret`) their meaning,
   or refuse the others.
 - **Status**: verified (`riscv2zisk_context.rs`, `csrrw`: a store to `CSR_ADDR + csr·8`).
@@ -131,6 +194,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   (`fcall`) are accesses to particular CSR numbers (from `0x800`; `0x8C0`, `0x8F0`, `0xFFE`), some
   followed by instructions that carry more operands.
 - **Handled by**: out of scope: the first theorem is about programs that make no such call.
+- **In the Lean**: as for 7: they are CSR instructions, which `decode` does not cover, and `Breaks`
+  assumes away.
 - **Could ZisK change it?** **Yes**: a custom extension (an `Xzisk` in custom opcode space), which
   RISC-V tools and models can describe; or calls through `ecall`, as SP1 does. Either gives the
   calls a standard place.
@@ -145,6 +210,8 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
 - **Handled by**: the machine: such a read returns the step's free input, a value the theorem
   quantifies over, as ZisK's own theorem (`ziskSystem_run`) does. It is how RISC-V platforms
   describe a device register.
+- **In the Lean**: `interpret` (through `handle`) answers that read with the step's free input;
+  `Breaks` assumes away a read of only part of it (`PartlyFreeInput`), which ZisK does not define.
 - **Status**: verified (`core/src/mem.rs`; `Zisk/ISA/MemoryMap.lean`, `FREE_INPUT_ADDR`).
 
 ### 10. `lr`/`sc` keep no reservation
@@ -155,6 +222,7 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
 - **Handled by**: out of scope for now (the atomics come after the base instructions). sail-riscv's
   Lean leaves its reservation functions undefined (axioms), so the machine will have to give them a
   meaning.
+- **In the Lean**: `decode` has no atomics, so `Breaks` assumes them away.
 - **Could ZisK change it?** **Yes**: one reservation, an address, set by `lr`, checked and cleared
   by `sc`. Compiled code pairs `lr` and `sc`, so it is a corner case, but a cheap one.
 - **Status**: verified (`riscv2zisk_context.rs`: `LrD => load_op`, `sc_w`: the store, then 0 to
@@ -167,10 +235,12 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
   bytes (constants), the BIOS and ZisK's library are not the program's code.
 - **Handled by**: the profile makes the RAM and the input not executable, so a jump there faults on
   both sides. Within the ROM region, a precondition: the program jumps only to its code.
+- **In the Lean**: `Breaks` assumes away running a word that is not the program's code
+  (`RvProgram.code`), but returning to the BIOS.
 - **Could ZisK change it?** Partly: the regions are fixed by the profile, not by the program, so
   the ROM's constants stay executable to RISC-V.
-- **Status**: the transpiler's side is verified (`Zisk/RiscV/Transpile.lean`); the rest follows
-  from the ROM machine (`Zisk/Airs/Rom.lean`), which holds only the program's instructions.
+- **Status**: the transpiler's side is verified (`Transpile.lean`); the rest follows from the ROM
+  machine (`Zisk/Airs/Rom.lean`), which holds only the program's instructions.
 
 ### 12. Execute-only code is not readable
 
@@ -178,5 +248,7 @@ is its transpiler (`Zisk/RiscV/Transpile.lean`, checked against ZisK's Rust) and
 - **ZisK**: the transpiler copies a code segment's bytes into the ROM's data only when the segment
   is readable; an execute-only one reads as nothing.
 - **Handled by**: a precondition: the program reads none of its code.
+- **In the Lean**: not in `Breaks`: `Translates` asks that ZisK's ROM data hold every byte of the
+  program, its code included, which a program with an execute-only segment does not meet.
 - **Could ZisK change it?** **Yes**: copy every code segment's bytes into the ROM's data.
 - **Status**: to verify (`transpilers/riscv/src/elf_extraction.rs`).

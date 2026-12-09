@@ -25,17 +25,17 @@ for three points, which are ZisK's:
 A step (`step`) is sail-riscv's own step, but for where ZisK's run ends, which sail-riscv
 has no notion of:
 
-* **Success**: When the program is about to return to its initial `ra`, or about to execute the
+* **Success**: when the program is about to return to its initial `ra`, or about to execute the
   exit system call: `ecall` with `a7 = 93`, whose exit code is `a0`. Sail's `ecall` traps; the
   machine stops before it, so the trap is never taken.
-* **Failure**: When a step traps (a fault, an illegal instruction, any other `ecall`), or the
+* **Failure**: when a step traps (a fault, an illegal instruction, any other `ecall`), or the
   model fails (an assertion, an internal error). A trap jumps to `mtvec`, which the start points at
   `TRAP_ADDR`, outside every region: a step that leaves the pc there has trapped.
 
 The start (`IsStart`) is sail-riscv's own initialisation, for any values of what it leaves undefined,
 then ZisK's conventions: the pc at the program's entry, `a0` and `a1` at the input and the output,
 `ra` at the BIOS's return address, the other registers 0, `mtvec` at `TRAP_ADDR`, and no interrupt
-enabled. It is a relation, not a state: whatever the run does not depend on stays any value.
+enabled or pending. It is a relation, not a state: whatever the run does not depend on stays any value.
 -/
 
 namespace Zisk.RiscV
@@ -127,7 +127,7 @@ def ziskStart (entry ra0 : BitVec 64) : SailM Unit := do
 /-- `s` is a start of the program at `entry`, returning to `ra0`, with memory `mem0`. -/
 def IsStart (entry ra0 : BitVec 64) (mem0 : ℕ → BitVec 8) (s : RvState) : Prop :=
   ∃ (pick : (n : ℕ) → 0 < n → Fin n) (regs0 : (r : Register) → RegisterType r),
-    (interpret 0 pick (do initialize_registers (); init_model ""; ziskStart entry ra0)).run
+    interpret 0 pick (do initialize_registers (); init_model ""; ziskStart entry ra0)
       ⟨regs0, mem0⟩ = .ok () s
 
 /-! ## The Step -/
@@ -160,7 +160,7 @@ noncomputable def step (ra0 : BitVec 64) (fi : BitVec 64) (pick : (n : ℕ) → 
   if s.regs .PC = ra0 then (.exit 0, s)
   else if s.word = ECALL ∧ s.regs .x17 = SYS_EXIT then (.exit (s.regs .x10), s)
   else
-    match (interpret fi pick (try_step 0 false)).run s with
+    match interpret fi pick (try_step 0 false) s with
     | .ok _ s' => if s'.regs .PC = TRAP_ADDR then (.failure, s') else (.running, s')
     | .error _ s' => (.failure, s')
 

@@ -4,6 +4,8 @@ import Zisk.Programs.Examples
 import Zisk.ISA.Bios
 import Zisk.RiscV.Transpile
 import Zisk.RiscV.Machine
+import Zisk.RiscV.SailDecode
+import Zisk.RiscV.Simulation
 import Zisk.Axioms
 
 /-!

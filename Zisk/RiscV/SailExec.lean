@@ -1,0 +1,131 @@
+import Zisk.RiscV.SailStep
+import RISCV.SailToRV64
+import Mathlib.Tactic.IntervalCases
+
+/-!
+# The Model's Instructions
+
+What sail-riscv's `execute` does on the machine, instruction by instruction, through riscv-lean
+(`RISCV`), which states each of them as a short program: a register operation reads its two
+source registers and writes its destination (`skeleton_binary`), with riscv-lean's value of the
+operation (`SailRV64.rtype`).
+
+The general registers are `x1` to `x31` of the model; `x0` reads as 0 and ignores writes
+(`RvState.x`, `RvState.setX`).
+-/
+
+namespace Zisk.RiscV
+
+open LeanRV64D LeanRV64D.Functions Sail Sail.ArchSem
+
+variable {fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n}
+
+/-! ## The General Registers -/
+
+/-- The general register `x i` of the machine, for `i` from 1 to 31; 0 otherwise. -/
+def RvState.x (s : RvState) : ℕ → BitVec 64
+  | 1 => s.regs .x1 | 2 => s.regs .x2 | 3 => s.regs .x3 | 4 => s.regs .x4 | 5 => s.regs .x5
+  | 6 => s.regs .x6 | 7 => s.regs .x7 | 8 => s.regs .x8 | 9 => s.regs .x9 | 10 => s.regs .x10
+  | 11 => s.regs .x11 | 12 => s.regs .x12 | 13 => s.regs .x13 | 14 => s.regs .x14
+  | 15 => s.regs .x15 | 16 => s.regs .x16 | 17 => s.regs .x17 | 18 => s.regs .x18
+  | 19 => s.regs .x19 | 20 => s.regs .x20 | 21 => s.regs .x21 | 22 => s.regs .x22
+  | 23 => s.regs .x23 | 24 => s.regs .x24 | 25 => s.regs .x25 | 26 => s.regs .x26
+  | 27 => s.regs .x27 | 28 => s.regs .x28 | 29 => s.regs .x29 | 30 => s.regs .x30
+  | 31 => s.regs .x31 | _ => 0
+
+/-- `s` with the general register `x i` set to `v`, for `i` from 1 to 31; `s` otherwise. -/
+def RvState.setX (s : RvState) : ℕ → BitVec 64 → RvState
+  | 1, v => s.set .x1 v | 2, v => s.set .x2 v | 3, v => s.set .x3 v | 4, v => s.set .x4 v
+  | 5, v => s.set .x5 v | 6, v => s.set .x6 v | 7, v => s.set .x7 v | 8, v => s.set .x8 v
+  | 9, v => s.set .x9 v | 10, v => s.set .x10 v | 11, v => s.set .x11 v | 12, v => s.set .x12 v
+  | 13, v => s.set .x13 v | 14, v => s.set .x14 v | 15, v => s.set .x15 v
+  | 16, v => s.set .x16 v | 17, v => s.set .x17 v | 18, v => s.set .x18 v
+  | 19, v => s.set .x19 v | 20, v => s.set .x20 v | 21, v => s.set .x21 v
+  | 22, v => s.set .x22 v | 23, v => s.set .x23 v | 24, v => s.set .x24 v
+  | 25, v => s.set .x25 v | 26, v => s.set .x26 v | 27, v => s.set .x27 v
+  | 28, v => s.set .x28 v | 29, v => s.set .x29 v | 30, v => s.set .x30 v
+  | 31, v => s.set .x31 v | _, _ => s
+
+/-- Whether `r` is one of the general registers `x1` to `x31`. -/
+def IsXReg (r : Register) : Prop :=
+  r ∈ [Register.x1, .x2, .x3, .x4, .x5, .x6, .x7, .x8, .x9, .x10, .x11, .x12, .x13, .x14, .x15,
+    .x16, .x17, .x18, .x19, .x20, .x21, .x22, .x23, .x24, .x25, .x26, .x27, .x28, .x29, .x30, .x31]
+
+instance (r : Register) : Decidable (IsXReg r) := by unfold IsXReg; infer_instance
+
+/-- Setting a register other than a general one leaves the general ones as they were. -/
+lemma RvState.x_set (s : RvState) (r : Register) (v : RegisterType r) (hr : ¬ IsXReg r) (j : ℕ) :
+    (s.set r v).x j = s.x j := by
+  unfold RvState.x
+  split <;> first | rfl | exact s.set_regs_ne _ _ _ (by rintro rfl; exact hr (by decide))
+
+/-- Setting a general register leaves the other registers as they were. -/
+lemma RvState.setX_regs (s : RvState) (i : ℕ) (v : BitVec 64) (r : Register) (hr : ¬ IsXReg r) :
+    (s.setX i v).regs r = s.regs r := by
+  unfold RvState.setX
+  split <;> first | rfl | exact s.set_regs_ne _ _ _ (by rintro rfl; exact hr (by decide))
+
+/-- Setting a general register leaves memory as it was. -/
+lemma RvState.setX_mem (s : RvState) (i : ℕ) (v : BitVec 64) : (s.setX i v).mem = s.mem := by
+  unfold RvState.setX
+  split <;> rfl
+
+/-- Setting the general register `x i` sets it, and leaves the others as they were. -/
+lemma RvState.x_setX (s : RvState) (i j : ℕ) (v : BitVec 64) (hi : 1 ≤ i ∧ i < 32)
+    (hj : 1 ≤ j ∧ j < 32) : (s.setX i v).x j = if j = i then v else s.x j := by
+  obtain ⟨hi1, hi2⟩ := hi
+  obtain ⟨hj1, hj2⟩ := hj
+  interval_cases i <;> interval_cases j <;> rfl
+
+/-- Setting `x0` changes nothing. -/
+lemma RvState.setX_zero (s : RvState) (v : BitVec 64) : s.setX 0 v = s := rfl
+
+/-- Setting a general register keeps a state ready. -/
+lemma RvState.Ready.setX {s : RvState} (h : s.Ready) (i : ℕ) (v : BitVec 64) :
+    (s.setX i v).Ready := by
+  constructor <;> rw [RvState.setX_regs _ _ _ _ (by decide)]
+  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers]
+
+/-- Reading the register of a register field returns its value. -/
+lemma interpret_rX_bits (i : BitVec 5) (s : RvState) :
+    interpret fi pick (rX_bits (.Regidx i)) s = .ok (s.x i.toNat) s := by
+  obtain ⟨n, hn, rfl⟩ : ∃ n, n < 32 ∧ BitVec.ofNat 5 n = i := ⟨i.toNat, i.isLt, by simp⟩
+  interval_cases n <;> rfl
+
+/-- Writing the register of a register field sets it. -/
+lemma interpret_wX_bits (i : BitVec 5) (v : BitVec 64) (s : RvState) :
+    interpret fi pick (wX_bits (.Regidx i) v) s = .ok () (s.setX i.toNat v) := by
+  obtain ⟨n, hn, rfl⟩ : ∃ n, n < 32 ∧ BitVec.ofNat 5 n = i := ⟨i.toNat, i.isLt, by simp⟩
+  interval_cases n <;> rfl
+
+/-! ## Register Operations -/
+
+/-- riscv-lean's shape of a register operation, `f` on the values of `rs1` and `rs2`, written to
+`rd`: it retires. -/
+lemma interpret_skeleton_binary (rs2 rs1 rd : BitVec 5) (f : BitVec 64 → BitVec 64 → BitVec 64)
+    (s : RvState) :
+    interpret fi pick (skeleton_binary (.Regidx rs2) (.Regidx rs1) (.Regidx rd) f) s =
+      .ok (.Retire_Success ()) (s.setX rd.toNat (f (s.x rs1.toNat) (s.x rs2.toNat))) := by
+  unfold skeleton_binary
+  sail_step interpret_rX_bits rs1 s
+  sail_step interpret_rX_bits rs2 s
+  sail_step interpret_wX_bits rd _ s
+  rfl
+
+/-- A base register operation `r` (`add`, `sub`, …): riscv-lean's value of it (`SailRV64.rtype`) on
+`x rs1` and `x rs2`, written to `x rd`. -/
+lemma interpret_execute_rtype (r : rop) (rs2 rs1 rd : BitVec 5) (s : RvState) :
+    interpret fi pick
+        (execute (.Make_instruction_R (.RTYPE (.Regidx rs2, .Regidx rs1, .Regidx rd, r)))) s =
+      .ok (.Retire_Success ())
+        (s.setX rd.toNat (SailRV64.rtype r (s.x rs2.toNat) (s.x rs1.toNat))) := by
+  show interpret fi pick
+    (execute_Make_instruction_R (.RTYPE (.Regidx rs2, .Regidx rs1, .Regidx rd, r))) s = _
+  cases r <;>
+  first
+  | rw [rtype_add_eq] | rw [rtype_sub_eq] | rw [rtype_sll_eq] | rw [rtype_slt_eq]
+  | rw [rtype_sltu_eq] | rw [rtype_xor_eq] | rw [rtype_srl_eq] | rw [rtype_sra_eq]
+  | rw [rtype_or_eq] | rw [rtype_and_eq]
+  all_goals exact interpret_skeleton_binary rs2 rs1 rd _ s
+
+end Zisk.RiscV
