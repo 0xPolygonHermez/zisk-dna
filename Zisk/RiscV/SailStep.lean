@@ -112,8 +112,8 @@ lemma interpret_tick_pc (s : RvState) :
 /-! ## The Whole Step -/
 
 /-- What a step needs of the state, on ZisK's profile: machine mode, a running hart, no interrupt
-pending or enabled, ZisK's regions and no HTIF device, no landing pad expected, and no trigger
-written. -/
+pending or enabled, ZisK's regions and no HTIF device, no landing pad expected, no trigger
+written, and the extensions M and B on. -/
 structure RvState.Ready (s : RvState) : Prop where
   /-- Machine mode. -/
   priv : s.regs .cur_privilege = .Machine
@@ -131,6 +131,10 @@ structure RvState.Ready (s : RvState) : Prop where
   elp : s.regs .elp = landing_pad_bits_backwards .NO_LP_EXPECTED
   /-- No trigger written. -/
   triggers : s.regs .written_trigger_index = none
+  /-- M is on (`misa`), so the model decodes its instructions. -/
+  misaM : _get_Misa_M (s.regs .misa) = 1#1
+  /-- B (Zba, Zbb, Zbs) is on (`misa`), so the model decodes its instructions. -/
+  misaB : _get_Misa_B (s.regs .misa) = 1#1
 
 /-- Whether a step counts its instruction, in machine mode: unless `mcountinhibit` or `minstretcfg`
 inhibit it. -/
@@ -156,7 +160,8 @@ lemma RvState.beginStep_regs (s : RvState) (r : Register) (h : r ≠ .minstret_i
 /-- `beginStep` keeps a state ready. -/
 lemma RvState.Ready.beginStep {s : RvState} (h : s.Ready) : s.beginStep.Ready := by
   constructor <;> rw [RvState.beginStep_regs _ _ (by decide)]
-  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers]
+  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM,
+    h.misaB]
 
 /-- Whether to count the instruction is read off the counters' configuration. -/
 lemma interpret_should_inc_minstret (s : RvState) :

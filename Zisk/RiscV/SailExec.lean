@@ -1,4 +1,5 @@
 import Zisk.RiscV.SailStep
+import Zisk.RiscV.Decode
 import RISCV.SailToRV64
 import Mathlib.Tactic.IntervalCases
 
@@ -84,7 +85,8 @@ lemma RvState.setX_zero (s : RvState) (v : BitVec 64) : s.setX 0 v = s := rfl
 lemma RvState.Ready.setX {s : RvState} (h : s.Ready) (i : ℕ) (v : BitVec 64) :
     (s.setX i v).Ready := by
   constructor <;> rw [RvState.setX_regs _ _ _ _ (by decide)]
-  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers]
+  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM,
+    h.misaB]
 
 /-- Reading the register of a register field returns its value. -/
 lemma interpret_rX_bits (i : BitVec 5) (s : RvState) :
@@ -127,5 +129,98 @@ lemma interpret_execute_rtype (r : rop) (rs2 rs1 rd : BitVec 5) (s : RvState) :
   | rw [rtype_sltu_eq] | rw [rtype_xor_eq] | rw [rtype_srl_eq] | rw [rtype_sra_eq]
   | rw [rtype_or_eq] | rw [rtype_and_eq]
   all_goals exact interpret_skeleton_binary rs2 rs1 rd _ s
+
+/-! ## The Register Operations of `OP` -/
+
+/-- The register operations of the opcode `OP` that the transpiler makes one ZisK step of: the base
+ones, M's, and the 64-bit ones of Zba, Zbb, Zbs and Zbkb. -/
+def opRegOps : List ROp :=
+  [.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and,
+    .mul, .mulh, .mulhsu, .mulhu, .div, .divu, .rem, .remu,
+    .andn, .orn, .xnor, .min, .minu, .max, .maxu, .rol, .ror,
+    .bclr, .bext, .binv, .bset, .sh1add, .sh2add, .sh3add, .pack, .packh]
+
+/-- The model's instruction for a register operation of `OP`, on `rs2`, `rs1` and `rd`. -/
+def sailRInst (op : ROp) (rs2 rs1 rd : regidx) : instruction :=
+  match op with
+  | .add => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .ADD))
+  | .sub => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .SUB))
+  | .sll => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .SLL))
+  | .slt => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .SLT))
+  | .sltu => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .SLTU))
+  | .xor => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .XOR))
+  | .srl => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .SRL))
+  | .sra => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .SRA))
+  | .or => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .OR))
+  | .and => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .AND))
+  | .mul => .Make_instruction_M (.MUL (rs2, rs1, rd, ⟨.Low, .Signed, .Signed⟩))
+  | .mulh => .Make_instruction_M (.MUL (rs2, rs1, rd, ⟨.High, .Signed, .Signed⟩))
+  | .mulhsu => .Make_instruction_M (.MUL (rs2, rs1, rd, ⟨.High, .Signed, .Unsigned⟩))
+  | .mulhu => .Make_instruction_M (.MUL (rs2, rs1, rd, ⟨.High, .Unsigned, .Unsigned⟩))
+  | .div => .Make_instruction_D (.DIV (rs2, rs1, rd, false))
+  | .divu => .Make_instruction_D (.DIV (rs2, rs1, rd, true))
+  | .rem => .Make_instruction_R (.REM (rs2, rs1, rd, false))
+  | .remu => .Make_instruction_R (.REM (rs2, rs1, rd, true))
+  | .andn => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .ANDN))
+  | .orn => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .ORN))
+  | .xnor => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .XNOR))
+  | .min => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .MIN))
+  | .minu => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .MINU))
+  | .max => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .MAX))
+  | .maxu => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .MAXU))
+  | .rol => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .ROL))
+  | .ror => .Make_instruction_Z (.ZBB_RTYPE (rs2, rs1, rd, .ROR))
+  | .bclr => .Make_instruction_Z (.ZBS_RTYPE (rs2, rs1, rd, .BCLR))
+  | .bext => .Make_instruction_Z (.ZBS_RTYPE (rs2, rs1, rd, .BEXT))
+  | .binv => .Make_instruction_Z (.ZBS_RTYPE (rs2, rs1, rd, .BINV))
+  | .bset => .Make_instruction_Z (.ZBS_RTYPE (rs2, rs1, rd, .BSET))
+  | .sh1add => .Make_instruction_Z (.ZBA_RTYPE (rs2, rs1, rd, 1#2))
+  | .sh2add => .Make_instruction_Z (.ZBA_RTYPE (rs2, rs1, rd, 2#2))
+  | .sh3add => .Make_instruction_Z (.ZBA_RTYPE (rs2, rs1, rd, 3#2))
+  | .pack => .Make_instruction_Z (.ZBKB_RTYPE (rs2, rs1, rd, .PACK))
+  | .packh => .Make_instruction_Z (.ZBKB_RTYPE (rs2, rs1, rd, .PACKH))
+  | _ => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .ADD))
+
+/-- riscv-lean's value of a register operation of `OP`, on the values of `rs1` and `rs2`. -/
+def sailRFun (op : ROp) (x y : BitVec 64) : BitVec 64 :=
+  match op with
+  | .add => SailRV64.rtype .ADD y x | .sub => SailRV64.rtype .SUB y x
+  | .sll => SailRV64.rtype .SLL y x | .slt => SailRV64.rtype .SLT y x
+  | .sltu => SailRV64.rtype .SLTU y x | .xor => SailRV64.rtype .XOR y x
+  | .srl => SailRV64.rtype .SRL y x | .sra => SailRV64.rtype .SRA y x
+  | .or => SailRV64.rtype .OR y x | .and => SailRV64.rtype .AND y x
+  | .mul => SailRV64.mul y x ⟨.Low, .Signed, .Signed⟩
+  | .mulh => SailRV64.mul y x ⟨.High, .Signed, .Signed⟩
+  | .mulhsu => SailRV64.mul y x ⟨.High, .Signed, .Unsigned⟩
+  | .mulhu => SailRV64.mul y x ⟨.High, .Unsigned, .Unsigned⟩
+  | .div => SailRV64.div y x false | .divu => SailRV64.div y x true
+  | .rem => SailRV64.rem false y x | .remu => SailRV64.rem true y x
+  | .andn => SailRV64.zbb_rtype y x .ANDN | .orn => SailRV64.zbb_rtype y x .ORN
+  | .xnor => SailRV64.zbb_rtype y x .XNOR | .min => SailRV64.zbb_rtype y x .MIN
+  | .minu => SailRV64.zbb_rtype y x .MINU | .max => SailRV64.zbb_rtype y x .MAX
+  | .maxu => SailRV64.zbb_rtype y x .MAXU | .rol => SailRV64.zbb_rtype y x .ROL
+  | .ror => SailRV64.zbb_rtype y x .ROR
+  | .bclr => SailRV64.zbs_rtype y x .BCLR | .bext => SailRV64.zbs_rtype y x .BEXT
+  | .binv => SailRV64.zbs_rtype y x .BINV | .bset => SailRV64.zbs_rtype y x .BSET
+  | .sh1add => SailRV64.zba_rtype y x 1 | .sh2add => SailRV64.zba_rtype y x 2
+  | .sh3add => SailRV64.zba_rtype y x 3
+  | .pack => SailRV64.zbkb_rtype y x .PACK | .packh => SailRV64.zbkb_rtype y x .PACKH
+  | _ => 0
+
+/-- A register operation of `OP`: riscv-lean's value of it on `x rs1` and `x rs2`, written to
+`x rd`. -/
+lemma interpret_execute_sailR (op : ROp) (hop : op ∈ opRegOps) (rs2 rs1 rd : BitVec 5)
+    (s : RvState) :
+    interpret fi pick (execute (sailRInst op (.Regidx rs2) (.Regidx rs1) (.Regidx rd))) s =
+      .ok (.Retire_Success ())
+        (s.setX rd.toNat (sailRFun op (s.x rs1.toNat) (s.x rs2.toNat))) := by
+  cases op <;> simp [opRegOps] at hop <;>
+    first
+    | exact interpret_execute_rtype _ rs2 rs1 rd s
+    | (simp only [sailRInst, execute]
+       first
+        | rw [mul_eq] | rw [div_eq] | rw [rem_signed_eq] | rw [rem_unsigned_eq]
+        | rw [zbb_rtype_eq] | rw [zbs_rtype_eq] | rw [zba_rtype_eq] | rw [zbkb_rtype_eq]
+       exact interpret_skeleton_binary rs2 rs1 rd _ s)
 
 end Zisk.RiscV

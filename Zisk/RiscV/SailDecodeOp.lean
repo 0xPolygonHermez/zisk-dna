@@ -1,0 +1,913 @@
+import Zisk.RiscV.SailExec
+import Zisk.RiscV.SailDecode
+
+/-!
+# The Model's Decoder on M and B
+
+What sail-riscv's decoder returns on the words of M's register operations and of the 64-bit ones of
+Zba, Zbb, Zbs and Zbkb, as `SailDecode.lean` does for the base ones: the decoder's chain walked from
+its head (`sail_walk`), then the instruction's own clause taken: its guard from the word's fields
+(`take_guard`), its fields and its extension check run (`body_prep`, then a step per call).
+
+These extensions are on when `misa` says so (M, B), so the lemmas take its bits as hypotheses; a
+state that is `Ready` has them. One clause before `pack`'s, RV32's `zext.h`, matches some of its
+words (`pack` from `x0`); on RV64 it decodes nothing (`skip_rv32`).
+
+`sail_decode_reg` gathers them with the base ones: a word our decoder reads as a register operation
+of `OP` is one the model decodes to `sailRInst`.
+-/
+
+namespace Zisk.RiscV
+
+open LeanRV64D LeanRV64D.Functions Sail Sail.ArchSem
+
+variable {fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n}
+
+/-! ## The Extensions that are On -/
+
+/-- M is on when `misa` says so. -/
+lemma ce_M (s : RvState) (hM : _get_Misa_M (s.regs .misa) = 1#1) :
+    interpret fi pick (currentlyEnabled .Ext_M) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [andM, hartSupports]
+  sail_rfl; sail_rfl; rw [hM]; rfl
+
+/-- B is on when `misa` says so. -/
+lemma ce_B (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
+    interpret fi pick (currentlyEnabled .Ext_B) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [andM, hartSupports]
+  sail_rfl; sail_rfl; rw [hB]; rfl
+
+/-- Zmmul is on with M. -/
+lemma ce_Zmmul (s : RvState) (hM : _get_Misa_M (s.regs .misa) = 1#1) :
+    interpret fi pick (currentlyEnabled .Ext_Zmmul) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [orM, hartSupports]
+  sail_rfl; exact ce_M s hM
+
+/-- Zba is on with B. -/
+lemma ce_Zba (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
+    interpret fi pick (currentlyEnabled .Ext_Zba) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [orM, hartSupports]
+  sail_rfl; exact ce_B s hB
+
+/-- Zbb is on with B. -/
+lemma ce_Zbb (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
+    interpret fi pick (currentlyEnabled .Ext_Zbb) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [orM, hartSupports]
+  sail_rfl; exact ce_B s hB
+
+/-- Zbs is on with B. -/
+lemma ce_Zbs (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
+    interpret fi pick (currentlyEnabled .Ext_Zbs) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [orM, hartSupports]
+  sail_rfl; exact ce_B s hB
+
+/-- Zbkb is on: the profile supports it. -/
+lemma ce_Zbkb (s : RvState) :
+    interpret fi pick (currentlyEnabled .Ext_Zbkb) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+
+/-! ## Walking to the Clause -/
+
+/-- Skips the clause of `zext.h` on RV32, which the word of `pack` from `x0` also matches: on RV64
+its body decodes nothing. -/
+macro "skip_rv32" : tactic => `(tactic|
+  (refine (skip_ite _ _ _ _ ?hz).trans ?_
+   case hz =>
+     intro _
+     refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+     refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+     refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ (by assumption))).trans ?_
+     rfl))
+
+/-- Walks the decoder's chain to the clause of the word's instruction. -/
+macro "sail_walk" : tactic => `(tactic|
+  repeat (first | skip_guard | skip_cascade | skip_ntl | skip_rv32))
+
+/-! ## The Instructions -/
+
+/-- Proves the guard of the instruction's own clause from the word's fields. -/
+macro "take_guard" : tactic => `(tactic| (
+  simp only [Sail.BitVec.extractLsb, encdec_reg_backwards_matches_eq, bool_bit_backwards_matches,
+    *] at *
+  first | rfl | decide | (simp only [Bool.and_eq_true, beq_iff_eq]; bv_decide)))
+
+/-- Prepares the body of the instruction's own clause: its fields, and its binds flattened. -/
+macro "body_prep" : tactic => `(tactic| (
+  simp only [Sail.BitVec.extractLsb, orM, andM, freeM_bind_assoc, *] at *))
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `mul` decodes to it. -/
+lemma sail_decode_mul (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 0#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .mul (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `mulh` decodes to it. -/
+lemma sail_decode_mulh (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 1#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .mulh (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `mulhsu` decodes to it. -/
+lemma sail_decode_mulhsu (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 2#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .mulhsu (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `mulhu` decodes to it. -/
+lemma sail_decode_mulhu (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 3#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .mulhu (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `div` decodes to it. -/
+lemma sail_decode_div (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 4#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .div (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 12 12 w = 0#1 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `divu` decodes to it. -/
+lemma sail_decode_divu (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 5#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .divu (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 12 12 w = 1#1 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `rem` decodes to it. -/
+lemma sail_decode_rem (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 6#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .rem (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 12 12 w = 0#1 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `remu` decodes to it. -/
+lemma sail_decode_remu (s : RvState) (w : BitVec 32) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 7#3)
+    (hf7 : w.extractLsb 31 25 = 1#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .remu (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 12 12 w = 1#1 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_M _ hM)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `andn` decodes to it. -/
+lemma sail_decode_andn (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 7#3)
+    (hf7 : w.extractLsb 31 25 = 32#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .andn (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `orn` decodes to it. -/
+lemma sail_decode_orn (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 6#3)
+    (hf7 : w.extractLsb 31 25 = 32#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .orn (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `xnor` decodes to it. -/
+lemma sail_decode_xnor (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 4#3)
+    (hf7 : w.extractLsb 31 25 = 32#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .xnor (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `max` decodes to it. -/
+lemma sail_decode_max (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 6#3)
+    (hf7 : w.extractLsb 31 25 = 5#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .max (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `maxu` decodes to it. -/
+lemma sail_decode_maxu (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 7#3)
+    (hf7 : w.extractLsb 31 25 = 5#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .maxu (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `min` decodes to it. -/
+lemma sail_decode_min (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 4#3)
+    (hf7 : w.extractLsb 31 25 = 5#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .min (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `minu` decodes to it. -/
+lemma sail_decode_minu (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 5#3)
+    (hf7 : w.extractLsb 31 25 = 5#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .minu (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `rol` decodes to it. -/
+lemma sail_decode_rol (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 1#3)
+    (hf7 : w.extractLsb 31 25 = 48#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .rol (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `ror` decodes to it. -/
+lemma sail_decode_ror (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 5#3)
+    (hf7 : w.extractLsb 31 25 = 48#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .ror (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `bclr` decodes to it. -/
+lemma sail_decode_bclr (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 1#3)
+    (hf7 : w.extractLsb 31 25 = 36#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .bclr (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbs _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `bext` decodes to it. -/
+lemma sail_decode_bext (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 5#3)
+    (hf7 : w.extractLsb 31 25 = 36#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .bext (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbs _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `binv` decodes to it. -/
+lemma sail_decode_binv (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 1#3)
+    (hf7 : w.extractLsb 31 25 = 52#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .binv (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbs _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `bset` decodes to it. -/
+lemma sail_decode_bset (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 1#3)
+    (hf7 : w.extractLsb 31 25 = 20#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .bset (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbs _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `sh1add` decodes to it. -/
+lemma sail_decode_sh1add (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 2#3)
+    (hf7 : w.extractLsb 31 25 = 16#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .sh1add (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 14 13 w = 1#2 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zba _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `sh2add` decodes to it. -/
+lemma sail_decode_sh2add (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 4#3)
+    (hf7 : w.extractLsb 31 25 = 16#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .sh2add (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 14 13 w = 2#2 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zba _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `sh3add` decodes to it. -/
+lemma sail_decode_sh3add (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 6#3)
+    (hf7 : w.extractLsb 31 25 = 16#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .sh3add (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  have hb : BitVec.extractLsb 14 13 w = 3#2 := by bv_decide
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zba _ hB)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `pack` decodes to it. -/
+lemma sail_decode_pack (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 4#3)
+    (hf7 : w.extractLsb 31 25 = 4#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .pack (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbkb _)).trans ?_
+    rfl
+  · rfl
+
+set_option maxRecDepth 1000000 in
+/-- A word with the fields of `packh` decodes to it. -/
+lemma sail_decode_packh (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs .misa) = 1#1)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = 7#3)
+    (hf7 : w.extractLsb 31 25 = 4#7) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (sailRInst .packh (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (ce_Zbkb _)).trans ?_
+    rfl
+  · rfl
+
+
+/-! ## Our Decoder and the Model's -/
+
+/-- Our decoder reads `mul` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_mul {a b : ℕ} (h : decodeOp a b = some .mul) : a = 0 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `mulh` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_mulh {a b : ℕ} (h : decodeOp a b = some .mulh) : a = 1 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `mulhsu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_mulhsu {a b : ℕ} (h : decodeOp a b = some .mulhsu) : a = 2 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `mulhu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_mulhu {a b : ℕ} (h : decodeOp a b = some .mulhu) : a = 3 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `div` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_div {a b : ℕ} (h : decodeOp a b = some .div) : a = 4 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `divu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_divu {a b : ℕ} (h : decodeOp a b = some .divu) : a = 5 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `rem` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_rem {a b : ℕ} (h : decodeOp a b = some .rem) : a = 6 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `remu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_remu {a b : ℕ} (h : decodeOp a b = some .remu) : a = 7 ∧ b = 1 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `andn` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_andn {a b : ℕ} (h : decodeOp a b = some .andn) : a = 7 ∧ b = 32 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `orn` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_orn {a b : ℕ} (h : decodeOp a b = some .orn) : a = 6 ∧ b = 32 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `xnor` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_xnor {a b : ℕ} (h : decodeOp a b = some .xnor) : a = 4 ∧ b = 32 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `max` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_max {a b : ℕ} (h : decodeOp a b = some .max) : a = 6 ∧ b = 5 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `maxu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_maxu {a b : ℕ} (h : decodeOp a b = some .maxu) : a = 7 ∧ b = 5 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `min` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_min {a b : ℕ} (h : decodeOp a b = some .min) : a = 4 ∧ b = 5 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `minu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_minu {a b : ℕ} (h : decodeOp a b = some .minu) : a = 5 ∧ b = 5 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `rol` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_rol {a b : ℕ} (h : decodeOp a b = some .rol) : a = 1 ∧ b = 48 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `ror` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_ror {a b : ℕ} (h : decodeOp a b = some .ror) : a = 5 ∧ b = 48 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `bclr` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_bclr {a b : ℕ} (h : decodeOp a b = some .bclr) : a = 1 ∧ b = 36 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `bext` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_bext {a b : ℕ} (h : decodeOp a b = some .bext) : a = 5 ∧ b = 36 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `binv` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_binv {a b : ℕ} (h : decodeOp a b = some .binv) : a = 1 ∧ b = 52 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `bset` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_bset {a b : ℕ} (h : decodeOp a b = some .bset) : a = 1 ∧ b = 20 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `sh1add` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sh1add {a b : ℕ} (h : decodeOp a b = some .sh1add) : a = 2 ∧ b = 16 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `sh2add` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sh2add {a b : ℕ} (h : decodeOp a b = some .sh2add) : a = 4 ∧ b = 16 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `sh3add` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sh3add {a b : ℕ} (h : decodeOp a b = some .sh3add) : a = 6 ∧ b = 16 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `pack` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_pack {a b : ℕ} (h : decodeOp a b = some .pack) : a = 4 ∧ b = 4 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- Our decoder reads `packh` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_packh {a b : ℕ} (h : decodeOp a b = some .packh) : a = 7 ∧ b = 4 := by
+  unfold decodeOp at h
+  split at h <;> simp_all
+
+/-- No 32-bit register operation is one of `OP`. -/
+lemma decodeOp32_ne_reg (a b : ℕ) {op : ROp} (hop : op ∈ opRegOps) : decodeOp32 a b ≠ some op := by
+  unfold decodeOp32
+  split <;> simp only [reduceCtorEq, ne_eq, not_false_eq_true, Option.some.injEq] <;>
+    rintro rfl <;> simp [opRegOps] at hop
+
+/-- A word our decoder reads as a register operation of `OP` has the opcode `OP`, and its
+`funct3` and `funct7` are the operation's. -/
+lemma decode_eq_reg {op : ROp} (hop : op ∈ opRegOps) {w : ℕ} (h : decode w = some (.r op)) :
+    opcode w = 51 ∧ decodeOp (funct3 w) (funct7 w) = some op := by
+  unfold decode at h
+  split at h <;> (try split at h) <;> (try split at h) <;> (try split at h) <;>
+    simp_all [decodeOp32_ne_reg]
+
+/-- **The model's decoder on the register operations of `OP`.** A word our decoder reads as one of
+them is one the model decodes to it, on the word's registers, with M and B on. -/
+theorem sail_decode_reg (op : ROp) (hop : op ∈ opRegOps) (w : BitVec 32)
+    (h : decode w.toNat = some (.r op)) (s : RvState) (hM : _get_Misa_M (s.regs .misa) = 1#1)
+    (hB : _get_Misa_B (s.regs .misa) = 1#1) :
+    interpret fi pick (ext_decode w) s =
+      .ok (sailRInst op (.Regidx (w.extractLsb 24 20)) (.Regidx (w.extractLsb 19 15))
+        (.Regidx (w.extractLsb 11 7))) s := by
+  obtain ⟨h51, hd⟩ := decode_eq_reg hop h
+  have hop' := field_eq (hi := 6) (lo := 0) h51
+  cases op <;> simp [opRegOps] at hop
+  · exact sail_decode_rop .ADD w h s
+  · exact sail_decode_rop .SUB w h s
+  · exact sail_decode_rop .SLL w h s
+  · exact sail_decode_rop .SLT w h s
+  · exact sail_decode_rop .SLTU w h s
+  · exact sail_decode_rop .XOR w h s
+  · exact sail_decode_rop .SRL w h s
+  · exact sail_decode_rop .SRA w h s
+  · exact sail_decode_rop .OR w h s
+  · exact sail_decode_rop .AND w h s
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_mul hd
+    exact sail_decode_mul s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_mulh hd
+    exact sail_decode_mulh s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_mulhsu hd
+    exact sail_decode_mulhsu s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_mulhu hd
+    exact sail_decode_mulhu s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_div hd
+    exact sail_decode_div s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_divu hd
+    exact sail_decode_divu s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_rem hd
+    exact sail_decode_rem s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_remu hd
+    exact sail_decode_remu s w hM hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_andn hd
+    exact sail_decode_andn s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_orn hd
+    exact sail_decode_orn s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_xnor hd
+    exact sail_decode_xnor s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_min hd
+    exact sail_decode_min s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_minu hd
+    exact sail_decode_minu s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_max hd
+    exact sail_decode_max s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_maxu hd
+    exact sail_decode_maxu s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_rol hd
+    exact sail_decode_rol s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_ror hd
+    exact sail_decode_ror s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_bclr hd
+    exact sail_decode_bclr s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_bext hd
+    exact sail_decode_bext s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_binv hd
+    exact sail_decode_binv s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_bset hd
+    exact sail_decode_bset s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_pack hd
+    exact sail_decode_pack s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_packh hd
+    exact sail_decode_packh s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_sh1add hd
+    exact sail_decode_sh1add s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_sh2add hd
+    exact sail_decode_sh2add s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+  · obtain ⟨h3, h7⟩ := decodeOp_eq_sh3add hd
+    exact sail_decode_sh3add s w hB hop' (field_eq (hi := 14) (lo := 12) h3)
+      (field_eq (hi := 31) (lo := 25) h7)
+
+end Zisk.RiscV

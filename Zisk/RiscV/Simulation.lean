@@ -1,5 +1,6 @@
 import Zisk.RiscV.Relation
 import Zisk.RiscV.Alu
+import Zisk.RiscV.SailDecodeOp
 
 /-!
 # The Simulation, Instruction by Instruction
@@ -7,12 +8,13 @@ import Zisk.RiscV.Alu
 A step of the RISC-V machine and the steps of ZisK's run on its transpilation, side by side: if
 the states are related before, they are after (`Related`), and the machine keeps what it keeps
 along a run (`RvInv`). These are the cases of the end-to-end theorem's `step_related`, one
-instruction at a time. So far: the base register operations (`step_related_rtype`).
+instruction at a time. So far: the register operations of the opcode `OP` (`step_related_reg`):
+the base ones, M's, and the 64-bit ones of Zba, Zbb, Zbs and Zbkb.
 
 On the RISC-V side, a step is sail-riscv's (`interpret_try_step`): the word at the pc, decoded by
-the model (`sail_decode_rop`) and executed by it (`interpret_execute_rtype`). On ZisK's, it is the
+the model (`sail_decode_reg`) and executed by it (`interpret_execute_sailR`). On ZisK's, it is the
 transpiled instruction, run by ZisK's machine (`State.step`). The values agree because ZisK's
-operations are RISC-V's (`opResult_rtype`).
+operations are RISC-V's (`opResult_sailRFun`).
 -/
 
 open PilLean LeanRV64D LeanRV64D.Functions Sail Sail.ArchSem
@@ -24,13 +26,14 @@ namespace Zisk.RiscV
 /-- The registers a step needs of the state (`RvState.Ready`). -/
 def readyRegs : List Register :=
   [.cur_privilege, .hart_state, .mip, .mie, .pma_regions, .htif_tohost_base, .elp,
-    .written_trigger_index]
+    .written_trigger_index, .misa]
 
 /-- Setting a register a step does not need keeps a state ready. -/
 lemma RvState.Ready.set {s : RvState} (h : s.Ready) (r : Register) (v : RegisterType r)
     (hr : r ∉ readyRegs) : (s.set r v).Ready := by
   constructor <;> rw [RvState.set_regs_ne _ _ _ _ (by rintro rfl; exact hr (by decide))]
-  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers]
+  exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM,
+    h.misaB]
 
 /-- `endStep` changes no register but the pc, the count of retired instructions and the counter
 event written. -/
@@ -117,31 +120,32 @@ lemma State.step_registerOp (prog : Program) (f : ℕ × ℕ) (z : State p) (w o
       Instr.srcA, Instr.srcB]
 end
 
-/-! ## The Base Register Operations -/
+/-! ## The Register Operations of `OP` -/
 
 variable {p : ℕ}
 
-/-- **The simulation of the base register operations** (`add`, `sub`, `sll`, `slt`, `sltu`, `xor`,
-`srl`, `sra`, `or`, `and`). A step of the machine on a word of `P` that decodes to one of them is
-matched by one step of ZisK's run on its transpilation: the states stay related, and the machine
-keeps its invariant. -/
-theorem step_related_rtype (r : rop) (P : RvProgram) (prog : Program) (htr : Translates P prog)
+/-- **The simulation of the register operations of `OP`** (`opRegOps`: the base ones, M's, and the
+64-bit ones of Zba, Zbb, Zbs and Zbkb). A step of the machine on a word of `P` that decodes to one
+of them is matched by one step of ZisK's run on its transpilation: the states stay related, and the
+machine keeps its invariant. -/
+theorem step_related_reg (op : ROp) (hop : op ∈ opRegOps) (P : RvProgram) (prog : Program)
+    (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s0 s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv s0 s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hword : s.word.toNat = w)
-    (hdecode : decode w = some (.r (ofRop r)))
+    (hdecode : decode w = some (.r op))
     (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
     Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv s0 s' := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
-  obtain ⟨hop, hf3, hf7⟩ := decode_eq_rtype r hdecode
+  have h51 := (decode_eq_reg hop hdecode).1
   have hr := hinv.ready
-  -- the model's step: the word decodes to `r`, which writes `x rd`
+  -- the model's step: the word decodes to `op`, which writes `x rd`
   have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
-    rw [hword]; unfold opcode bits at hop; unfold bits; omega)
-  have hdec :=
-    sail_decode_rop (fi := fiOf zfree t) (pick := pick) r s.word (hword ▸ hdecode) s.beginStep
-  have hexec := interpret_execute_rtype (fi := fiOf zfree t) (pick := pick) r
+    rw [hword]; unfold opcode bits at h51; unfold bits; omega)
+  have hdec := sail_decode_reg (fi := fiOf zfree t) (pick := pick) op hop s.word
+    (hword ▸ hdecode) s.beginStep hr.beginStep.misaM hr.beginStep.misaB
+  have hexec := interpret_execute_sailR (fi := fiOf zfree t) (pick := pick) op hop
     (s.word.extractLsb 24 20) (s.word.extractLsb 19 15) (s.word.extractLsb 11 7)
     (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4))
   have hs'' : ∀ (i : ℕ) (v : BitVec 64) (r : Register), ¬ IsXReg r → r ≠ .nextPC →
@@ -162,7 +166,7 @@ theorem step_related_rtype (r : rop) (P : RvProgram) (prog : Program) (htr : Tra
     simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
-    simp [ECALL, opcode, bits] at hop
+    simp [ECALL, opcode, bits] at h51
   have hs' := step_running hra (fun h => hecall h.1) htry hstep
   -- the state the instruction leaves
   have hrd : (s.word.extractLsb 11 7).toNat = rd w := by rw [extractLsb_toNat, hword]; rfl
@@ -173,9 +177,9 @@ theorem step_related_rtype (r : rop) (P : RvProgram) (prog : Program) (htr : Tra
     rw [RvState.x_set _ _ _ (by decide)]
     exact RvState.x_set _ _ _ (by decide) j
   rw [hrd, hrs1, hrs2, ht1x, ht1x] at hs'
-  have hnext := hs'' (rd w) (SailRV64.rtype r (s.x (rs2 w)) (s.x (rs1 w)))
+  have hnext := hs'' (rd w) (sailRFun op (s.x (rs1 w)) (s.x (rs2 w)))
   generalize hS : (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).setX (rd w)
-    (SailRV64.rtype r (s.x (rs2 w)) (s.x (rs1 w))) = s2 at hs' hnext
+    (sailRFun op (s.x (rs1 w)) (s.x (rs2 w))) = s2 at hs' hnext
   subst hs'
   have hnpc : s2.regs .nextPC = BitVec.addInt (s.regs .PC) 4 := by
     rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
@@ -189,14 +193,14 @@ theorem step_related_rtype (r : rop) (P : RvProgram) (prog : Program) (htr : Tra
     unfold ROM_ADDR ROM_SIZE at hhi; omega
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
     rw [hrel.pc, ZMod.natCast_zmod_val]
-  have hat : prog.at (State.run (p := p) prog input zfree t).pc = registerOp w (ofRop r).zop := by
+  have hat : prog.at (State.run (p := p) prog input zfree t).pc = registerOp w op.zop := by
     obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
     simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
     subst htl
     rw [hzpc, prog.at_natCast haddr (by omega)]
-    exact hl ((s.regs .PC).toNat, registerOp w (ofRop r).zop)
-      (by cases r <;> simp [translate, ofRop])
-  have hext : (ofRop r).zop ∉ mainOps := by cases r <;> decide
+    exact hl ((s.regs .PC).toNat, registerOp w op.zop)
+      (by cases op <;> simp [opRegOps] at hop <;> simp [translate])
+  have hext : op.zop ∉ mainOps := by cases op <;> simp [opRegOps] at hop <;> decide
   obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_registerOp prog (zfree t) _ w _ hext hat
   have hrun : State.run (p := p) prog input zfree (t + 1) =
     State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
@@ -227,7 +231,8 @@ theorem step_related_rtype (r : rop) (P : RvProgram) (prog : Program) (htr : Tra
     · rw [RvState.x_setX _ _ _ _ ⟨by omega, hrd⟩ ⟨hj1, hj32⟩, ite_eq_right h0]
       by_cases hj : j = rd w
       · subst hj
-        rw [ite_eq_left rfl, Function.update_self, hval _ hrs1, hval _ hrs2, opResult_rtype]
+        rw [ite_eq_left rfl, Function.update_self, hval _ hrs1, hval _ hrs2,
+          opResult_sailRFun op hop]
       · rw [ite_eq_right hj, Function.update_of_ne hj, ht1x]
         exact hrel.regs j hj1 hj32
   -- memory: as it was
