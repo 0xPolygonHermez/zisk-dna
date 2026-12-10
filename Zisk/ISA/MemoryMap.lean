@@ -7,9 +7,11 @@ ZisK's memory has three regions: the input data, which the program only reads; t
 holds its instructions and its read-only data; and the RAM, which it reads and writes. Each is held
 by a memory machine of its own, and an access outside them has no machine to prove it.
 
-The regions are ZisK's (`core/src/mem.rs`): addresses have 33 bits, and the RAM ends past `2³²`. The
-sizes are those of the memory machines, which is what a proof can use; ZisK's executors reserve
-less of the input data and of the RAM unless built with the features `input_2gb` and `ram_2gb`.
+The regions are ZisK's (`core/src/mem.rs`): addresses have 33 bits, and the RAM ends past `2³²`.
+The sizes of the input data and of the RAM are their windows (`INPUT_WINDOW_SIZE`,
+`RAM_WINDOW_SIZE`), the address ranges of their memory machines, which is what a proof can use.
+ZisK's `MAX_INPUT_SIZE` and `RAM_SIZE` are the parts of them its executors reserve: less, unless
+built with the features `input_2gb` and `ram_2gb`.
 -/
 
 namespace Zisk
@@ -17,12 +19,11 @@ namespace Zisk
 /-- The first byte of the input data. -/
 def INPUT_ADDR : ℕ := 0x2000_0000
 
-/-- The word of free input, the first of the input data: each read of it returns a value the
-prover chooses, such as a result of a free-input call. -/
+/-- The word of free input, the first of the input data. -/
 def FREE_INPUT_ADDR : ℕ := INPUT_ADDR
 
 /-- The bytes of the input data: 2 GB . -/
-def MAX_INPUT_SIZE : ℕ := 0x8000_0000
+def INPUT_WINDOW_SIZE : ℕ := 0x8000_0000
 
 /-- The first byte of the ROM. -/
 def ROM_ADDR : ℕ := 0xA800_0000
@@ -34,13 +35,12 @@ def ROM_SIZE : ℕ := 0x0800_0000
 def RAM_ADDR : ℕ := 0xC000_0000
 
 /-- The bytes of the RAM: 2 GB. -/
-def RAM_SIZE : ℕ := 0x8000_0000
+def RAM_WINDOW_SIZE : ℕ := 0x8000_0000
 
 /-- The bytes of the stack, the first part of the RAM: 4 MB. -/
 def STACK_SIZE : ℕ := 0x40_0000
 
-/-- The first byte of the system area, after the stack: the registers' slots, the CSRs and the
-precompiles' parameters. -/
+/-- The first byte of the system area. -/
 def SYS_ADDR : ℕ := RAM_ADDR + STACK_SIZE
 
 /-- The bytes of the system area: 64 KB. -/

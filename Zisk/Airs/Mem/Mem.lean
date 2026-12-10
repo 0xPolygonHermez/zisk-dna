@@ -107,7 +107,7 @@ def MEM_BYTES : ℕ := 8
 def BASE_ADDRESS : ℕ := RAM_ADDR
 
 /-- `size_mb`: the size of the region, in MB -/
-def SIZE_MB : ℕ := RAM_SIZE / (1024 * 1024)
+def SIZE_MB : ℕ := RAM_WINDOW_SIZE / (1024 * 1024)
 
 /-- `internal_base_address = base_address / bytes`: the first word address of the region. -/
 def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES

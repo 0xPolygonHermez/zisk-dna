@@ -29,8 +29,7 @@ def BOOT_ADDR : ℕ := 0x1000
 /-- The address the run ends at. -/
 def END_PC_ADDR : ℕ := 0x1004
 
-/-- Where the BIOS's entry/exit block starts: after its entry jump and end instruction, at the
-boot address. -/
+/-- Where the BIOS's entry/exit block starts. -/
 def ENTRY_EXIT_JMP_ADDR : ℕ := BOOT_ADDR + 4 * 2
 
 /-- Where `ecall` jumps: the BIOS's ecall handler, after the entry/exit block's 13 setup and
@@ -161,7 +160,7 @@ def DataRow.words (d : DataRow) : List (ℕ × ℕ) :=
 def DataRow.Valid (d : DataRow) : Prop :=
   d.addr % 8 = 0 ∧
     (if d.rom then ROM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ ROM_ADDR + ROM_SIZE
-      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_SIZE) ∧
+      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_WINDOW_SIZE) ∧
     d.w0 < 2 ^ 64 ∧ d.w1 < 2 ^ 64 ∧ d.w2 < 2 ^ 64 ∧ d.w3 < 2 ^ 64
 
 /-- Whether a data row is valid is decidable. -/

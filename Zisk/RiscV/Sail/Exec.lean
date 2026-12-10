@@ -1,4 +1,4 @@
-import Zisk.RiscV.SailStep
+import Zisk.RiscV.Sail.Step
 import Zisk.RiscV.Decode
 import RISCV.SailToRV64
 import Mathlib.Tactic.IntervalCases
@@ -6,7 +6,7 @@ import Mathlib.Tactic.IntervalCases
 /-!
 # The Model's Instructions
 
-What sail-riscv's `execute` does on the machine, instruction by instruction, through riscv-lean
+What Sail's RISC-V `execute` does on the machine, instruction by instruction, through riscv-lean
 (`RISCV`), which states each of them as a short program: a register operation reads its two
 source registers and writes its destination (`skeleton_binary`), with riscv-lean's value of the
 operation (`SailRV64.rtype`).
@@ -147,6 +147,11 @@ def opRegWOps : List ROp :=
 
 /-- The register operations the transpiler makes one ZisK step of: those of `OP` and `OP-32`. -/
 def regOps : List ROp := opRegOps ++ opRegWOps
+
+/-- Our name for each of the model's base register operations. -/
+def ofRop : rop → ROp
+  | .ADD => .add | .SUB => .sub | .SLL => .sll | .SLT => .slt | .SLTU => .sltu
+  | .XOR => .xor | .SRL => .srl | .SRA => .sra | .OR => .or | .AND => .and
 
 /-- The model's instruction for a register operation of `OP` or `OP-32`, on `rs2`, `rs1` and
 `rd`. -/

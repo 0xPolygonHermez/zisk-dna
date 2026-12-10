@@ -1,13 +1,13 @@
 import Zisk.ISA.Bios
 import Zisk.RiscV.Transpile
-import Zisk.RiscV.SailExec
-import Zisk.RiscV.SailDecode
+import Zisk.RiscV.Sail.Exec
+import Zisk.RiscV.Sail.Decode
 import Zisk.Programs.Run
 
 /-!
 # RISC-V Programs and ZisK's Runs of Them
 
-The definitions the end-to-end theorem (`Zisk/RiscV/Statement.lean`) is stated with, and the facts
+The definitions the end-to-end theorem is stated with, and the facts
 about them that are proved: what a RISC-V program is (`RvProgram`), what it means for a ZisK program
 to be its transpilation (`Translates`), how a state of the RISC-V machine and one of ZisK's run are
 related (`Related`), what the machine keeps along a run (`RvInv`), and what the theorem assumes a
@@ -26,9 +26,9 @@ structure RvProgram where
   code : ℕ → Option ℕ
   /-- Where the program starts. -/
   entry : ℕ
-  /-- The byte at each address, 0 where the program has none. -/
+  /-- The byte at each address. -/
   data : ℕ → ℕ
-  /-- The code is in memory: each word is the four bytes at its address. -/
+  /-- The code is in memory. -/
   code_in_data : ∀ a w, code a = some w → loadN data a 4 = w
   /-- The code is in the ROM, at 4-aligned addresses. -/
   code_in_rom : ∀ a w, code a = some w → ROM_ADDR ≤ a ∧ a + 4 ≤ ROM_ADDR + ROM_SIZE ∧ a % 4 = 0
@@ -40,7 +40,8 @@ def RA0 : BitVec 64 := BitVec.ofNat 64 BIOS_RETURN_ADDR
 
 /-- The memory `P` starts with on the input `input`. -/
 def RvProgram.mem0 (P : RvProgram) (input : ℕ → ℕ) : ℕ → BitVec 8 := fun a =>
-  BitVec.ofNat 8 (if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else P.data a)
+  BitVec.ofNat 8
+    (if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE then input a else P.data a)
 
 /-- The ZisK program `prog` is the transpilation of `P`. -/
 structure Translates (P : RvProgram) (prog : Program) : Prop where
@@ -56,8 +57,8 @@ structure Translates (P : RvProgram) (prog : Program) : Prop where
 
 /-- Whether the byte at `a` is in one of ZisK's regions. -/
 def InRegions (a : ℕ) : Prop :=
-  (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE) ∨ (ROM_ADDR ≤ a ∧ a < ROM_ADDR + ROM_SIZE) ∨
-    (RAM_ADDR ≤ a ∧ a < RAM_ADDR + RAM_SIZE)
+  (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE) ∨
+    (ROM_ADDR ≤ a ∧ a < ROM_ADDR + ROM_SIZE) ∨ (RAM_ADDR ≤ a ∧ a < RAM_ADDR + RAM_WINDOW_SIZE)
 
 /-- Whether the byte at `a` is in ZisK's system area. -/
 def InSystemArea (a : ℕ) : Prop := SYS_ADDR ≤ a ∧ a < OUTPUT_ADDR
@@ -73,12 +74,11 @@ structure Related {p : ℕ} (s : RvState) (z : State p) : Prop where
 
 /-- What the machine keeps from the start `s0` to the state `s`. -/
 structure RvInv (s0 s : RvState) : Prop where
-  /-- What a step needs of the state (`RvState.Ready`): machine mode, no interrupt, ZisK's regions,
-  and the rest. -/
+  /-- What a step needs of the state. -/
   ready : s.Ready
   /-- Traps go to `TRAP_ADDR`. -/
   mtvec : s.regs .mtvec = TRAP_ADDR
-  /-- The ROM is the start's: no RISC-V store writes it, as its region is not writable. -/
+  /-- The ROM is the start's. -/
   rom : ∀ a, ROM_ADDR ≤ a → a < ROM_ADDR + ROM_SIZE → s.mem a = s0.mem a
 
 /-! ## What the Theorem Assumes Away -/
@@ -87,7 +87,7 @@ structure RvInv (s0 s : RvState) : Prop where
 def TouchesSystemArea (a width : ℕ) : Prop := ∃ i < width, InSystemArea (a + i)
 
 /-- Whether a read of `width` bytes from `a` reads part of the free input but is not the 8-byte
-read of it, which ZisK does not define. -/
+read of it. -/
 def PartlyFreeInput (a width : ℕ) : Prop :=
   (∃ i < width, FREE_INPUT_ADDR ≤ a + i ∧ a + i < FREE_INPUT_ADDR + 8) ∧
     ¬ (a = FREE_INPUT_ADDR ∧ width = 8)
@@ -101,10 +101,10 @@ def memAccess (s : RvState) (w : ℕ) : Option (ℕ × ℕ) :=
   | _ => none
 
 /-- The state `s` of the machine running `P` is about to do something ZisK and RISC-V disagree on,
-which the theorem assumes the program does not do (see `Zisk/RiscV/README.md`):
+which the theorem assumes the program does not do:
 
-* Run a word that is not `P`'s code, but return to the BIOS (`RA0`).
-* Run a word of `P` outside what `decode` describes (the atomics, the CSRs: out of scope).
+* Run a word that is not `P`'s code, but return to the BIOS.
+* Run a word of `P` outside what `decode` describes.
 * Make an `ecall` other than the exit system call.
 * Access ZisK's system area, or read part of the free input. -/
 def Breaks (P : RvProgram) (s : RvState) : Prop :=
@@ -118,7 +118,7 @@ def Breaks (P : RvProgram) (s : RvState) : Prop :=
 /-! ## ZisK's BIOS and Regions -/
 
 /-- The value of each RISC-V step's free input, from ZisK's free values at the step its
-transpilation reads it: a load's operand `b`. -/
+transpilation reads it. -/
 def fiOf (zfree : ℕ → ℕ × ℕ) (t : ℕ) : BitVec 64 := BitVec.ofNat 64 (zfree t).2
 
 /-- ZisK's run reaches `END_PC_ADDR` within `k` steps after step `t`, having published, as public
@@ -129,8 +129,7 @@ def PublishesFrom {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ �
       (loadN (State.run (p := p) prog input free t).mem (OUTPUT_ADDR + 8 * i) 8)
 
 /-- The memory accesses of the ZisK instruction `ins` from the state `z`, with the free values `f`,
-each as its address and its width: what `Instr.srcA`, `Instr.srcB` and `Instr.store` read and write,
-in their order of precedence. -/
+each as its address and its width. -/
 def zAccesses {p : ℕ} (ins : Instr) (z : State p) (f : ℕ × ℕ) : List (ℕ × ℕ) :=
   let a := ins.srcA z.c (withFree z.mem f.1) z.regs
   (if !ins.aSrcImm && ins.aSrcMem then [(ins.aImm, 8)] else []) ++
@@ -140,8 +139,7 @@ def zAccesses {p : ℕ} (ins : Instr) (z : State p) (f : ℕ × ℕ) : List (ℕ
   (if ins.storeMem then [(ins.storeOffset, 8)]
     else if ins.storeInd then [(indAddr a ins.storeIndOffset, ins.indWidth)] else [])
 
-/-- ZisK's run of `prog` accesses no memory outside its regions in its first `n` steps: what its
-memory machines prove, which `ziskSystem_run` does not export yet. -/
+/-- ZisK's run of `prog` accesses no memory outside its regions in its first `n` steps. -/
 def InRegionsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
   ∀ k < n, ∀ e ∈ zAccesses (prog.at (State.run (p := p) prog input free k).pc)
     (State.run (p := p) prog input free k) (free k), ∀ i < e.2, InRegions (e.1 + i)

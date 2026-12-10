@@ -3,9 +3,9 @@ import Zisk.Airs.Mem.Mem
 /-!
 # InputData
 
-ZisK's `InputData`: the read-only region of 64-bit words from
-`INPUT_ADDR`, `MAX_INPUT_SIZE` bytes long, at word addresses; on the memory bus, as in Mem, an access
-is at the byte address of its word, `addr * 8`, and of 8 bytes.
+ZisK's `InputData`: the read-only region of 64-bit words from `INPUT_ADDR`, `INPUT_WINDOW_SIZE`
+bytes long, at word addresses; on the memory bus, as in Mem, an access is at the byte address of its
+word, `addr * 8`, and of 8 bytes.
 
 The inputs are free: the prover chooses them, and the verifier never sees them. The region holds
 every read of the run there as a list sorted by address: the first read of an address returns any
@@ -39,7 +39,7 @@ open PilLean.Utils
 def INPUT_BASE_ADDRESS : ℕ := INPUT_ADDR
 
 /-- `size_mb`: the size of the inputs' region, in MB. -/
-def INPUT_SIZE_MB : ℕ := MAX_INPUT_SIZE / (1024 * 1024)
+def INPUT_SIZE_MB : ℕ := INPUT_WINDOW_SIZE / (1024 * 1024)
 
 /-- `internal_base_address = base_address / bytes`: the first word address of the inputs. -/
 def INPUT_INTERNAL_BASE_ADDR : ℕ := INPUT_BASE_ADDRESS / MEM_BYTES

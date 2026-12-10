@@ -1,9 +1,9 @@
-import Zisk.RiscV.SailMem
+import Zisk.RiscV.Sail.Mem
 
 /-!
 # The Model's Step
 
-sail-riscv's step (`try_step`) does much around the instruction itself: it refreshes the pending
+Sail's RISC-V step (`try_step`) does much around the instruction itself: it refreshes the pending
 interrupts, looks for a trap to take (a debug trigger, an interrupt), fetches, decodes, executes,
 and then moves the pc and counts. On ZisK's profile, with no interrupt enabled or pending, all but
 the fetch, the instruction and the pc do nothing. Here is each of those parts, as what it returns
@@ -11,7 +11,7 @@ and the state it leaves, and then the whole step (`interpret_try_step`): from a 
 `Ready`, it executes the instruction the word at the pc decodes to, with the next pc 4 bytes on,
 and then moves the pc there.
 
-Beyond the instruction, a step writes three registers of sail-riscv's bookkeeping: whether to count
+Beyond the instruction, a step writes three registers of the Sail model's bookkeeping: whether to count
 the instruction (`beginStep`), then the count of retired instructions and the index of a counter
 event written (`endStep`).
 -/
@@ -24,8 +24,7 @@ variable {fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n}
 
 /-! ## Interrupts -/
 
-/-- With no interrupt pending, refreshing the pending interrupts changes nothing: the platform has
-no interrupt source. -/
+/-- With no interrupt pending, refreshing the pending interrupts changes nothing. -/
 lemma interpret_update_mip (s : RvState) (h : s.regs .mip = 0) :
     interpret fi pick (update_mip ()) s = .ok () s := by
   unfold update_mip supported_interrupts_mask
@@ -61,14 +60,14 @@ lemma interpret_dispatchInterrupt (s : RvState) (hmie : s.regs .mie = 0) :
 
 /-! ## Debug Triggers -/
 
-/-- No trigger is pending: the triggers are off. -/
+/-- No trigger is pending. -/
 lemma interpret_find_highest_priority_pending_trigger (priv : Privilege) (s : RvState) :
     interpret fi pick (find_highest_priority_pending_trigger priv) s = .ok none s := by
   unfold find_highest_priority_pending_trigger
   simp only [currentlyEnabled_sdtrig]
   rfl
 
-/-- No trigger matches a memory access: the triggers are off. -/
+/-- No trigger matches a memory access. -/
 lemma interpret_match_memory_trigger_before (priv : Privilege) (payload : MemoryTriggerPayload)
     (gva : Bool) (s : RvState) :
     interpret fi pick (match_memory_trigger_before priv payload gva) s = .ok none s := by
@@ -76,7 +75,7 @@ lemma interpret_match_memory_trigger_before (priv : Privilege) (payload : Memory
   simp only [currentlyEnabled_sdtrig]
   rfl
 
-/-- No trigger counts instructions: the triggers are off. -/
+/-- No trigger counts instructions. -/
 lemma interpret_match_icount_triggers (priv : Privilege) (reentrance : Bool) (s : RvState) :
     interpret fi pick (match_icount_triggers priv reentrance) s = .ok () s := by
   unfold match_icount_triggers
@@ -92,8 +91,7 @@ lemma interpret_update_triggers (s : RvState) (h : s.regs .written_trigger_index
   rw [h]
   rfl
 
-/-- Whether a breakpoint may fire again, in machine mode, is read off `mstatus`: the state stays
-as it was. -/
+/-- Whether a breakpoint may fire again, in machine mode, is read off `mstatus`. -/
 lemma interpret_prevent_reentrance (s : RvState) :
     ∃ b, interpret fi pick (prevent_reentrance .TA_Breakpoint .Machine) s = .ok b s :=
   ⟨_, rfl⟩
@@ -111,13 +109,11 @@ lemma interpret_tick_pc (s : RvState) :
 
 /-! ## The Whole Step -/
 
-/-- What a step needs of the state, on ZisK's profile: machine mode, a running hart, no interrupt
-pending or enabled, ZisK's regions and no HTIF device, no landing pad expected, no trigger
-written, and the extensions M and B on. -/
+/-- What a step needs of the state. -/
 structure RvState.Ready (s : RvState) : Prop where
   /-- Machine mode. -/
   priv : s.regs .cur_privilege = .Machine
-  /-- The hart runs: it is not waiting for an interrupt. -/
+  /-- The hart runs. -/
   active : s.regs .hart_state = .HART_ACTIVE ()
   /-- No interrupt pending. -/
   mip : s.regs .mip = 0
@@ -131,22 +127,20 @@ structure RvState.Ready (s : RvState) : Prop where
   elp : s.regs .elp = landing_pad_bits_backwards .NO_LP_EXPECTED
   /-- No trigger written. -/
   triggers : s.regs .written_trigger_index = none
-  /-- M is on (`misa`), so the model decodes its instructions. -/
+  /-- M is on, so the model decodes its instructions. -/
   misaM : _get_Misa_M (s.regs .misa) = 1#1
-  /-- B (Zba, Zbb, Zbs) is on (`misa`), so the model decodes its instructions. -/
+  /-- B (Zba, Zbb, Zbs) is on, so the model decodes its instructions. -/
   misaB : _get_Misa_B (s.regs .misa) = 1#1
 
-/-- Whether a step counts its instruction, in machine mode: unless `mcountinhibit` or `minstretcfg`
-inhibit it. -/
+/-- Whether a step counts its instruction, in machine mode. -/
 def minstretIncrement (s : RvState) : Bool :=
   (_get_Counterin_IR (s.regs .mcountinhibit) == 0#1) &&
     (counter_priv_filter_bit (s.regs .minstretcfg) .Machine == 0#1)
 
-/-- The state from which a step decodes and executes: `s`, with whether to count the instruction. -/
+/-- The state from which a step decodes and executes. -/
 def RvState.beginStep (s : RvState) : RvState := s.set .minstret_increment (minstretIncrement s)
 
-/-- The state after a step whose instruction left `s` and retired: the pc at the next pc, the
-instruction counted (if it is to be), and no counter event written. -/
+/-- The state after a step whose instruction left `s` and retired. -/
 def RvState.endStep (s : RvState) : RvState :=
   let s1 := s.set .PC (s.regs .nextPC)
   let s2 := if s1.regs .minstret_increment then
@@ -171,8 +165,7 @@ lemma interpret_should_inc_minstret (s : RvState) :
   cases (_get_Counterin_IR (s.regs Register.mcountinhibit) == 0#1) <;> rfl
 
 /-- The step of a running hart from a ready state `t`, with the pc a multiple of 4 in the ROM and
-the word there decoding to `ins`: `ins` executed with the next pc 4 bytes on. If it returns `r`,
-the step does, with what it fetched and decoded. -/
+the word there decoding to `ins`. If it returns `r`, the step does, with what it fetched and decoded. -/
 lemma interpret_run_hart_active (t t' : RvState) (hr : t.Ready)
     (h : ROM_ADDR ≤ (t.regs .PC).toNat ∧ (t.regs .PC).toNat + 4 ≤ ROM_ADDR + ROM_SIZE)
     (hal : (t.regs .PC).toNat % 4 = 0) (hrvc : t.word.extractLsb 1 0 = 0b11#2)
@@ -222,7 +215,7 @@ lemma interpret_run_hart_active (t t' : RvState) (hr : t.Ready)
   · cases r <;> first | rfl | exact absurd rfl (hr' _)
   exact rfl
 
-/-- sail-riscv's step from a ready state `s`, with the pc a multiple of 4 in the ROM and the word
+/-- Sail's RISC-V step from a ready state `s`, with the pc a multiple of 4 in the ROM and the word
 there decoding to `ins`: if `ins`, executed with the next pc 4 bytes on, retires in a state `s'`
 with the hart running and no trigger written, the step ends in `s'.endStep`, the pc at the next pc.
 -/

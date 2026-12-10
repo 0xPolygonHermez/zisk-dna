@@ -183,21 +183,21 @@ lemma Instr.memGetFrom_storeNat (base : ℕ → ℕ) (ins : Instr) (a : ℕ) (l 
   split_ifs <;> rfl
 
 /-- Whether the byte address `a` is in the input data's region. -/
-def InInput (a : ℕ) : Prop := INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE
+def InInput (a : ℕ) : Prop := INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE
 
 /-- Whether a byte address is in the input data's region is decidable. -/
 instance (a : ℕ) : Decidable (InInput a) := by unfold InInput; infer_instance
 
 /-- The input, in the input data's region, and 0 elsewhere. -/
 def inputMem (input : ℕ → ℕ) : ℕ → ℕ :=
-  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else 0
+  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE then input a else 0
 
 /-- Outside the input data's region, writes over the input read as writes over nothing. -/
 lemma memGetFrom_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) {a : ℕ} (ha : ¬ InInput a) :
     memGetFrom (inputMem input) l a = memGet l a := by
   induction l with
   | nil =>
-    have ha' : ¬ (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE) := ha
+    have ha' : ¬ (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE) := ha
     simp [memGetFrom, memGet, inputMem, ha']
   | cons x l ih =>
     obtain ⟨b, v, w⟩ := x
@@ -217,7 +217,7 @@ lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) (v : �
     have := List.any_eq_false.1 h k (List.mem_range.2 (Finset.mem_range.1 hk))
     simpa using this
   have hf : ¬ (FREE_INPUT_ADDR ≤ x + k ∧ x + k < FREE_INPUT_ADDR + 8) := by
-    simp only [InInput, FREE_INPUT_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+    simp only [InInput, FREE_INPUT_ADDR, INPUT_ADDR, INPUT_WINDOW_SIZE] at this ⊢; omega
   simp only [withFree, store8, storeN, hf, ↓reduceIte]
   rw [memGetFrom_inputMem input l this]
 
@@ -302,15 +302,15 @@ lemma boot_toStateFrom (input : ℕ → ℕ) {prog : Program} (hdata : ∀ d ∈
   simp only [State.boot, toStateFrom, boot, State.mk.injEq, true_and]
   refine ⟨?_, by funext r; rfl⟩
   funext a
-  by_cases ha : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE
+  by_cases ha : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE
   · -- the data words lie past the input data's region
     rw [bootMem, ite_eq_left ha, memGetFrom_of_not_mem _ fun x hx => ?_, inputMem, ite_eq_left ha]
     obtain ⟨wd, hwd, rfl⟩ := List.mem_map.1 hx
     obtain ⟨d, hd, hwd⟩ := List.mem_flatMap.1 hwd
     obtain ⟨-, hreg, -⟩ := hdata d hd
     simp only [DataRow.words, List.mem_cons, List.not_mem_nil, or_false] at hwd
-    simp only [INPUT_ADDR, MAX_INPUT_SIZE] at ha
-    split_ifs at hreg <;> simp only [ROM_ADDR, ROM_SIZE, RAM_ADDR, RAM_SIZE] at hreg <;>
+    simp only [INPUT_ADDR, INPUT_WINDOW_SIZE] at ha
+    split_ifs at hreg <;> simp only [ROM_ADDR, ROM_SIZE, RAM_ADDR, RAM_WINDOW_SIZE] at hreg <;>
       rcases hwd with rfl | rfl | rfl | rfl <;> simp only <;> omega
   · rw [bootMem, ite_eq_right ha, memGetFrom_inputMem input _ ha, prog.memGet_dataWrites]
 
@@ -438,7 +438,7 @@ lemma load8_inputMem {input : ℕ → ℕ} {x : ℕ} (hx : inInput x 8 = true) :
   unfold load8 loadN
   refine Finset.sum_congr rfl fun k hk => ?_
   have := List.all_eq_true.1 hx k (List.mem_range.2 (Finset.mem_range.1 hk))
-  have h : INPUT_ADDR ≤ x + k ∧ x + k < INPUT_ADDR + MAX_INPUT_SIZE := by
+  have h : INPUT_ADDR ≤ x + k ∧ x + k < INPUT_ADDR + INPUT_WINDOW_SIZE := by
     simp only [decide_eq_true_eq] at this; exact this.1
   simp [inputMem, h]
 
@@ -449,7 +449,7 @@ lemma run_keepsInput (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) {prog : P
     (State.run (p := p) prog input free k).mem a = inputMem input a := by
   induction k with
   | zero =>
-    have ha' : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE := ha
+    have ha' : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE := ha
     simp [State.run, State.boot, bootMem, inputMem, ha']
   | succ k ih =>
     show (State.step prog (free k) (State.run prog input free k)).mem a = _

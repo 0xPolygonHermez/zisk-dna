@@ -1,5 +1,4 @@
-import Zisk.RiscV.SailDecode
-import Zisk.RiscV.SailExec
+import Zisk.RiscV.Sail.Exec
 import Zisk.RiscV.Transpile
 import Zisk.ISA.Operations
 

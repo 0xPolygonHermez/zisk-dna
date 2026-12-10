@@ -48,7 +48,7 @@ namespace Zisk.RiscV
 
 variable {p : ℕ} [Fact p.Prime]
 
-/-- The machine has a start for any program and input: sail-riscv's initialisation succeeds. -/
+/-- The machine has a start for any program and input: Sail's RISC-V initialisation succeeds. -/
 theorem start_exists (P : RvProgram) (input : ℕ → ℕ) :
     ∃ s, IsStart (BitVec.ofNat 64 P.entry) RA0 (P.mem0 input) s := by
   sorry

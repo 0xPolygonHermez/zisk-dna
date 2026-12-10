@@ -1,101 +1,60 @@
-import Zisk.RiscV.SailExec
-import Zisk.RiscV.SailDecode
+import Zisk.RiscV.Sail.Exec
+import Zisk.RiscV.Sail.Decode
 
 /-!
-# The Model's Decoder on M and B
+# The Model's Decoder on the Register Operations
 
-What sail-riscv's decoder returns on the words of M's register operations and of the 64-bit ones of
-Zba, Zbb, Zbs and Zbkb, as `SailDecode.lean` does for the base ones: the decoder's chain walked from
-its head (`sail_walk`), then the instruction's own clause taken: its guard from the word's fields
-(`take_guard`), its fields and its extension check run (`body_prep`, then a step per call).
+What Sail's RISC-V decoder returns on the words of the register operations ZisK translates, the
+opcodes `OP` and `OP-32`, walked with the tactics of `Decode.lean`.
 
-These extensions are on when `misa` says so (M, B), so the lemmas take its bits as hypotheses; a
+The base operations are one clause of the decoder (`RTYPE`), so one lemma decodes them all
+(`sail_decode_rtype`). M's and those of Zba, Zbb, Zbs and Zbkb are a clause each, so a lemma each.
+These extensions are on when `misa` says so (M, B), so their lemmas take its bits as hypotheses; a
 state that is `Ready` has them. One clause before `pack`'s, RV32's `zext.h`, matches some of its
 words (`pack` from `x0`); on RV64 it decodes nothing (`skip_rv32`).
 
-It does the same for the 32-bit register operations of `OP-32`. `sail_decode_reg` gathers them all,
-with the base ones: a word our decoder reads as a register operation is one the model decodes to
-`sailRInst`.
+`sail_decode_reg` gathers them all: a word our decoder reads as a register operation is one the
+model decodes to `sailRInst`.
 -/
-
 namespace Zisk.RiscV
 
 open LeanRV64D LeanRV64D.Functions Sail Sail.ArchSem
 
 variable {fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n}
 
-/-! ## The Extensions that are On -/
+/-! ## The Base Operations -/
 
-/-- M is on when `misa` says so. -/
-lemma ce_M (s : RvState) (hM : _get_Misa_M (s.regs .misa) = 1#1) :
-    interpret fi pick (currentlyEnabled .Ext_M) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [andM, hartSupports]
-  sail_rfl; sail_rfl; rw [hM]; rfl
+/-- `funct3` of each register operation of the base instructions. -/
+def rtypeFunct3 : rop → BitVec 3
+  | .ADD => 0 | .SUB => 0 | .SLL => 1 | .SLT => 2 | .SLTU => 3
+  | .XOR => 4 | .SRL => 5 | .SRA => 5 | .OR => 6 | .AND => 7
 
-/-- B is on when `misa` says so. -/
-lemma ce_B (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
-    interpret fi pick (currentlyEnabled .Ext_B) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [andM, hartSupports]
-  sail_rfl; sail_rfl; rw [hB]; rfl
+/-- `funct7` of each register operation of the base instructions. -/
+def rtypeFunct7 : rop → BitVec 7
+  | .SUB => 0x20 | .SRA => 0x20 | _ => 0
 
-/-- Zmmul is on with M. -/
-lemma ce_Zmmul (s : RvState) (hM : _get_Misa_M (s.regs .misa) = 1#1) :
-    interpret fi pick (currentlyEnabled .Ext_Zmmul) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [orM, hartSupports]
-  sail_rfl; exact ce_M s hM
+set_option maxRecDepth 1000000 in
+/-- A word with opcode `OP` and the function fields of the register operation `op` decodes to it,
+on the word's registers. -/
+lemma sail_decode_rtype (s : RvState) (w : BitVec 32) (op : rop)
+    (hop : w.extractLsb 6 0 = 0x33#7) (hf3 : w.extractLsb 14 12 = rtypeFunct3 op)
+    (hf7 : w.extractLsb 31 25 = rtypeFunct7 op) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (.Make_instruction_R (.RTYPE (.Regidx (w.extractLsb 24 20),
+        .Regidx (w.extractLsb 19 15), .Regidx (w.extractLsb 11 7), op))) s := by
+  cases op <;> simp only [rtypeFunct3, rtypeFunct7] at hf3 hf7 <;>
+  · delta encdec_backwards
+    -- the clauses before the operation's
+    repeat (first | skip_guard | skip_cascade | skip_ntl)
+    -- its own: the guard holds, and the registers are the word's
+    refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+    rotate_left
+    · simp [Sail.BitVec.extractLsb, encdec_reg_backwards_matches_eq, hop, hf3, hf7]
+    · repeat refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+      rfl
+    · rfl
 
-/-- Zba is on with B. -/
-lemma ce_Zba (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
-    interpret fi pick (currentlyEnabled .Ext_Zba) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [orM, hartSupports]
-  sail_rfl; exact ce_B s hB
-
-/-- Zbb is on with B. -/
-lemma ce_Zbb (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
-    interpret fi pick (currentlyEnabled .Ext_Zbb) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [orM, hartSupports]
-  sail_rfl; exact ce_B s hB
-
-/-- Zbs is on with B. -/
-lemma ce_Zbs (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
-    interpret fi pick (currentlyEnabled .Ext_Zbs) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [orM, hartSupports]
-  sail_rfl; exact ce_B s hB
-
-/-- Zbkb is on: the profile supports it. -/
-lemma ce_Zbkb (s : RvState) :
-    interpret fi pick (currentlyEnabled .Ext_Zbkb) s = .ok true s := by
-  rw [currentlyEnabled]; simp only [hartSupports]; rfl
-
-
-/-! ## Walking to the Clause -/
-
-/-- Skips the clause of `zext.h` on RV32, which the word of `pack` from `x0` also matches: on RV64
-its body decodes nothing. -/
-macro "skip_rv32" : tactic => `(tactic|
-  (refine (skip_ite _ _ _ _ ?hz).trans ?_
-   case hz =>
-     intro _
-     refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
-     refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
-     refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ (by assumption))).trans ?_
-     rfl))
-
-/-- Walks the decoder's chain to the clause of the word's instruction. -/
-macro "sail_walk" : tactic => `(tactic|
-  repeat (first | skip_guard | skip_cascade | skip_ntl | skip_rv32))
-
-/-! ## The Instructions -/
-
-/-- Proves the guard of the instruction's own clause from the word's fields. -/
-macro "take_guard" : tactic => `(tactic| (
-  simp only [Sail.BitVec.extractLsb, encdec_reg_backwards_matches_eq, bool_bit_backwards_matches,
-    *] at *
-  first | rfl | decide | (simp only [Bool.and_eq_true, beq_iff_eq]; bv_decide)))
-
-/-- Prepares the body of the instruction's own clause: its fields, and its binds flattened. -/
-macro "body_prep" : tactic => `(tactic| (
-  simp only [Sail.BitVec.extractLsb, orM, andM, freeM_bind_assoc, *] at *))
+/-! ## The Operations of M and B -/
 
 set_option maxRecDepth 1000000 in
 /-- A word with the fields of `mul` decodes to it. -/
@@ -950,6 +909,99 @@ lemma sail_decode_packw (s : RvState) (w : BitVec 32) (hB : _get_Misa_B (s.regs 
   · rfl
 
 /-! ## Our Decoder and the Model's -/
+
+/-- Our decoder reads `add` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_add {a b : ℕ} (h : decodeOp a b = some (ofRop .ADD)) :
+    a = (rtypeFunct3 .ADD).toNat ∧ b = (rtypeFunct7 .ADD).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `sub` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sub {a b : ℕ} (h : decodeOp a b = some (ofRop .SUB)) :
+    a = (rtypeFunct3 .SUB).toNat ∧ b = (rtypeFunct7 .SUB).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `sll` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sll {a b : ℕ} (h : decodeOp a b = some (ofRop .SLL)) :
+    a = (rtypeFunct3 .SLL).toNat ∧ b = (rtypeFunct7 .SLL).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `slt` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_slt {a b : ℕ} (h : decodeOp a b = some (ofRop .SLT)) :
+    a = (rtypeFunct3 .SLT).toNat ∧ b = (rtypeFunct7 .SLT).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `sltu` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sltu {a b : ℕ} (h : decodeOp a b = some (ofRop .SLTU)) :
+    a = (rtypeFunct3 .SLTU).toNat ∧ b = (rtypeFunct7 .SLTU).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `xor` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_xor {a b : ℕ} (h : decodeOp a b = some (ofRop .XOR)) :
+    a = (rtypeFunct3 .XOR).toNat ∧ b = (rtypeFunct7 .XOR).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `srl` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_srl {a b : ℕ} (h : decodeOp a b = some (ofRop .SRL)) :
+    a = (rtypeFunct3 .SRL).toNat ∧ b = (rtypeFunct7 .SRL).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `sra` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_sra {a b : ℕ} (h : decodeOp a b = some (ofRop .SRA)) :
+    a = (rtypeFunct3 .SRA).toNat ∧ b = (rtypeFunct7 .SRA).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `or` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_or {a b : ℕ} (h : decodeOp a b = some (ofRop .OR)) :
+    a = (rtypeFunct3 .OR).toNat ∧ b = (rtypeFunct7 .OR).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder reads `and` only from its `funct3` and `funct7`. -/
+lemma decodeOp_eq_and {a b : ℕ} (h : decodeOp a b = some (ofRop .AND)) :
+    a = (rtypeFunct3 .AND).toNat ∧ b = (rtypeFunct7 .AND).toNat := by
+  unfold decodeOp at h
+  split at h <;> simp_all [ofRop, rtypeFunct3, rtypeFunct7]
+
+/-- Our decoder's base register operations have the model's `funct3` and `funct7`. -/
+lemma decodeOp_eq_ofRop (r : rop) {a b : ℕ} (h : decodeOp a b = some (ofRop r)) :
+    a = (rtypeFunct3 r).toNat ∧ b = (rtypeFunct7 r).toNat := by
+  cases r
+  exacts [decodeOp_eq_add h, decodeOp_eq_sub h, decodeOp_eq_sll h, decodeOp_eq_slt h,
+    decodeOp_eq_sltu h, decodeOp_eq_xor h, decodeOp_eq_srl h, decodeOp_eq_sra h, decodeOp_eq_or h,
+    decodeOp_eq_and h]
+
+/-- No 32-bit register operation is a base one. -/
+lemma decodeOp32_ne_ofRop (r : rop) (a b : ℕ) : decodeOp32 a b ≠ some (ofRop r) := by
+  cases r <;> unfold decodeOp32 <;> split <;> simp [ofRop]
+
+/-- A word our decoder reads as a base register operation has the opcode `OP` and the model's
+`funct3` and `funct7` for it. -/
+lemma decode_eq_rtype (r : rop) {w : ℕ} (h : decode w = some (.r (ofRop r))) :
+    opcode w = 51 ∧ funct3 w = (rtypeFunct3 r).toNat ∧ funct7 w = (rtypeFunct7 r).toNat := by
+  unfold decode at h
+  split at h <;> (try split at h) <;> (try split at h) <;> (try split at h) <;>
+    simp_all [decodeOp32_ne_ofRop]
+  exact decodeOp_eq_ofRop r h
+
+/-- A word our decoder reads as a base register operation is one the model decodes to it, on the
+word's registers. -/
+lemma sail_decode_rop (r : rop) (w : BitVec 32) (h : decode w.toNat = some (.r (ofRop r)))
+    (s : RvState) :
+    interpret fi pick (ext_decode w) s =
+      .ok (.Make_instruction_R (.RTYPE (.Regidx (w.extractLsb 24 20), .Regidx (w.extractLsb 19 15),
+        .Regidx (w.extractLsb 11 7), r))) s := by
+  obtain ⟨h1, h2, h3⟩ := decode_eq_rtype r h
+  exact sail_decode_rtype s w r (field_eq h1) (by rw [field_eq (hi := 14) (lo := 12) h2]; simp)
+    (by rw [field_eq (hi := 31) (lo := 25) h3]; simp)
+
 
 /-- Our decoder reads `mul` only from its `funct3` and `funct7`. -/
 lemma decodeOp_eq_mul {a b : ℕ} (h : decodeOp a b = some .mul) : a = 0 ∧ b = 1 := by

@@ -31,7 +31,7 @@ def ARCH_ID_ZISK : ℕ := 0xFFFEEEE
 /-- The exit system call's number, in `a7`. -/
 def CAUSE_EXIT : ℕ := 93
 
-/-- Where the program returns to: the BIOS's output, after the call of the entry. -/
+/-- Where the program returns to. -/
 def BIOS_RETURN_ADDR : ℕ := ENTRY_EXIT_JMP_ADDR + 4 * 5
 
 /-- The BIOS's instructions at their addresses, for a program starting at `entry`. -/

@@ -135,7 +135,8 @@ def withFree (mem : ℕ → ℕ) (v : ℕ) : ℕ → ℕ := store8 mem FREE_INPU
 
 /-- The memory the run starts with. -/
 def bootMem (prog : Program) (input : ℕ → ℕ) : ℕ → ℕ :=
-  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else prog.dataByte a
+  fun a =>
+    if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE then input a else prog.dataByte a
 
 /-- Where the run starts. -/
 def State.boot (prog : Program) (input : ℕ → ℕ) : State p :=

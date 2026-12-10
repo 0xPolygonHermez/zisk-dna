@@ -1,6 +1,6 @@
 import Zisk.RiscV.Relation
 import Zisk.RiscV.Alu
-import Zisk.RiscV.SailDecodeOp
+import Zisk.RiscV.Sail.DecodeReg
 
 /-!
 # The Simulation, Instruction by Instruction
@@ -11,7 +11,7 @@ along a run (`RvInv`). These are the cases of the end-to-end theorem's `step_rel
 instruction at a time. So far: the register operations of the opcodes `OP` and `OP-32`
 (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb.
 
-On the RISC-V side, a step is sail-riscv's (`interpret_try_step`): the word at the pc, decoded by
+On the RISC-V side, a step is Sail's RISC-V step (`interpret_try_step`): the word at the pc, decoded by
 the model (`sail_decode_reg`) and executed by it (`interpret_execute_sailR`). On ZisK's, it is the
 transpiled instruction, run by ZisK's machine (`State.step`). The values agree because ZisK's
 operations are RISC-V's (`opResult_sailRFun`).
@@ -79,7 +79,7 @@ lemma RvState.Ready.endStep {s : RvState} (h : s.Ready) : s.endStep.Ready := by
   split
   · exact (h.set _ _ (by decide)).set _ _ (by decide)
   · exact h.set _ _ (by decide)
-/-- A step of the machine that goes on ends in the state sail-riscv's step leaves. -/
+/-- A step of the machine that goes on ends in the state Sail's RISC-V step leaves. -/
 lemma step_running {ra0 fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n} {s s' S : RvState}
     {b : Bool} (hra : s.regs .PC ≠ ra0) (hw : ¬ (s.word = ECALL ∧ s.regs .x17 = SYS_EXIT))
     (h : interpret fi pick (try_step 0 false) s = .ok b S)

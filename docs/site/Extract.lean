@@ -84,6 +84,28 @@ def refList (env : Environment) (es : List Expr) : Array Name :=
   let s := (es.forM (refs env)).run {} |>.2
   (s.toArray.filter (fun c => !generated env c)).qsort Name.lt
 
+/-- The hash Lake gives a source file's text (`Lake.Hash.ofText`), as it writes it in its traces:
+16 hexadecimal digits. -/
+def textHash (text : String) : String :=
+  let h := mixHash 1723 (hash text.crlfToLf)
+  let digits := Nat.toDigits 16 h.toNat
+  String.ofList (List.replicate (16 - digits.length) '0' ++ digits)
+
+/-- The hash of the source of the module `m` that its last build compiled, read off the trace Lake
+wrote for it; `none` if there is no trace, or it records no source. -/
+def builtHash (m : Name) : IO (Option String) := do
+  let trace : System.FilePath :=
+    ".lake/build/lib/lean" / ("/".intercalate (m.components.map Name.toString) ++ ".trace")
+  unless ← trace.pathExists do return none
+  let some json := (Json.parse (← IO.FS.readFile trace)).toOption | return none
+  let some inputs := (json.getObjValAs? (Array Json) "inputs").toOption | return none
+  -- the source is the input whose caption is the path of the module's file
+  for input in inputs do
+    let pair : Except String (Array Json) := fromJson? input
+    if let some #[Json.str caption, Json.str h] := pair.toOption then
+      if caption.endsWith ("/" ++ filePath m) then return some h
+  return none
+
 /-- The lines `first` to `last` of `src`, numbered from 1, both included. -/
 def slice (lines : Array String) (first last : Nat) : String :=
   "\n".intercalate ((lines.extract (first - 1) last).toList)
@@ -196,11 +218,19 @@ unsafe def main (args : List String) : IO UInt32 := do
   enableInitializersExecution
   let env ← importModules (roots.map ({ module := · })).toArray {} (loadExts := true)
   let mods := env.header.moduleNames
-  -- the source of every module of ours
+  -- the source of every module of ours, as its last build compiled it: the source of each
+  -- declaration is cut at the lines the build recorded
   let mut files : Std.HashMap Name (Array String) := {}
+  let mut stale : Array Name := #[]
   for m in mods do
     if ours m then
-      files := files.insert m ((← IO.FS.readFile (filePath m)).splitOn "\n").toArray
+      let text ← IO.FS.readFile (filePath m)
+      if (← builtHash m) != some (textHash text) then stale := stale.push m
+      files := files.insert m (text.splitOn "\n").toArray
+  unless stale.isEmpty do
+    IO.eprintln "these files changed since they were built: run `lake build` first"
+    for m in stale do IO.eprintln s!"  {filePath m}"
+    return 1
   -- the declarations of ours, in the order of the modules and then of the source
   let mut decls : Array (Name × ConstantInfo × Name) := #[]
   for (n, info) in env.constants.map₁.toList do

@@ -1356,7 +1356,7 @@ lemma rowWord_facts (hprog : prog.Valid p) {d : DataRow} (hd : d ∈ prog.data) 
     (hwd : wd ∈ d.words) :
     wd.1 % 8 = 0 ∧ wd.2 < 2 ^ 64 ∧
       (d.rom = true → ROM_ADDR ≤ wd.1 ∧ wd.1 + 8 ≤ ROM_ADDR + ROM_SIZE) ∧
-      (d.rom = false → RAM_ADDR ≤ wd.1 ∧ wd.1 + 8 ≤ RAM_ADDR + RAM_SIZE) := by
+      (d.rom = false → RAM_ADDR ≤ wd.1 ∧ wd.1 + 8 ≤ RAM_ADDR + RAM_WINDOW_SIZE) := by
   obtain ⟨h8, hreg, h0, h1, h2, h3⟩ := hprog.data d hd
   simp only [DataRow.words, List.mem_cons, List.not_mem_nil, or_false] at hwd
   cases hr : d.rom <;> simp only [hr, Bool.false_eq_true, ↓reduceIte] at hreg <;>
@@ -1367,7 +1367,7 @@ omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 lemma dataWord_facts (hprog : prog.Valid p) {a v : ℕ} (hw : (a, v) ∈ prog.dataWords) :
     ∃ d ∈ prog.data, (a, v) ∈ d.words ∧ a % 8 = 0 ∧ v < 2 ^ 64 ∧
       (d.rom = true → ROM_ADDR ≤ a ∧ a + 8 ≤ ROM_ADDR + ROM_SIZE) ∧
-      (d.rom = false → RAM_ADDR ≤ a ∧ a + 8 ≤ RAM_ADDR + RAM_SIZE) := by
+      (d.rom = false → RAM_ADDR ≤ a ∧ a + 8 ≤ RAM_ADDR + RAM_WINDOW_SIZE) := by
   obtain ⟨d, hd, hwd⟩ := List.mem_flatMap.1 hw
   obtain ⟨h8, hreg, h0, h1, h2, h3⟩ := hprog.data d hd
   refine ⟨d, hd, hwd, ?_⟩
@@ -1421,13 +1421,13 @@ omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 lemma load8_bootMem_data (hprog : prog.Valid p) {a v : ℕ} (hw : (a, v) ∈ prog.dataWords) :
     load8 (bootMem prog input) a = v := by
   obtain ⟨d, -, -, -, hv, hrom, hram⟩ := dataWord_facts hprog hw
-  have hreg : INPUT_ADDR + MAX_INPUT_SIZE ≤ a := by
+  have hreg : INPUT_ADDR + INPUT_WINDOW_SIZE ≤ a := by
     cases hr : d.rom
-    · have := hram hr; simp only [RAM_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
-    · have := hrom hr; simp only [ROM_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+    · have := hram hr; simp only [RAM_ADDR, INPUT_ADDR, INPUT_WINDOW_SIZE] at this ⊢; omega
+    · have := hrom hr; simp only [ROM_ADDR, INPUT_ADDR, INPUT_WINDOW_SIZE] at this ⊢; omega
   rw [load8_eq_bytesN, ← Nat.mod_eq_of_lt (show v < 256 ^ 8 by simpa using hv), ← bytesN_bytes]
   refine bytesN_congr fun k hk => ?_
-  have : ¬ (INPUT_ADDR ≤ a + k ∧ a + k < INPUT_ADDR + MAX_INPUT_SIZE) := by omega
+  have : ¬ (INPUT_ADDR ≤ a + k ∧ a + k < INPUT_ADDR + INPUT_WINDOW_SIZE) := by omega
   simp only [bootMem, this, ↓reduceIte]
   exact dataByte_of_word hprog hw hk
 
@@ -1435,11 +1435,11 @@ omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The memory the run starts with holds 0 at an address of 8 bytes, past the input data, that
 holds no word of the program's data. -/
 lemma load8_bootMem_noData (hprog : prog.Valid p) {a : ℕ} (ha : a % 8 = 0)
-    (hreg : INPUT_ADDR + MAX_INPUT_SIZE ≤ a) (hno : ∀ v, (a, v) ∉ prog.dataWords) :
+    (hreg : INPUT_ADDR + INPUT_WINDOW_SIZE ≤ a) (hno : ∀ v, (a, v) ∉ prog.dataWords) :
     load8 (bootMem prog input) a = 0 := by
   rw [load8_eq_bytesN]
   refine bytesN_zeros fun k hk => ?_
-  have : ¬ (INPUT_ADDR ≤ a + k ∧ a + k < INPUT_ADDR + MAX_INPUT_SIZE) := by omega
+  have : ¬ (INPUT_ADDR ≤ a + k ∧ a + k < INPUT_ADDR + INPUT_WINDOW_SIZE) := by omega
   simp only [bootMem, this, ↓reduceIte]
   exact dataByte_of_none hprog ha hk hno
 
@@ -1718,9 +1718,10 @@ theorem ziskSystem_input (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
   have hload : load8 (bootMem prog input) (8 * x.addr) = word x.addr := by
     rw [load8_eq_bytesN, ← Nat.mod_eq_of_lt hlt, ← bytesN_bytes]
     refine bytesN_congr fun k hk => ?_
-    have hreg : INPUT_ADDR ≤ 8 * x.addr + k ∧ 8 * x.addr + k < INPUT_ADDR + MAX_INPUT_SIZE := by
+    have hreg :
+        INPUT_ADDR ≤ 8 * x.addr + k ∧ 8 * x.addr + k < INPUT_ADDR + INPUT_WINDOW_SIZE := by
       have := input_internal_addrs
-      simp only [INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+      simp only [INPUT_ADDR, INPUT_WINDOW_SIZE] at this ⊢; omega
     simp only [bootMem, hreg, and_self, ↓reduceIte, hinput]
     rw [show (8 * x.addr + k) / 8 = x.addr by omega, show (8 * x.addr + k) % 8 = k by omega]
   rw [hload, hw, split_limbs c0]
@@ -1878,7 +1879,7 @@ lemma dataWrite_fields (hprog : prog.Valid p) {x : MemAccess (ZMod p × ZMod p)}
       | exact ⟨rfl, rfl⟩
       | exact absurd e0 (small_ne (by decide) (by decide) (by decide))
   have hreg := hram hxw.2
-  simp only [RAM_ADDR, RAM_SIZE] at hreg
+  simp only [RAM_ADDR, RAM_WINDOW_SIZE] at hreg
   refine ⟨hxw.2, hxw.1, natCast_inj (p := p) (by omega) (by omega) e1,
     natCast_inj (p := p) hs (by simp [MEMORY_INIT_STEP]; omega) e2, ?_⟩
   simp only [accessMsg, toBytes, DataRow.wordMsg] at e4 e5
@@ -1985,7 +1986,7 @@ theorem ziskSystem_trees (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hpM : M * 2 ^ 
     cases hr : d.rom
     · -- a word of the RAM: an aligned store of 8 bytes
       have hreg := hreg' hr
-      simp only [RAM_ADDR, RAM_SIZE] at hreg
+      simp only [RAM_ADDR, RAM_WINDOW_SIZE] at hreg
       have h0 : e.1[0]! = (MEMORY_STORE_OP : ZMod p) := by
         rw [hde, (DataRow.wordMsg_get d wd).1]; simp [DataRow.op, hr]
       refine aligned_store_leaf hp (htree e he) h0 (by rw [hde]; simp)
@@ -2283,7 +2284,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     by_cases ha : INTERNAL_BASE_ADDR ≤ a
     · have hra : RAM_ADDR ≤ 8 * a := by rw [hb.1] at ha; simp only [RAM_ADDR]; omega
       rw [load8_bootMem_noData hprog (by omega)
-        (by simp only [INPUT_ADDR, MAX_INPUT_SIZE, RAM_ADDR] at hra ⊢; omega) fun v hv => ?_]
+        (by simp only [INPUT_ADDR, INPUT_WINDOW_SIZE, RAM_ADDR] at hra ⊢; omega) fun v hv => ?_]
       · simp [bootInit, ha, split]
       · -- a word of the RAM's data there: a write at `MEMORY_INIT_STEP` writes it
         obtain ⟨d, hd, hwd, -, -, hrom, -⟩ := dataWord_facts hprog hv

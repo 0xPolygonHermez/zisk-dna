@@ -6,8 +6,7 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 /-!
 # ZisK's RISC-V
 
-What a RISC-V program means when ZisK runs it: sail-riscv's step, on ZisK's profile, run on a state
-of our own, with ZisK's start and ZisK's end.
+What a RISC-V program means when ZisK runs it.
 
 Sail's model does not act on a state: each instruction, and the step itself, is a program of
 effects in a free monad: register reads and writes, memory reads and writes,
@@ -17,25 +16,25 @@ input's address, the free input. It follows the sequential interpreter of Sail's
 for three points, which are ZisK's:
 
 * Memory is a total function of the address, not a finite map in which a byte nobody wrote is an
-  error: ZisK's memory starts as 0, and an address outside ZisK's regions never reaches it, since
-  sail's PMA check traps first.
+  error.
 * An 8-byte read of `FREE_INPUT_ADDR` returns the free input of the step, not memory.
 * A value the model leaves undefined is any value.
 
-A step (`step`) is sail-riscv's own step, but for where ZisK's run ends, which sail-riscv
+A step (`step`) is Sail's RISC-V step, but for where ZisK's run ends, which the Sail model
 has no notion of:
 
-* **Success**: when the program is about to return to its initial `ra`, or about to execute the
-  exit system call: `ecall` with `a7 = 93`, whose exit code is `a0`. Sail's `ecall` traps; the
-  machine stops before it, so the trap is never taken.
+* **Success**: when the program has returned to its initial `ra` (the pc is there),
+  or is about to execute the exit system call: `ecall` with `a7 = 93`,
+  whose exit code is `a0`. Sail's `ecall` traps; the machine stops before it, so the trap is never
+  taken.
 * **Failure**: when a step traps (a fault, an illegal instruction, any other `ecall`), or the
   model fails (an assertion, an internal error). A trap jumps to `mtvec`, which the start points at
-  `TRAP_ADDR`, outside every region: a step that leaves the pc there has trapped.
+  `TRAP_ADDR`, outside every region.
 
-The start (`IsStart`) is sail-riscv's own initialisation, for any values of what it leaves undefined,
+The start (`IsStart`) is Sail's RISC-V initialisation, for any values of what it leaves undefined,
 then ZisK's conventions: the pc at the program's entry, `a0` and `a1` at the input and the output,
 `ra` at the BIOS's return address, the other registers 0, `mtvec` at `TRAP_ADDR`, and no interrupt
-enabled or pending. It is a relation, not a state: whatever the run does not depend on stays any value.
+enabled or pending.
 -/
 
 namespace Zisk.RiscV
@@ -61,13 +60,12 @@ def writeBytes (mem : ℕ → BitVec 8) (addr size : ℕ) (v : BitVec (8 * size)
 
 /-! ## The Effects -/
 
-/-- The machine's monad: a state, and the model's errors. -/
+/-- The machine's monad. -/
 abbrev RvM := EStateM (Sail.Error exception) RvState
 
 /-- What one effect of the model does on the machine, with `fi` the free input of the step. A
 register is read and written in the register file; memory is read and written in `mem`, but an
-8-byte read of `FREE_INPUT_ADDR` returns `fi`. The model's tags (CHERI) are off, so tags read as 0.
-The rest does nothing. -/
+8-byte read of `FREE_INPUT_ADDR` returns `fi`. The rest of effects do nothing -/
 def handle (fi : BitVec 64) : (eff : InstructionEffect) → RvM eff.ret
   | .regRead r _ => do return (← get).regs r
   | .regWrite r _ v => modify fun s => { s with regs := Function.update s.regs r v }
@@ -104,14 +102,13 @@ def interpret (fi : BitVec 64) (pick : (n : ℕ) → 0 < n → Fin n) {α : Type
 
 /-! ## The Start -/
 
-/-- Where a trap goes: the start points `mtvec` here, below every region of ZisK's memory,
-so a step that traps leaves the pc here. -/
+/-- Where a trap goes, outside of every ZisK memory region. -/
 def TRAP_ADDR : BitVec 64 := 0x4
 
 /-- ZisK's conventions for the start of a program at `entry` that returns to `ra0`, as writes of
 the model's registers: the other registers 0, then `ra` = `ra0`, `a0` the input's address, `a1` the
 output's, the pc at `entry`, `mtvec` at `TRAP_ADDR` (direct mode), and no interrupt enabled or
-pending (`mie` = `mip` = 0). The registers start at 0 as ZisK's do (`State.boot`). -/
+pending (`mie` = `mip` = 0). The registers start at 0 as ZisK's do. -/
 def ziskStart (entry ra0 : BitVec 64) : SailM Unit := do
   for i in List.range 32 do
     wX (.Regno i) 0
@@ -136,7 +133,7 @@ def IsStart (entry ra0 : BitVec 64) (mem0 : ℕ → BitVec 8) (s : RvState) : Pr
 inductive RvStatus where
   /-- It goes on. -/
   | running
-  /-- It ended in the exit system call, or returning to its initial `ra` (code 0): a success
+  /-- It ended in the exit system call, or by returning to its initial `ra` (code 0): a success
   when the code is 0, a failure with that code otherwise. -/
   | exit (code : BitVec 64)
   /-- It failed. -/
@@ -152,9 +149,9 @@ def SYS_EXIT : BitVec 64 := 93
 def RvState.word (s : RvState) : BitVec 32 := readBytes s.mem (s.regs .PC).toNat 4
 
 /-- One step of the machine from `s`, with `fi` the step's free input and `pick` the values of
-what the model leaves undefined. It ends the run when the program is about to return to `ra0` (code
-0) or to make the exit system call (code `a0`). Otherwise it runs sail-riscv's step, `try_step`, and
-the run fails if it traps or the model fails. -/
+what the model leaves undefined. It ends the run when the program has returned to `ra0`, or is
+about to make the exit system call. Otherwise it runs Sail's RISC-V step, `try_step`, and the run
+fails if it traps or the model fails. -/
 noncomputable def step (ra0 : BitVec 64) (fi : BitVec 64) (pick : (n : ℕ) → 0 < n → Fin n) (s : RvState) :
     RvStatus × RvState :=
   if s.regs .PC = ra0 then (.exit 0, s)

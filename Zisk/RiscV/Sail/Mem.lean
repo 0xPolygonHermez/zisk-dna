@@ -1,9 +1,9 @@
-import Zisk.RiscV.Extensions
+import Zisk.RiscV.Sail.Extensions
 
 /-!
 # The Model's Memory Accesses
 
-How sail-riscv reaches memory, for a fetch, a load or a store: it translates the address, checks
+How Sail's RISC-V model reaches memory, for a fetch, a load or a store: it translates the address, checks
 that the region allows the access, and reads or writes the bytes. In machine mode there is no
 translation: the physical address is the address. The regions are ZisK's memory map
 (`ziskRegions`).
@@ -21,8 +21,7 @@ variable {fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n}
 
 /-! ## Translation -/
 
-/-- In machine mode, the supervisor's environment configuration is read off the registers: the
-state stays as it was. -/
+/-- In machine mode, the supervisor's environment configuration is read off the registers. -/
 lemma interpret_read_senvcfg (s : RvState) (hp : s.regs .cur_privilege = .Machine) :
     ∃ v, interpret fi pick (read_senvcfg ()) s = .ok v s := by
   unfold read_senvcfg inVirtualPrivilege
@@ -62,8 +61,7 @@ lemma interpret_translateAddr (acc : MemoryAccessType mem_payload) (s : RvState)
 
 /-! ## The Regions -/
 
-/-- A region of the profile's memory, from `base` and `size` bytes long: only its kind and its
-permissions vary. -/
+/-- A region of the profile's memory, from `base` and `size` bytes long. -/
 def pmaRegion (base size : ℕ) (memType : MemoryRegionType) (writable executable : Bool) :
     PMA_Region where
   base := BitVec.ofNat 64 base
@@ -79,17 +77,16 @@ def pmaRegion (base size : ℕ) (memType : MemoryRegionType) (writable executabl
       vector_misaligned_atomicity_granule_size_exp := 4 }
   include_in_device_tree := true
 
-/-- The input's region: read. -/
-def inputRegion : PMA_Region := pmaRegion INPUT_ADDR MAX_INPUT_SIZE .IOMemory false false
+/-- The input's region. -/
+def inputRegion : PMA_Region := pmaRegion INPUT_ADDR INPUT_WINDOW_SIZE .IOMemory false false
 
-/-- The ROM's region: read and executed. -/
+/-- The ROM's region. -/
 def romRegion : PMA_Region := pmaRegion ROM_ADDR ROM_SIZE .IOMemory false true
 
-/-- The RAM's region: read and written. -/
-def ramRegion : PMA_Region := pmaRegion RAM_ADDR RAM_SIZE .MainMemory true false
+/-- The RAM's region. -/
+def ramRegion : PMA_Region := pmaRegion RAM_ADDR RAM_WINDOW_SIZE .MainMemory true false
 
-/-- The profile's memory, ZisK's map: the input, the ROM and the RAM. sail-riscv's main memory must
-be writable, so the read-only regions are IO memory, which changes nothing else of an access. -/
+/-- The profile's memory, ZisK's map. -/
 def ziskRegions : List PMA_Region := [inputRegion, romRegion, ramRegion]
 
 /-- The width 2, as the model's 64 bits. -/
@@ -113,11 +110,11 @@ lemma matching_pma_region_rom (a : BitVec 64)
       BitVec.toNatInt, get_slice_two]
     bv_omega
   simp [matching_pma_region, ziskRegions, matching_pma_region_bits_range, pmaRegion, inputRegion,
-    romRegion, INPUT_ADDR, MAX_INPUT_SIZE, ROM_ADDR, ROM_SIZE, bits_of_physaddr, h1, h2]
+    romRegion, INPUT_ADDR, INPUT_WINDOW_SIZE, ROM_ADDR, ROM_SIZE, bits_of_physaddr, h1, h2]
 
 /-! ## The Fetch's Check -/
 
-/-- Two bytes at an even address are aligned: a fetch of them is not split. -/
+/-- Two bytes at an even address are aligned -/
 lemma interpret_mag_pma_check_fetch (pma : PMA) (s : RvState) (a : BitVec 64)
     (hal : a.toNat % 2 = 0) :
     interpret fi pick (mag_pma_check pma (.InstructionFetch ()) (.Physaddr a) 2) s =
@@ -165,8 +162,7 @@ lemma interpret_check_pma_with_pmp_priority_fetch (s : RvState) (a : BitVec 64)
 
 /-! ## Devices -/
 
-/-- With no HTIF device (`htif_tohost_base` unset), no address is a device's: the platform has no
-timer (CLINT) and no interrupt generator. -/
+/-- With no HTIF device, no address is a device's: the platform has no timer (CLINT) and no interrupt generator. -/
 lemma interpret_within_mmio_readable (a : physaddr) (width : ℕ) (s : RvState)
     (h : s.regs .htif_tohost_base = none) :
     interpret fi pick (within_mmio_readable a width) s = .ok false s := by
@@ -234,8 +230,7 @@ lemma readBytes_four (mem : ℕ → BitVec 8) (a : ℕ) :
 
 /-! ## The Fetch -/
 
-/-- The read of two bytes at an even address of the ROM, for a fetch: the bytes of memory there.
--/
+/-- The read of two bytes at an even address of the ROM, for a fetch-/
 lemma interpret_checked_mem_read_fetch (s : RvState) (a : BitVec 64)
     (hreg : s.regs .pma_regions = ziskRegions) (hhtif : s.regs .htif_tohost_base = none)
     (h : ROM_ADDR ≤ a.toNat ∧ a.toNat + 2 ≤ ROM_ADDR + ROM_SIZE) (hal : a.toNat % 2 = 0) :
@@ -274,7 +269,7 @@ lemma interpret_checked_mem_read_fetch (s : RvState) (a : BitVec 64)
   congr 2
   bv_decide
 
-/-- The same, with the model's callbacks around it. -/
+/-- The same as `interpret_checked_mem_read_fetch`, with the model's callbacks around it. -/
 lemma interpret_mem_read_fetch (s : RvState) (a : BitVec 64)
     (hreg : s.regs .pma_regions = ziskRegions) (hhtif : s.regs .htif_tohost_base = none)
     (h : ROM_ADDR ≤ a.toNat ∧ a.toNat + 2 ≤ ROM_ADDR + ROM_SIZE) (hal : a.toNat % 2 = 0) :
@@ -286,8 +281,7 @@ lemma interpret_mem_read_fetch (s : RvState) (a : BitVec 64)
   sail_step interpret_checked_mem_read_fetch s a hreg hhtif h hal
   rfl
 
-/-- The fetch of two bytes at an even address `a` of the ROM, in machine mode: the bytes of memory
-there. -/
+/-- The fetch of two bytes at an even address `a` of the ROM, in machine mode. -/
 lemma interpret_fetch_bytes (s : RvState) (pc a : BitVec 64)
     (hp : s.regs .cur_privilege = .Machine) (hreg : s.regs .pma_regions = ziskRegions)
     (hhtif : s.regs .htif_tohost_base = none)
@@ -317,7 +311,7 @@ lemma access_low_of_mod_four (x : BitVec 64) (h : x.toNat % 4 = 0) :
   constructor <;> (simp; bv_decide)
 
 /-- The fetch at a pc of the ROM, a multiple of 4, of a word that is not a compressed instruction
-(its two low bits are 1): the word at the pc. -/
+(its two low bits are 1). -/
 lemma interpret_fetch (s : RvState) (hp : s.regs .cur_privilege = .Machine)
     (hreg : s.regs .pma_regions = ziskRegions) (hhtif : s.regs .htif_tohost_base = none)
     (h : ROM_ADDR ≤ (s.regs .PC).toNat ∧ (s.regs .PC).toNat + 4 ≤ ROM_ADDR + ROM_SIZE)
