@@ -5,25 +5,23 @@ import Zisk.ISA.Operations
 /-!
 # ZisK's Operations and RISC-V's
 
-The value a ZisK operation computes (`opResult`, on natural numbers below `2⁶⁴`) and the value
-RISC-V computes for the instruction it is the transpilation of (riscv-lean's `SailRV64.rtype`, on
-64-bit vectors) are the same (`opResult_rtype`). This is where the transpiler's choice of operation
-is checked against RISC-V, operation by operation. So far: the register operations of the opcodes
-`OP` and `OP-32` (`opResult_sailRFun`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb.
+The value a ZisK operation computes and the value
+RISC-V computes for the instruction it is the transpilation of are the same (`opResult_sailRFun`).
+This is where the transpiler's choice of operation
+is checked against RISC-V, operation by operation.
 -/
 
 open PilLean LeanRV64D LeanRV64D.Functions Sail
 
 namespace Zisk.RiscV
 
-/-- The shift amount of a 64-bit shift: the low 6 bits of `rs2`. -/
+/-- The shift amount of a 64-bit shift. -/
 lemma shamt_toNat (y : BitVec 64) :
     (Sail.BitVec.extractLsb y (LeanRV64D.Functions.log2_xlen -i 1) 0).toNat = y.toNat % 64 := by
   simp [Sail.BitVec.extractLsb, LeanRV64D.Functions.log2_xlen, BitVec.extractLsb,
     BitVec.extractLsb']
 
-/-- ZisK's arithmetic shift right of a 64-bit value is RISC-V's: shifting in copies of the sign bit
-is complementing, shifting, and complementing again. -/
+/-- ZisK's arithmetic shift right of a 64-bit value is RISC-V's. -/
 lemma sraBits_eq (a s : ℕ) (ha : a < 2 ^ 64) (hs : s < 64) :
     sraBits 64 a s = if 2 ^ 63 ≤ a then 2 ^ 64 - 1 - (2 ^ 64 - 1 - a) / 2 ^ s else a / 2 ^ s := by
   unfold sraBits
@@ -62,9 +60,9 @@ lemma toSignedW_eq_toInt (x : BitVec 64) : PilLean.Utils.toSignedW 64 x.toNat = 
   · rw [ite_eq_left h, ite_eq_left (by omega)]
   · rw [ite_eq_right h, ite_eq_right (by omega)]; push_cast; rfl
 
-/-- **ZisK's operations are RISC-V's.** On 64-bit values, the operation ZisK's transpiler gives a
-base register operation computes what riscv-lean says RISC-V computes. -/
-theorem opResult_rtype (r : rop) (x y : BitVec 64) :
+/-- The base register operations, those riscv-lean's `rtype` computes: on 64-bit values, the
+operation ZisK's transpiler gives each computes what riscv-lean says RISC-V computes. -/
+lemma opResult_rtype (r : rop) (x y : BitVec 64) :
     opResult (ofRop r).zop x.toNat y.toNat = (SailRV64.rtype r y x).toNat := by
   have hx := x.isLt
   cases r <;> simp only [ofRop, ROp.zop]
@@ -122,7 +120,7 @@ theorem opResult_rtype (r : rop) (x y : BitVec 64) :
 /-! ## Integers as Bit Vectors -/
 
 
-/-- An integer truncated to `l` bits, as a number: the integer modulo `2ˡ`. -/
+/-- An integer truncated to `l` bits, as a number. -/
 lemma to_bits_truncate_toNat (l : ℕ) (z : ℤ) :
     (to_bits_truncate (l := l) z).toNat = (z % 2 ^ l).toNat := by
   simp only [to_bits_truncate, get_slice_int, BitVec.extractLsb'_toNat, BitVec.toNat_ofInt]
@@ -570,8 +568,6 @@ lemma opResult_bext (x y : BitVec 64) :
   · have : (x &&& bitMask y != 0#64) = true := by simpa using hb
     rw [this]; rfl
 
-/-! ## Every Register Operation of `OP` -/
-
 /-! ## The 32-Bit Operations -/
 
 /-- ZisK's sign extension of a 32-bit value is Sail's. -/
@@ -858,11 +854,14 @@ lemma opResult_rorw (x y : BitVec 64) :
       BitVec.setWidth 32 x <<< (32 - y.toNat % 32) from rfl,
     BitVec.rotateRight_def, Nat.mod_eq_of_lt hs]
 
+/-! ## Every Register Operation of `OP` and `OP-32` -/
+
 /-- **ZisK's register operations are RISC-V's.** On 64-bit values, the operation ZisK's transpiler
 gives a register operation of `OP` or `OP-32` computes what riscv-lean says RISC-V computes. -/
 theorem opResult_sailRFun (op : ROp) (hop : op ∈ regOps) (x y : BitVec 64) :
     opResult op.zop x.toNat y.toNat = (sailRFun op x y).toNat := by
   cases op <;> simp [regOps, opRegOps, opRegWOps] at hop <;> simp only [ROp.zop, sailRFun]
+  -- I Base Integer Instructions (64-bit)
   · exact opResult_rtype .ADD x y
   · exact opResult_rtype .SUB x y
   · exact opResult_rtype .SLL x y
@@ -873,11 +872,13 @@ theorem opResult_sailRFun (op : ROp) (hop : op ∈ regOps) (x y : BitVec 64) :
   · exact opResult_rtype .SRA x y
   · exact opResult_rtype .OR x y
   · exact opResult_rtype .AND x y
+  -- I Base Integer Instructions (32-bit)
   · exact opResult_addw x y
   · exact opResult_subw x y
   · exact opResult_sllw x y
   · exact opResult_srlw x y
   · exact opResult_sraw x y
+  -- M extension
   · exact opResult_mul x y
   · exact opResult_mulh x y
   · exact opResult_mulhsu x y
@@ -891,6 +892,7 @@ theorem opResult_sailRFun (op : ROp) (hop : op ∈ regOps) (x y : BitVec 64) :
   · exact opResult_divuw x y
   · exact opResult_remw x y
   · exact opResult_remuw x y
+  -- B extension
   · exact opResult_andn x y
   · exact opResult_orn x y
   · exact opResult_xnor x y

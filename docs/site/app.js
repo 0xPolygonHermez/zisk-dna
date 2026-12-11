@@ -26,7 +26,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 const DB = { decls: [], modules: [], byName: new Map(), usedBy: new Map(), byModule: new Map(), modByName: new Map() };
 
+// A declaration's name without the library's namespace; a tactic's, the atom it is written with.
 function shortName(n) {
+  const d = DB.byName.get(n);
+  if (d && d.label) return d.label;
   return n.replace(/^(PilLean|Zisk)\./, '');
 }
 
@@ -529,8 +532,9 @@ function renderLongest(el, args) {
   const lines = (t) => t.split('\n').length;
   const thms = DB.decls.filter((d) => d.kind === 'theorem');
   const proof = (d) => lines(d.source) - lines(d.header);
-  const proofLines = thms.reduce((k, d) => k + proof(d), 0);
-  const specLines = DB.decls.filter((d) => d.kind !== 'field' && d.kind !== 'constructor')
+  const tactics = DB.decls.filter((d) => category(d) === 'tactic');
+  const proofLines = thms.reduce((k, d) => k + proof(d), 0) + tactics.reduce((k, d) => k + lines(d.source), 0);
+  const specLines = DB.decls.filter((d) => d.kind !== 'field' && d.kind !== 'constructor' && category(d) !== 'tactic')
     .reduce((k, d) => k + lines(d.kind === 'theorem' ? d.header : d.source), 0);
   const top = thms.slice().sort((a, b) => proof(b) - proof(a)).slice(0, n);
   el.innerHTML = `<div class="stat-row">
@@ -662,7 +666,7 @@ const explorer = {
   target: null, // a declaration of the file to scroll to
   query: '', // the filter on declarations, across all files
   fileQuery: '', // the filter on the names of files, in the tree
-  kinds: new Set(['theorem', 'lemma', 'def']),
+  kinds: new Set(['theorem', 'lemma', 'def', 'tactic']),
   spec: true,
   outline: true,
   pagesOpen: false,
@@ -676,9 +680,10 @@ const ICON = {
   collapse: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 8h6"/></svg>',
 };
 
-// What the Explorer's filter calls a declaration: a theorem, a lemma or a definition.
+// What the Explorer's filter calls a declaration: a theorem, a lemma, a definition or a tactic.
 function category(d) {
   if (d.kind === 'theorem') return d.lemma ? 'lemma' : 'theorem';
+  if (d.kind === 'tactic' || d.kind === 'syntax') return 'tactic';
   return 'def';
 }
 
@@ -803,7 +808,7 @@ function outlineRows(depth) {
       const d = DB.byName.get(key);
       if (!d) continue;
       const c = category(d);
-      html += `<a class="ft-row ft-decl" role="treeitem" tabindex="-1" data-goto="${esc(key)}" style="--d:${inner}" title="${esc(d.name)}"><span class="k k-${c}">${c[0].toUpperCase()}</span><span class="nm">${esc(shortName(d.name).split('.').pop())}</span></a>`;
+      html += `<a class="ft-row ft-decl" role="treeitem" tabindex="-1" data-goto="${esc(key)}" style="--d:${inner}" title="${esc(d.name)}"><span class="k k-${c}">${c === 'tactic' ? '⊢' : c[0].toUpperCase()}</span><span class="nm">${esc(shortName(d.name).split('.').pop())}</span></a>`;
     }
   }
   return html;
@@ -945,9 +950,9 @@ function moduleSummary(m) {
 }
 
 function countsHtml(ds) {
-  const n = { theorem: 0, lemma: 0, def: 0 };
+  const n = { theorem: 0, lemma: 0, def: 0, tactic: 0 };
   for (const d of ds) if (d.kind !== 'field' && d.kind !== 'constructor') n[category(d)]++;
-  const label = { theorem: ['theorem', 'theorems'], lemma: ['lemma', 'lemmas'], def: ['definition', 'definitions'] };
+  const label = { theorem: ['theorem', 'theorems'], lemma: ['lemma', 'lemmas'], def: ['definition', 'definitions'], tactic: ['tactic', 'tactics'] };
   return Object.entries(n).filter(([, k]) => k)
     .map(([c, k]) => `<span class="cnt ${c}">${k} ${label[c][k === 1 ? 0 : 1]}</span>`).join('');
 }
@@ -1016,7 +1021,7 @@ function showExplorer() {
         <div class="crumbs" id="ex-crumbs"></div>
         <div class="filters">
           <input type="search" id="ex-q" placeholder="Filter declarations in every file" aria-label="Filter declarations by name or docstring">
-          <div class="kind-filter" role="group" aria-label="Show">${[['theorem', 'Theorems'], ['lemma', 'Lemmas'], ['def', 'Definitions']].map(([k, l]) =>
+          <div class="kind-filter" role="group" aria-label="Show">${[['theorem', 'Theorems'], ['lemma', 'Lemmas'], ['def', 'Definitions'], ['tactic', 'Tactics']].map(([k, l]) =>
             `<button type="button" class="chip ${k}" data-kind="${k}" aria-pressed="${explorer.kinds.has(k)}">${l}</button>`).join('')}</div>
           <label title="Show each declaration in one line, the start of its docstring, instead of its code"><input type="checkbox" id="ex-spec"> Hide code</label>
         </div>

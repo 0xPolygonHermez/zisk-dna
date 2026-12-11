@@ -102,7 +102,7 @@ lemma interpret_wX_bits (i : BitVec 5) (v : BitVec 64) (s : RvState) :
 
 /-! ## Register Operations -/
 
-/-- riscv-lean's shape of a register operation, `f` on the values of `rs1` and `rs2`, written to
+/-- RISC-V's shape of a register operation, `f` on the values of `rs1` and `rs2`, written to
 `rd`: it retires. -/
 lemma interpret_skeleton_binary (rs2 rs1 rd : BitVec 5) (f : BitVec 64 → BitVec 64 → BitVec 64)
     (s : RvState) :
@@ -114,7 +114,7 @@ lemma interpret_skeleton_binary (rs2 rs1 rd : BitVec 5) (f : BitVec 64 → BitVe
   sail_step interpret_wX_bits rd _ s
   rfl
 
-/-- A base register operation `r` (`add`, `sub`, …): riscv-lean's value of it (`SailRV64.rtype`) on
+/-- A base register operation `r` (`add`, `sub`, …): RISC-V's value of it (`SailRV64.rtype`) on
 `x rs1` and `x rs2`, written to `x rd`. -/
 lemma interpret_execute_rtype (r : rop) (rs2 rs1 rd : BitVec 5) (s : RvState) :
     interpret fi pick
@@ -130,22 +130,20 @@ lemma interpret_execute_rtype (r : rop) (rs2 rs1 rd : BitVec 5) (s : RvState) :
   | rw [rtype_or_eq] | rw [rtype_and_eq]
   all_goals exact interpret_skeleton_binary rs2 rs1 rd _ s
 
-/-! ## The Register Operations of `OP` and `OP-32` -/
+/-! ## The Register Operations -/
 
-/-- The register operations of the opcode `OP` that the transpiler makes one ZisK step of: the base
-ones, M's, and the 64-bit ones of Zba, Zbb, Zbs and Zbkb. -/
+/-- The register operations of the opcode `OP` that the transpiler makes one ZisK step of. -/
 def opRegOps : List ROp :=
   [.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and,
     .mul, .mulh, .mulhsu, .mulhu, .div, .divu, .rem, .remu,
     .andn, .orn, .xnor, .min, .minu, .max, .maxu, .rol, .ror,
     .bclr, .bext, .binv, .bset, .sh1add, .sh2add, .sh3add, .pack, .packh]
 
-/-- The register operations of the opcode `OP-32` that the transpiler makes one ZisK step of: the
-32-bit ones of the base, M, Zbb and Zbkb. -/
+/-- The register operations of the opcode `OP-32` that the transpiler makes one ZisK step of. -/
 def opRegWOps : List ROp :=
   [.addw, .subw, .sllw, .srlw, .sraw, .mulw, .divw, .divuw, .remw, .remuw, .rolw, .rorw, .packw]
 
-/-- The register operations the transpiler makes one ZisK step of: those of `OP` and `OP-32`. -/
+/-- The register operations the transpiler makes one ZisK step of. -/
 def regOps : List ROp := opRegOps ++ opRegWOps
 
 /-- Our name for each of the model's base register operations. -/
@@ -208,7 +206,7 @@ def sailRInst (op : ROp) (rs2 rs1 rd : regidx) : instruction :=
   | .packw => .Make_instruction_Z (.ZBKB_PACKW (rs2, rs1, rd))
   | _ => .Make_instruction_R (.RTYPE (rs2, rs1, rd, .ADD))
 
-/-- riscv-lean's value of a register operation of `OP` or `OP-32`, on the values of `rs1` and
+/-- RISC-V's value of a register operation of `OP` or `OP-32`, on the values of `rs1` and
 `rs2`. -/
 def sailRFun (op : ROp) (x y : BitVec 64) : BitVec 64 :=
   match op with
@@ -242,7 +240,7 @@ def sailRFun (op : ROp) (x y : BitVec 64) : BitVec 64 :=
   | .packw => SailRV64.zbkb_packw y x
   | _ => 0
 
-/-- A register operation of `OP` or `OP-32`: riscv-lean's value of it on `x rs1` and `x rs2`,
+/-- A register operation of `OP` or `OP-32`: RISC-V's value of it on `x rs1` and `x rs2`,
 written to `x rd`. -/
 lemma interpret_execute_sailR (op : ROp) (hop : op ∈ regOps) (rs2 rs1 rd : BitVec 5)
     (s : RvState) :

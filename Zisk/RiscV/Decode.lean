@@ -3,7 +3,7 @@ import Mathlib.Tactic.Ring
 /-!
 # Decoding RISC-V
 
-The RISC-V instructions ZisK's transpiler translates, as its decoder reads them from a 32-bit word.
+The RISC-V instructions ZisK's transpiler translates, as its decoder reads them from a word.
 A word is a natural number below `2³²`; its fields are its bit ranges (`bits`), and its immediates are signed
 integers, as the decoder sign-extends them.
 
@@ -11,15 +11,36 @@ So far: RV64I but the CSR instructions, with `fence` and `fence.i` (Zifencei), M
 manipulation of ZisK's default build: Zba, Zbb, Zbs and Zbkb. A word of another instruction decodes
 to `none` here, though the transpiler may translate it (A, the CSRs; with features off by default,
 Zbc, Zbkc, Zbkx, Zicond, the floats and the compressed instructions).
-
-The decoder is ZisK's, not the RISC-V manual's, where they differ: `lui`, `auipc`, `jal` and `jalr`
-are any word with their opcode, whatever their other fields (`jalr`'s funct3 included), and so is
-`fence`, but `fence.i` must have its other fields 0.
 -/
 
 namespace Zisk.RiscV
 
-/-! ## Fields and Immediates -/
+/-! ## Fields and Immediates
+
+A word has one of six formats. They put the opcode, the registers and `funct3` at the same bits,
+and split the immediate around them; `imm[i:j]` are bits `i` to `j` of the immediate, `[i]` its bit
+`i`. B and J leave out bit 0 of theirs, as their offsets are even.
+
+```
+ 31            25 24       20 19   15 14    12 11          7 6      0
+|     funct7     |    rs2    |  rs1  | funct3 |      rd     | opcode | R-type
+
+ 31                        20 19   15 14    12 11          7 6      0
+|         imm[11:0]          |  rs1  | funct3 |      rd     | opcode | I-type
+
+ 31            25 24       20 19   15 14    12 11          7 6      0
+|   imm[11:5]    |    rs2    |  rs1  | funct3 |   imm[4:0]  | opcode | S-type
+
+  31  30       25 24       20 19   15 14    12 11     8  7   6      0
+|[12]| imm[10:5] |    rs2    |  rs1  | funct3 |imm[4:1]|[11]| opcode | B-type
+
+ 31                                         12 11          7 6      0
+|                  imm[31:12]                 |      rd     | opcode | U-type
+
+  31  30              21  20  19            12 11          7 6      0
+|[20]|    imm[10:1]     |[11]|   imm[19:12]   |      rd     | opcode | J-type
+```
+-/
 
 /-- The `len` bits of the word `w` from bit `lo` on. -/
 def bits (w lo len : ℕ) : ℕ := w / 2 ^ lo % 2 ^ len
@@ -85,19 +106,22 @@ lemma immS_natAbs (w : ℕ) : (immS w).natAbs < 2 ^ 32 := by
 
 /-! ## The Instructions -/
 
-/-- The register-register operations: RV64I's, M's, then the bit manipulation's (Zbb, Zbs, Zbkb,
-Zba). -/
+/-- The register-register operations. -/
 inductive ROp
+  -- I Base Integer Instructions (64-bit)
   | add | sub | sll | slt | sltu | xor | srl | sra | or | and
+  -- I Base Integer Instructions (32-bit)
   | addw | subw | sllw | srlw | sraw
+  -- M Extension
   | mul | mulh | mulhsu | mulhu | div | divu | rem | remu
   | mulw | divw | divuw | remw | remuw
+  -- B Extension
   | andn | orn | xnor | min | minu | max | maxu | rol | ror | rolw | rorw
   | bclr | bext | binv | bset | pack | packh | packw
   | sh1add | sh2add | sh3add | addUw | sh1addUw | sh2addUw | sh3addUw
   deriving DecidableEq, Repr
 
-/-- The operations on one register, `rs1` (Zbb, Zbkb). -/
+/-- The operations on one register. -/
 inductive UOp
   | clz | clzw | ctz | ctzw | cpop | cpopw | orcB | rev8 | brev8 | sextB | sextH | zextH
   deriving DecidableEq, Repr
@@ -106,8 +130,7 @@ inductive UOp
 inductive IOp | addi | slti | sltiu | xori | ori | andi | addiw
   deriving DecidableEq, Repr
 
-/-- The shifts by an immediate, and the operations that take the same 6-bit immediate (Zbb's
-rotations, Zbs, Zba's `slli.uw`). -/
+/-- The shifts by an immediate, and the operations that take the same 6-bit immediate. -/
 inductive ShOp | slli | srli | srai | slliw | srliw | sraiw
   | rori | roriw | bclri | bexti | binvi | bseti | slliUw
   deriving DecidableEq, Repr
@@ -158,7 +181,7 @@ def decodeOp32 : ℕ → ℕ → Option ROp
   | 6, 16 => some .sh3addUw
   | _, _ => none
 
-/-- What ZisK's decoder decodes the word `w` to, among the instructions described. -/
+/-- What ZisK's decoder decodes the word `w` to. -/
 def decode (w : ℕ) : Option Inst :=
   match opcode w with
   -- LOAD
@@ -166,9 +189,8 @@ def decode (w : ℕ) : Option Inst :=
     | 0 => some (.load .lb) | 1 => some (.load .lh) | 2 => some (.load .lw)
     | 3 => some (.load .ld) | 4 => some (.load .lbu) | 5 => some (.load .lhu)
     | 6 => some (.load .lwu) | _ => none
-  -- MISC-MEM: `fence`, whatever its other fields; `fence.i`, with all of them 0
-  | 15 => if funct3 w = 0 then some .fence
-    else if funct3 w = 1 ∧ rd w = 0 ∧ bits w 15 17 = 0 then some .fence else none
+  -- MISC-MEM: `fence` and `fence.i`, whatever their other fields
+  | 15 => if funct3 w = 0 ∨ funct3 w = 1 then some .fence else none
   -- OP-IMM: the operations on one register are whole immediates; the others, by `funct6`
   | 19 => match funct3 w with
     | 0 => some (.i .addi) | 2 => some (.i .slti) | 3 => some (.i .sltiu)
@@ -217,7 +239,7 @@ def decode (w : ℕ) : Option Inst :=
     | 5 => some (.branch .bge) | 6 => some (.branch .bltu) | 7 => some (.branch .bgeu)
     | _ => none
   -- JALR and JAL
-  | 103 => some .jalr
+  | 103 => if funct3 w = 0 then some .jalr else none
   | 111 => some .jal
   -- SYSTEM: `ecall` and `ebreak` are the one words `0x00000073` and `0x00100073`
   | 115 => if w = 0x00000073 then some .ecall else if w = 0x00100073 then some .ebreak

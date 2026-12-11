@@ -8,8 +8,7 @@ import Zisk.RiscV.Sail.DecodeReg
 A step of the RISC-V machine and the steps of ZisK's run on its transpilation, side by side: if
 the states are related before, they are after (`Related`), and the machine keeps what it keeps
 along a run (`RvInv`). These are the cases of the end-to-end theorem's `step_related`, one
-instruction at a time. So far: the register operations of the opcodes `OP` and `OP-32`
-(`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb.
+instruction at a time.
 
 On the RISC-V side, a step is Sail's RISC-V step (`interpret_try_step`): the word at the pc, decoded by
 the model (`sail_decode_reg`) and executed by it (`interpret_execute_sailR`). On ZisK's, it is the
@@ -124,8 +123,7 @@ end
 
 variable {p : ℕ}
 
-/-- **The simulation of the register operations** (`regOps`: those of `OP` and `OP-32`, the base
-ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step). A step of the machine on
+/-- **The simulation of the register operations**. A step of the machine on
 a word of `P` that decodes to one of them is matched by one step of ZisK's run on its
 transpilation: the states stay related, and the machine keeps its invariant. -/
 theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog : Program)

@@ -45,7 +45,9 @@ def generated (env : Environment) (n : Name) : Bool :=
 /-- The words that may start a declaration in the source, after its attributes. -/
 def keywords : List String :=
   ["def", "theorem", "lemma", "abbrev", "instance", "structure", "inductive", "class", "opaque",
-    "axiom", "noncomputable", "private", "protected", "partial", "unsafe", "@[", "|"]
+    "axiom", "noncomputable", "private", "protected", "partial", "unsafe", "@[", "|",
+    "macro", "syntax", "elab", "notation", "infix", "infixl", "infixr", "prefix", "postfix",
+    "local", "scoped"]
 
 /-- The source `s` of a declaration was written as one, rather than generated from a `deriving`
 clause or the like: it starts with a keyword, or it is a field or a constructor. -/
@@ -59,8 +61,14 @@ where
   /-- The kind of a declaration that is not a field of a structure. -/
   kindOf (env : Environment) (n : Name) : ConstantInfo → String
   | .thmInfo _ => "theorem"
-  | .defnInfo _ =>
-    if isInstanceCore env n then "instance" else "def"
+  | .defnInfo i =>
+    if isInstanceCore env n then "instance"
+    -- the parser a `macro` or a `syntax` declares: a tactic, or a notation of terms
+    else if i.type.isConstOf ``ParserDescr || i.type.isConstOf ``TrailingParserDescr then
+      match n with
+      | .str _ s => if s.startsWith "tactic" then "tactic" else "syntax"
+      | _ => "syntax"
+    else "def"
   | .opaqueInfo _ => "opaque"
   | .axiomInfo _ => "axiom"
   | .inductInfo _ => if isStructure env n then "structure" else "inductive"
@@ -78,6 +86,48 @@ partial def refs (env : Environment) (e : Expr) : StateM NameSet Unit := do
       if let some info := env.find? c then
         refs env info.type
         if let some v := info.value? (allowOpaque := true) then refs env v
+
+/-- The name `e` builds, if it is one written out, as a quotation stores it: `Name.mkStr1` to
+`Name.mkStr8` on string literals, `Name.mkStr` or `Name.str`, and `Name.anonymous`. -/
+partial def nameLit? (e : Expr) : Option Name := do
+  let str : Expr → Option String
+    | .lit (.strVal s) => some s
+    | _ => none
+  let f ← e.getAppFn.constName?
+  let args := e.getAppArgs
+  if f == ``Name.anonymous then return .anonymous
+  if (f == ``Name.mkStr || f == ``Name.str) && args.size == 2 then
+    return Name.str (← nameLit? args[0]!) (← str args[1]!)
+  if f.getPrefix == ``Name && f.toString.startsWith "Lean.Name.mkStr" then
+    return (← args.toList.mapM str).foldl Name.str .anonymous
+  none
+
+/-- The declarations the quotations in `e` name, as they were resolved where they were written:
+the lemmas a macro's expansion applies. -/
+partial def quoted (e : Expr) : StateM NameSet Unit := do
+  if e.isAppOfArity ``Syntax.Preresolved.decl 2 then
+    if let some n := nameLit? e.appFn!.appArg! then modify (·.insert n)
+  match e with
+  | .app f a => do quoted f; quoted a
+  | .lam _ t b _ | .forallE _ t b _ => do quoted t; quoted b
+  | .letE _ t v b _ => do quoted t; quoted v; quoted b
+  | .mdata _ b | .proj _ _ b => quoted b
+  | _ => pure ()
+
+/-- The declarations the expansions of the syntax `n` name: what the macros for it apply. -/
+def expansionRefs (env : Environment) (n : Name) : Array Name :=
+  let rules := (Elab.macroAttribute.getEntries env n).map (·.declName)
+  let s := (rules.forM fun r => match (env.find? r).bind (·.value? (allowOpaque := true)) with
+    | some v => quoted v
+    | none => pure ()).run {} |>.2
+  (s.toArray.filter (env.contains ·)).qsort Name.lt
+
+/-- The atom a tactic or a notation is written with: the first string literal of its source
+(`sail_walk` for `macro "sail_walk" : tactic`). -/
+def atom (src : String) : Option String :=
+  match src.splitOn "\"" with
+  | _ :: a :: _ => some a.trimAscii.toString
+  | _ => none
 
 /-- The constants that `e` refers to, in the order of their names, without the generated ones. -/
 def refList (env : Environment) (es : List Expr) : Array Name :=
@@ -169,9 +219,11 @@ def declJson (env : Environment) (files : Std.HashMap Name (Array String)) (n : 
   let src := dropDoc (slice lines r.pos.line r.endPos.line)
   let k := kind env n info
   if k == "recursor" || !written k src then return none
-  let sig ← pp n info.type
-  let typeRefs := refList env [info.type]
-  let uses := match info.value? (allowOpaque := true) with
+  -- a tactic or a notation has no statement, and uses what its expansions name
+  let isSyntax := k == "tactic" || k == "syntax"
+  let sig ← if isSyntax then pure "" else pp n info.type
+  let typeRefs := if isSyntax then #[] else refList env [info.type]
+  let uses := if isSyntax then expansionRefs env n else match info.value? (allowOpaque := true) with
     | some v => refList env [info.type, v]
     | none => typeRefs
   let parent := (env.getProjectionFnInfo? n).map (fun _ => n.getPrefix)
@@ -180,6 +232,7 @@ def declJson (env : Environment) (files : Std.HashMap Name (Array String)) (n : 
     | _ => #[]
   return some <| Json.mkObj [
     ("name", toJson n.toString),
+    ("label", toJson (if isSyntax then atom src else none)),
     ("kind", toJson k),
     ("module", toJson m.toString),
     ("line", toJson r.pos.line),

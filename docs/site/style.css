@@ -326,6 +326,8 @@ a.code-ref:hover code { border-bottom-style: solid; }
   color: color-mix(in srgb, var(--proved) 65%, var(--surface));
 }
 .kind.def, .kind.structure, .kind.inductive, .kind.instance { background: var(--accent-soft); color: var(--accent); }
+/* a tactic: proof machinery, in the colour of keywords */
+.kind.tactic, .kind.syntax { background: color-mix(in srgb, var(--kw) 14%, var(--surface)); color: var(--kw); }
 .decl-doc { padding: 4px 14px 0; font-size: 14.5px; }
 .decl-doc p { margin: 6px 0; }
 .decl-doc ul { margin: 6px 0; padding-left: 20px; }
@@ -526,6 +528,7 @@ nav.pages.ide[data-open="false"] { display: flex; }
 .ft-row .k-theorem { background: var(--proved-soft); color: var(--proved); }
 .ft-row .k-lemma { background: color-mix(in srgb, var(--proved-soft) 55%, var(--surface)); color: color-mix(in srgb, var(--proved) 65%, var(--surface)); }
 .ft-row .k-def { background: var(--accent-soft); color: var(--accent); }
+.ft-row .k-tactic { background: color-mix(in srgb, var(--kw) 14%, var(--surface)); color: var(--kw); }
 .ft-outline .here { background: var(--sunk); color: var(--fg); }
 .ft-outline .here .nm { color: var(--accent); }
 
