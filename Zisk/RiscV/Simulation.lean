@@ -132,13 +132,14 @@ transpilation: the states stay related, and the machine keeps its invariant. -/
 theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog : Program)
     (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
-    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s0 s s' : RvState)
-    (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv s0 s)
-    (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hword : s.word.toNat = w)
-    (hdecode : decode w = some (.r op))
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
+    (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
+    (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.r op))
     (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv s0 s' := by
+    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
+  -- the word at the pc is `P`'s
+  have hword := hinv.word hcode
   have h51 := decode_reg_opcode hop hdecode
   have hr := hinv.ready
   -- the model's step: the word decodes to `op`, which writes `x rd`
@@ -269,12 +270,20 @@ theorem start_related [Fact p.Prime] (P : RvProgram) (prog : Program) (htr : Tra
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (hinput : ∀ a, input a < 256) (free : ℕ → ℕ × ℕ) (s : RvState)
     (hs : IsStart (BitVec.ofNat 64 P.entry) RA0 (P.mem0 input) s) :
-    ∃ k, Related s (State.run (p := p) prog input free k) ∧ RvInv s s := by
+    ∃ k, Related s (State.run (p := p) prog input free k) ∧ RvInv P s := by
   -- the entry is in the ROM, below `2³²`
   obtain ⟨w, hw⟩ := P.entry_code
   obtain ⟨-, hhi, -⟩ := P.code_in_rom _ _ hw
   have he : P.entry < 2 ^ 32 := by unfold ROM_ADDR ROM_SIZE at hhi; omega
-  refine ⟨6, ?_, ⟨hs.ready, hs.mtvec, fun _ _ _ => rfl⟩⟩
+  refine ⟨6, ?_, ⟨hs.ready, hs.mtvec, ?_⟩⟩
+  swap
+  -- the ROM: `P`'s bytes, below the input window
+  · intro a h1 _
+    rw [hs.mem]
+    unfold RvProgram.mem0
+    rw [ite_eq_right (by unfold ROM_ADDR at h1; unfold INPUT_ADDR INPUT_WINDOW_SIZE; omega),
+      BitVec.toNat_ofNat]
+    exact Nat.mod_eq_of_lt (htr.data a ▸ prog.dataByte_lt a)
   rw [bios_start (htr.hasBios hp haddr) hp he]
   refine ⟨?_, ?_, ?_⟩
   -- the pc: the entry

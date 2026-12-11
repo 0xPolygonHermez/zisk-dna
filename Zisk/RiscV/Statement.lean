@@ -53,18 +53,18 @@ variable {p : ℕ} [Fact p.Prime]
 /-- A step of the machine that goes on is matched by the steps of ZisK's run its transpilation
 takes, one or two, and the states stay related. -/
 theorem step_related (P : RvProgram) (prog : Program) (htr : Translates P prog)
-    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s0 s s' : RvState) (t : ℕ)
-    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv s0 s)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState) (t : ℕ)
+    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (hok : ¬ Breaks P s) (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
     ∃ k, 1 ≤ k ∧ k ≤ 2 ∧ Related s' (State.run (p := p) prog input zfree (t + k)) ∧
-      RvInv s0 s' := by
+      RvInv P s' := by
   sorry
 
 /-- A step of the machine that fails is matched by a step of ZisK's run that halts, or that
 accesses memory outside its regions. -/
 theorem step_failure (P : RvProgram) (prog : Program) (htr : Translates P prog)
-    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s0 s s' : RvState) (t : ℕ)
-    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv s0 s)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState) (t : ℕ)
+    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (hok : ¬ Breaks P s) (hstep : step RA0 (fiOf zfree t) pick s = (.failure, s')) :
     ∃ k ≤ 2, (prog.at (State.run (p := p) prog input zfree (t + k)).pc).halts = true ∨
       ¬ InRegionsUntil (p := p) prog input zfree (t + k + 1) := by
@@ -73,8 +73,8 @@ theorem step_failure (P : RvProgram) (prog : Program) (htr : Translates P prog)
 /-- An exit of the machine with code 0 is matched by ZisK's run publishing, as its public outputs,
 the machine's output words, and ending. -/
 theorem step_exit_success (P : RvProgram) (prog : Program) (htr : Translates P prog)
-    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s0 s : RvState) (t : ℕ)
-    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv s0 s)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s : RvState) (t : ℕ)
+    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (hstep : step RA0 (fiOf zfree t) pick s = (.exit 0, s)) :
     ∃ t' ≥ t, PublishesFrom (p := p) prog input zfree t' ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, (readBytes s.mem (OUTPUT_ADDR + 8 * i) 8).toNat =
@@ -84,9 +84,9 @@ theorem step_exit_success (P : RvProgram) (prog : Program) (htr : Translates P p
 /-- An exit of the machine with a code other than 0 is matched by ZisK's run never reaching
 `END_PC_ADDR` without halting first. -/
 theorem step_exit_error (P : RvProgram) (prog : Program) (htr : Translates P prog)
-    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s0 s : RvState) (t : ℕ)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s : RvState) (t : ℕ)
     (code : BitVec 64) (hcode : code ≠ 0)
-    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv s0 s)
+    (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (hstep : step RA0 (fiOf zfree t) pick s = (.exit code, s)) :
     ∀ n, t ≤ n → (State.run (p := p) prog input zfree n).pc = (END_PC_ADDR : ZMod p) →
       ¬ NoHalt (p := p) prog input zfree n := by

@@ -72,14 +72,14 @@ structure Related {p : ℕ} (s : RvState) (z : State p) : Prop where
   /-- The same bytes in the regions, but the system area. -/
   mem : ∀ a, InRegions a → ¬ InSystemArea a → (s.mem a).toNat = z.mem a
 
-/-- What the machine keeps from the start `s0` to the state `s`. -/
-structure RvInv (s0 s : RvState) : Prop where
+/-- What the machine keeps along a run of `P`, from its start to the state `s`. -/
+structure RvInv (P : RvProgram) (s : RvState) : Prop where
   /-- What a step needs of the state. -/
   ready : s.Ready
   /-- Traps go to `TRAP_ADDR`. -/
   mtvec : s.regs .mtvec = TRAP_ADDR
-  /-- The ROM is the start's. -/
-  rom : ∀ a, ROM_ADDR ≤ a → a < ROM_ADDR + ROM_SIZE → s.mem a = s0.mem a
+  /-- The ROM holds `P`'s bytes. -/
+  rom : ∀ a, ROM_ADDR ≤ a → a < ROM_ADDR + ROM_SIZE → (s.mem a).toNat = P.data a
 
 /-! ## What the Theorem Assumes Away -/
 
@@ -147,6 +147,28 @@ def InRegionsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ 
 /-! ## The Lemmas -/
 
 variable {p : ℕ} [Fact p.Prime]
+
+/-- Along a run of `P`, the word at the pc is `P`'s instruction there. -/
+lemma RvInv.word {P : RvProgram} {s : RvState} (hinv : RvInv P s) {w : ℕ}
+    (hcode : P.code (s.regs .PC).toNat = some w) : s.word.toNat = w := by
+  obtain ⟨hlo, hhi, -⟩ := P.code_in_rom _ _ hcode
+  rw [← P.code_in_data _ _ hcode]
+  unfold RvState.word readBytes loadN
+  generalize (s.regs .PC).toNat = pc at hcode hlo hhi ⊢
+  -- the four bytes from the pc are in the ROM, and are `P`'s
+  have hb : ∀ i < 4, (s.mem (pc + i)).toNat = P.data (pc + i) :=
+    fun i hi => hinv.rom _ (by omega) (by omega)
+  have b0 := hb 0 (by norm_num)
+  have b1 := hb 1 (by norm_num)
+  have b2 := hb 2 (by norm_num)
+  have b3 := hb 3 (by norm_num)
+  have l0 := b0 ▸ (s.mem (pc + 0)).isLt
+  have l1 := b1 ▸ (s.mem (pc + 1)).isLt
+  have l2 := b2 ▸ (s.mem (pc + 2)).isLt
+  have l3 := b3 ▸ (s.mem (pc + 3)).isLt
+  simp only [Finset.sum_range_succ, Finset.sum_range_zero, BitVec.toNat_ofNat, b0, b1, b2, b3]
+  -- four bytes fit in 32 bits
+  exact Nat.mod_eq_of_lt (by omega)
 
 /-- The BIOS's addresses are below `2³⁶`. -/
 lemma bios_addr_lt {entry : ℕ} {e : ℕ × Instr} (he : e ∈ bios entry) : e.1 < 2 ^ 36 := by
