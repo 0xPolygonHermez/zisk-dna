@@ -3,8 +3,8 @@ import Zisk.RiscV.Sail.Interpret
 /-!
 # The Extensions, Off and On
 
-The model asks whether an extension is enabled (`currentlyEnabled`) wherever it matters: in the
-decoder, in a step. ZisK's profile leaves some out, so the answer is no, whatever the state. It
+The model asks whether an extension is enabled (`currentlyEnabled`) wherever it matters.
+ZisK's profile leaves some out, so the answer is no, whatever the state. It
 supports the others, and those of them that `misa` can turn off (M, and B with Zba, Zbb and Zbs)
 are on when its bits say so.
 -/
@@ -49,6 +49,74 @@ lemma currentlyEnabled_sdtrig : currentlyEnabled .Ext_Sdtrig = pure false := by
 /-- Sscofpmf (counter overflow interrupts) is off. -/
 lemma currentlyEnabled_sscofpmf : currentlyEnabled .Ext_Sscofpmf = pure false := by
   rw [currentlyEnabled]; simp [hartSupports, andM]; rfl
+
+/-- Smcsrind (indirect access to the machine's CSRs) is off. -/
+lemma currentlyEnabled_smcsrind : currentlyEnabled .Ext_Smcsrind = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Sscsrind (indirect access to the supervisor's CSRs) is off. -/
+lemma currentlyEnabled_sscsrind : currentlyEnabled .Ext_Sscsrind = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports, currentlyEnabled_smcsrind]; rfl
+
+/-- Smcdeleg (delegating the counters to supervisor mode) is off. -/
+lemma currentlyEnabled_smcdeleg : currentlyEnabled .Ext_Smcdeleg = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Smmpm (pointer masking in machine mode) is off. -/
+lemma currentlyEnabled_smmpm : currentlyEnabled .Ext_Smmpm = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Smnpm (pointer masking in the next mode down) is off. -/
+lemma currentlyEnabled_smnpm : currentlyEnabled .Ext_Smnpm = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Ssnpm (pointer masking in supervisor mode) is off. -/
+lemma currentlyEnabled_ssnpm : currentlyEnabled .Ext_Ssnpm = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Ssdbltrp (double traps in supervisor mode) is off. -/
+lemma currentlyEnabled_ssdbltrp : currentlyEnabled .Ext_Ssdbltrp = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Ssqosid (quality-of-service identifiers) is off. -/
+lemma currentlyEnabled_ssqosid : currentlyEnabled .Ext_Ssqosid = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Sstc (supervisor timer compare) is off. -/
+lemma currentlyEnabled_sstc : currentlyEnabled .Ext_Sstc = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
+
+/-- Svadu (hardware updates of the accessed and dirty bits) is off. -/
+lemma currentlyEnabled_svadu : currentlyEnabled .Ext_Svadu = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
+
+/-- Svpbmt (page-based memory types) is off. -/
+lemma currentlyEnabled_svpbmt : currentlyEnabled .Ext_Svpbmt = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Svukte (address-sensitive user mode) is off. -/
+lemma currentlyEnabled_svukte : currentlyEnabled .Ext_Svukte = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports, Bool.false_and, Bool.and_false]; rfl
+
+/-- User mode is off. -/
+lemma currentlyEnabled_u : currentlyEnabled .Ext_U = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Zicbom (cache-block management) is off. -/
+lemma currentlyEnabled_zicbom : currentlyEnabled .Ext_Zicbom = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
+
+/-- Zicboz (cache-block zeroing) is off. -/
+lemma currentlyEnabled_zicboz : currentlyEnabled .Ext_Zicboz = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
+
+/-- Zicfiss (shadow stacks) is off. -/
+lemma currentlyEnabled_zicfiss : currentlyEnabled .Ext_Zicfiss = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Zkr (the entropy source) is off. -/
+lemma currentlyEnabled_zkr : currentlyEnabled .Ext_Zkr = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
 
 /-! ## The Extensions that are On -/
 

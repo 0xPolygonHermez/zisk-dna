@@ -1,6 +1,7 @@
 import Zisk.RiscV.Relation
 import Zisk.RiscV.Alu
 import Zisk.RiscV.Sail.DecodeReg
+import Zisk.RiscV.Sail.Start
 
 /-!
 # The Simulation, Instruction by Instruction
@@ -9,6 +10,8 @@ A step of the RISC-V machine and the steps of ZisK's run on its transpilation, s
 the states are related before, they are after (`Related`), and the machine keeps what it keeps
 along a run (`RvInv`). These are the cases of the end-to-end theorem's `step_related`, one
 instruction at a time.
+
+The simulation starts once ZisK's BIOS has jumped to the program (`start_related`).
 
 On the RISC-V side, a step is Sail's RISC-V step (`interpret_try_step`): the word at the pc, decoded by
 the model (`sail_decode_reg`) and executed by it (`interpret_execute_sailR`). On ZisK's, it is the
@@ -245,5 +248,62 @@ theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog 
   · intro a h1 h2
     rw [RvState.endStep_mem, hmem]
     exact hinv.rom a h1 h2
+
+/-! ## The Start -/
+
+/-- ZisK's bytes are bytes. -/
+lemma _root_.Zisk.Program.dataByte_lt (prog : Program) (a : ℕ) : prog.dataByte a < 256 := by
+  unfold Program.dataByte
+  split
+  · exact Nat.mod_lt _ (by norm_num)
+  · norm_num
+
+/-- The machine has a start for any program and input: Sail's RISC-V initialisation succeeds. -/
+theorem start_exists (P : RvProgram) (input : ℕ → ℕ) :
+    ∃ s, IsStart (BitVec.ofNat 64 P.entry) RA0 (P.mem0 input) s :=
+  isStart_exists _ _ _
+
+/-- **The start**. A start of the machine, on an input of bytes, is related to ZisK's run once
+its BIOS has jumped to the program, six steps in. -/
+theorem start_related [Fact p.Prime] (P : RvProgram) (prog : Program) (htr : Translates P prog)
+    (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
+    (input : ℕ → ℕ) (hinput : ∀ a, input a < 256) (free : ℕ → ℕ × ℕ) (s : RvState)
+    (hs : IsStart (BitVec.ofNat 64 P.entry) RA0 (P.mem0 input) s) :
+    ∃ k, Related s (State.run (p := p) prog input free k) ∧ RvInv s s := by
+  -- the entry is in the ROM, below `2³²`
+  obtain ⟨w, hw⟩ := P.entry_code
+  obtain ⟨-, hhi, -⟩ := P.code_in_rom _ _ hw
+  have he : P.entry < 2 ^ 32 := by unfold ROM_ADDR ROM_SIZE at hhi; omega
+  refine ⟨6, ?_, ⟨hs.ready, hs.mtvec, fun _ _ _ => rfl⟩⟩
+  rw [bios_start (htr.hasBios hp haddr) hp he]
+  refine ⟨?_, ?_, ?_⟩
+  -- the pc: the entry
+  · rw [hs.pc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), ZMod.val_natCast,
+      Nat.mod_eq_of_lt (by omega)]
+  -- the registers: `ra`, `a0` and `a1`, the others 0
+  · intro i h1 h2
+    rw [hs.x i h1 h2]
+    unfold startX
+    by_cases e1 : i = 1
+    · subst e1; simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR]
+    by_cases e10 : i = 10
+    · subst e10; simp [INPUT_ADDR]
+    by_cases e11 : i = 11
+    · subst e11; simp [OUTPUT_ADDR, SYS_ADDR, SYS_SIZE, RAM_ADDR, STACK_SIZE]
+    simp [e1, e10, e11]
+  -- memory: the program's bytes and the input, but in the system area, where the BIOS writes
+  · intro a _ hsys
+    unfold InSystemArea OUTPUT_ADDR SYS_SIZE at hsys
+    -- the BIOS writes `mtvec` and `marchid`, in the system area
+    have h1 : ¬ (MTVEC_ADDR ≤ a ∧ a < MTVEC_ADDR + 8) := by
+      unfold MTVEC_ADDR CSR_ADDR; generalize SYS_ADDR = S at *; omega
+    have h2 : ¬ (ARCH_ID_CSR_ADDR ≤ a ∧ a < ARCH_ID_CSR_ADDR + 8) := by
+      unfold ARCH_ID_CSR_ADDR CSR_ADDR; generalize SYS_ADDR = S at *; omega
+    show _ = store8 (store8 (bootMem prog input) ARCH_ID_CSR_ADDR ARCH_ID_ZISK) MTVEC_ADDR
+      ECALL_HANDLER_ADDR a
+    simp only [hs.mem, RvProgram.mem0, store8, storeN, h1, h2, bootMem, htr.data, ite_false]
+    split
+    · exact Nat.mod_eq_of_lt (hinput a)
+    · exact Nat.mod_eq_of_lt (htr.data a ▸ prog.dataByte_lt a)
 
 end Zisk.RiscV

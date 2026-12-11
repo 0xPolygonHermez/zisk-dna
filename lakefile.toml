@@ -30,7 +30,7 @@ rev = "v4.36.0"
 [[require]]
 name = "LeanRV64D"
 git = "https://github.com/hecmas/sail-riscv-zisk-lean"
-rev = "e1b41a417f5ad919025a117e606bac61c3009390"
+rev = "4a596b54b77cd427e0ef8961c994d3e93370b450"
 
 # The hand-polished RISC-V model
 [[require]]

@@ -137,7 +137,7 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **In the Lean**: `step_failure` matches a RISC-V access fault with a ZisK access outside the
   regions; that ZisK cannot prove one is the hypothesis `InRegionsUntil`, for now.
 - **Status**: verified (`core/src/mem.rs`; `config/zisk_profile.py` and the generated
-  `initialize_registers`, which sets `pma_regions`).
+  `sail_model_init`, which sets `pma_regions`).
 
 ### 6. ZisK's registers live in the RAM
 
@@ -203,7 +203,8 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **ZisK**: `lr` is a plain load; `sc` always stores and writes 0 (success) to `rd`.
 - **Handled by**: out of scope for now (the atomics come after the base instructions). sail-riscv's
   Lean leaves its reservation functions undefined (axioms), so the machine will have to give them a
-  meaning.
+  meaning. One is already defined: the reset cancels the reservation, so our build of the model
+  (`sail-riscv-zisk-lean`) makes `cancel_reservation` do nothing, as no reservation is kept.
 - **In the Lean**: `decode` has no atomics, so `Breaks` assumes them away.
 - **Could ZisK change it?** **Yes**: one reservation, an address, set by `lr`, checked and cleared
   by `sc`. Compiled code pairs `lr` and `sc`, so it is a corner case, but a cheap one.

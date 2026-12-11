@@ -124,7 +124,7 @@ def ziskStart (entry ra0 : BitVec 64) : SailM Unit := do
 /-- `s` is a start of the program at `entry`, returning to `ra0`, with memory `mem0`. -/
 def IsStart (entry ra0 : BitVec 64) (mem0 : ℕ → BitVec 8) (s : RvState) : Prop :=
   ∃ (pick : (n : ℕ) → 0 < n → Fin n) (regs0 : (r : Register) → RegisterType r),
-    interpret 0 pick (do initialize_registers (); init_model ""; ziskStart entry ra0)
+    interpret 0 pick (do sail_model_init (); init_model ""; ziskStart entry ra0)
       ⟨regs0, mem0⟩ = .ok () s
 
 /-! ## The Step -/

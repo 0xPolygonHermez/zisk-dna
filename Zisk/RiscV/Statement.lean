@@ -1,4 +1,4 @@
-import Zisk.RiscV.Relation
+import Zisk.RiscV.Simulation
 import Zisk.Correct
 import Zisk.Programs.Run
 
@@ -6,7 +6,9 @@ import Zisk.Programs.Run
 # From an Accepted Proof to a RISC-V Run: the Statement
 
 **Work in progress: every proof here is `sorry`, and this module is not imported by `Zisk`.** The
-definitions it is stated with, and the lemmas proved so far, are in `Zisk/RiscV/Relation.lean`.
+definitions it is stated with are in `Zisk/RiscV/Relation.lean`; what is proved so far, the start
+(`start_exists`, `start_related`) and the register operations (`step_related_reg`), is in
+`Zisk/RiscV/Simulation.lean`.
 
 The end-to-end theorem (`riscv_run`): if the verifier accepts a proof for the ZisK program the
 transpiler makes of a RISC-V program `P`, then `P`, run as RISC-V (`Zisk.RiscV.run`, the machine of
@@ -47,18 +49,6 @@ open PilLean
 namespace Zisk.RiscV
 
 variable {p : ℕ} [Fact p.Prime]
-
-/-- The machine has a start for any program and input: Sail's RISC-V initialisation succeeds. -/
-theorem start_exists (P : RvProgram) (input : ℕ → ℕ) :
-    ∃ s, IsStart (BitVec.ofNat 64 P.entry) RA0 (P.mem0 input) s := by
-  sorry
-
-/-- A start of the machine is related to ZisK's run once its BIOS has jumped to the program. -/
-theorem start_related (P : RvProgram) (prog : Program) (htr : Translates P prog)
-    (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (s : RvState)
-    (hs : IsStart (BitVec.ofNat 64 P.entry) RA0 (P.mem0 input) s) :
-    ∃ k, Related s (State.run (p := p) prog input free k) ∧ RvInv s s := by
-  sorry
 
 /-- A step of the machine that goes on is matched by the steps of ZisK's run its transpilation
 takes, one or two, and the states stay related. -/

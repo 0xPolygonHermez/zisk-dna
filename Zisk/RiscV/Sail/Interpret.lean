@@ -68,6 +68,17 @@ def RvState.set (s : RvState) (r : Register) (v : RegisterType r) : RvState :=
 lemma RvState.set_regs_ne (s : RvState) (r r' : Register) (v : RegisterType r) (h : r' ≠ r) :
     (s.set r v).regs r' = s.regs r' := Function.update_of_ne h _ _
 
+/-- Setting a register twice is setting it to the second value. -/
+lemma RvState.set_set (s : RvState) (r : Register) (v w : RegisterType r) :
+    (s.set r v).set r w = s.set r w := by
+  simp [RvState.set, Function.update_idem]
+
+/-- Setting a register to the value it holds changes nothing. -/
+lemma RvState.set_self (s : RvState) (r : Register) (v : RegisterType r) (h : s.regs r = v) :
+    s.set r v = s := by
+  subst h
+  simp [RvState.set, Function.update_eq_self]
+
 /-- Reading a register returns its value. -/
 lemma interpret_readReg (r : Register) (s : RvState) :
     interpret fi pick (readReg r) s = .ok (s.regs r) s := rfl
