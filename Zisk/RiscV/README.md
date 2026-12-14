@@ -76,15 +76,15 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **RISC-V**: an implementation chooses its extensions; an instruction of one it does not implement
   raises an illegal-instruction exception.
 - **ZisK**: its transpiler, in its default build, translates RV64I, M, A, Zba, Zbb, Zbs, Zbkb,
-  Zicsr and Zifencei. Compressed instructions (C) are behind a feature off by default: a 16-bit
-  instruction becomes a halt with an error. The floats (F, D), Zbc, Zbkc, Zbkx and Zicond are behind
+  Zicsr and Zifencei. Compressed instructions (C) are behind a feature off by default: a word that
+  starts with a 16-bit instruction is illegal as a whole, and becomes a halt with an error. The floats (F, D), Zbc, Zbkc, Zbkx and Zicond are behind
   features off by default too, but an instruction of theirs makes the transpiler fail (it panics),
   so no ROM comes out. A word of no instruction is reserved, and becomes a halt with an error.
 - **Handled by**: the profile enables exactly these extensions, so RISC-V's illegal instruction and
   ZisK's halt are both a failure of the run (with 2).
 - **In the Lean**: `decode` covers less than the profile for now (not A, not the CSR
-  instructions); `Breaks` assumes away a program word it does not decode. A word ZisK makes a halt
-  decodes to `.reserved` or `.cHalt` (`Inst.halts`), and ZisK's run halts there, whatever RISC-V
+  instructions); `Breaks` assumes away a program word it does not decode. A word ZisK reserves
+  decodes to `.reserved`; on it, as on `ebreak` (`Inst.halts`), ZisK's run halts, whatever RISC-V
   does (`step_halt`): no accepted proof gets there.
 - **Status**: verified (`transpilers/riscv/Cargo.toml`, features; `riscv_decoder.rs`,
   `riscv_interpreter.rs`; `riscv2zisk_context.rs`, `Reserved => halt_with_error`).

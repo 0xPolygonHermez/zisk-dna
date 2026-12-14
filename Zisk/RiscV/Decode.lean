@@ -154,13 +154,11 @@ inductive Inst
   | lui | auipc | jal | jalr | fence | ecall | ebreak
   /-- A word ZisK reserves: no instruction, which the transpiler makes a halt. -/
   | reserved
-  /-- A word that starts with a 16-bit instruction (C is off), `0x00000000` or `0xFFFFFFFF`: a 2-byte halt. -/
-  | cHalt
   deriving DecidableEq, Repr
 
 /-- The instruction is one the transpiler makes a halt. -/
 def Inst.halts : Inst → Bool
-  | .ebreak | .reserved | .cHalt => true
+  | .ebreak | .reserved => true
   | _ => false
 
 /-! ## Decoding -/
@@ -273,8 +271,9 @@ def decode (w : ℕ) : Option Inst :=
     | _ => none
   -- the floats' opcodes: not described here
   | 7 | 39 | 67 | 71 | 75 | 79 | 83 => none
-  -- a 16-bit instruction, or `0xFFFFFFFF`; else no opcode ZisK knows
-  | _ => if opcode w % 4 ≠ 3 ∨ w = 0xFFFFFFFF then some .cHalt else some .reserved
+  -- a word that starts with a 16-bit instruction, or of no opcode ZisK knows
+  -- (the all-ones word `0xFFFFFFFF` is among them)
+  | _ => some .reserved
 
 /-- A word that decodes to a register-register operation is of `OP`, by `decodeOp`, or of `OP-32`,
 by `decodeOp32` and not `zext.h`. -/

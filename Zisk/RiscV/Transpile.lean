@@ -87,9 +87,6 @@ def hint : Instr := mk OP_FLAG (regA (rs1 w)) (.imm (u64 (immI w))) .none 4 4
 /-- An error: a `halt`, which ends the run as failed. -/
 def halt : Instr := mk OP_HALT (.imm 0) (.imm 0) .none 4 4
 
-/-- An error at a 2-byte instruction: a `halt`, which ends the run as failed. -/
-def cHalt : Instr := mk OP_HALT (.imm 0) (.imm 0) .none 2 2
-
 /-- A conditional branch. -/
 def branchOp (op : ℕ) (neg : Bool) : Instr :=
   if neg then mk op (regA (rs1 w)) (regB (rs2 w)) .none 4 (immB w)
@@ -207,7 +204,6 @@ def translate (w pc ia : ℕ) : Inst → List (ℕ × Instr)
   | .ecall => [(pc, ecall)]
   | .ebreak => [(pc, halt)]
   | .reserved => [(pc, halt)]
-  | .cHalt => [(pc, cHalt)]
 
 /-- The transpiler on the word `w` at `pc`: the ZisK instructions of what it decodes to, or `none`
 for a word this spec does not describe. -/
@@ -328,11 +324,6 @@ lemma halt_valid : halt.Valid :=
   mk_valid (.inl (by decide)) (SrcA.valid_imm (by decide)) (SrcB.valid_imm (by decide)) trivial
     (by simp)
 
-/-- A halt at a 2-byte instruction is valid. -/
-lemma cHalt_valid : cHalt.Valid :=
-  mk_valid (.inl (by decide)) (SrcA.valid_imm (by decide)) (SrcB.valid_imm (by decide)) trivial
-    (by simp)
-
 /-- A conditional branch is valid. -/
 lemma branchOp_valid {op : ℕ} (hop : op ∈ instructionOps) (neg : Bool) :
     (branchOp w op neg).Valid := by
@@ -418,6 +409,5 @@ theorem translate_valid (w pc ia : ℕ) (inst : Inst) :
   | fence => simpa [translate] using nop_valid
   | ecall => simpa [translate] using ecall_valid
   | ebreak | reserved => simpa [translate] using halt_valid
-  | cHalt => simpa [translate] using cHalt_valid
 
 end Zisk.RiscV
