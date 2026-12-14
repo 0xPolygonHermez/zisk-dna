@@ -13,7 +13,7 @@ integer, it is our decoder's (`sailImmJ_toInt`, `sailImmB_toInt`).
 
 A jump goes through `jump_to`: with C off, as on ZisK, a target with bit 1 set traps, and any other
 target becomes the next pc. The lemmas here are for targets that are multiples of 4
-(`access_of_mod_four`), the jumps that retire. A branch not taken retires without a jump, wherever
+(`access_low_of_mod_four`), the jumps that retire. A branch not taken retires without a jump, wherever
 its target is.
 -/
 
@@ -161,16 +161,6 @@ theorem sail_decode_branch (op : BOp) (w : BitVec 32) (h : decode w.toNat = some
 
 /-- A multiple of 4, as an integer, is one as a natural number. -/
 lemma toNat_mod_four {x : ℤ} (h : x % 4 = 0) : x.toNat % 4 = 0 := by omega
-
-/-- A multiple of 4 has its bits 0 and 1 clear. -/
-lemma access_of_mod_four (x : BitVec 64) (h : x.toNat % 4 = 0) :
-    BitVec.access x 0 = 0#1 ∧ BitVec.access x 1 = 0#1 := by
-  have h0 : x.toNat.testBit 0 = false := by
-    rw [Nat.testBit_eq_decide_div_mod_eq]; simp; omega
-  have h1 : x.toNat.testBit 1 = false := by
-    rw [Nat.testBit_eq_decide_div_mod_eq]; simp; omega
-  simp only [BitVec.access]
-  constructor <;> simp [BitVec.getElem_eq_testBit_toNat, h0, h1]
 
 /-- A value plus a sign-extended offset, without wrapping around: the sum, as integers. -/
 lemma add_sign_extend_toNat {n : ℕ} (x : BitVec 64) (y : BitVec n) (hn : n ≤ 64)

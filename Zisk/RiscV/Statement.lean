@@ -8,8 +8,9 @@ import Zisk.Programs.Run
 **Work in progress: every proof here is `sorry`, and this module is not imported by `Zisk`.** The
 definitions it is stated with are in `Zisk/RiscV/Relation.lean`; what is proved so far, the start
 (`start_exists`, `start_related`), the register operations (`step_related_reg`), `jal` and the
-branches to aligned targets (`step_related_jal`, `step_related_branch`), and the halts
-(`step_halt`), is in `Zisk/RiscV/Simulation.lean`.
+branches to aligned targets (`step_related_jal`, `step_related_branch`), the loads and the stores
+(`step_related_load`, `step_related_store`), and the halts (`step_halt`), is in
+`Zisk/RiscV/Simulation.lean`.
 
 The end-to-end theorem (`riscv_run`): if the verifier accepts a proof for the ZisK program the
 transpiler makes of a RISC-V program `P`, then `P`, run as RISC-V (`Zisk.RiscV.run`, the machine of
@@ -42,9 +43,10 @@ failed, and must have exited with code 0.
 
 What is not in the statement yet:
 
-* **That ZisK's accesses stay in its regions.** `step_failure` matches a RISC-V access fault with a
-  ZisK access outside the regions, which ZisK's AIRs make unprovable, but `ziskSystem_run` does not
-  say so yet: it is the hypothesis `InRegionsUntil` of `riscv_run`, to be proved from the AIRs.
+* **That ZisK's accesses stay in its regions, and its writes in its RAM.** `step_failure` matches a
+  RISC-V access fault with a ZisK access outside the regions, or a write outside the RAM, which
+  ZisK's AIRs make unprovable (the ROM's and the input's are read-only), but `ziskSystem_run` does
+  not say so yet: it is the hypothesis `InRegionsUntil` of `riscv_run`, to be proved from the AIRs.
 -/
 
 open PilLean
@@ -54,17 +56,19 @@ namespace Zisk.RiscV
 variable {p : ℕ} [Fact p.Prime]
 
 /-- A step of the machine that goes on is matched by the steps of ZisK's run its transpilation
-takes, one or two, and the states stay related. -/
+takes, one or two, and the states stay related. ZisK's accesses being in its regions is what makes a
+load's or a store's address, a sum of integers for ZisK, RISC-V's, a sum modulo `2⁶⁴`. -/
 theorem step_related (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState) (t : ℕ)
     (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
-    (hok : ¬ Breaks P s) (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
+    (hok : ¬ Breaks P s) (hregions : InRegionsUntil (p := p) prog input zfree (t + 2))
+    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
     ∃ k, 1 ≤ k ∧ k ≤ 2 ∧ Related s' (State.run (p := p) prog input zfree (t + k)) ∧
       RvInv P s' := by
   sorry
 
 /-- A step of the machine that fails is matched by a step of ZisK's run that halts, or that
-accesses memory outside its regions. -/
+accesses memory outside its regions, or writes outside its RAM. -/
 theorem step_failure (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState) (t : ℕ)
     (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)

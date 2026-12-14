@@ -60,6 +60,9 @@ def InRegions (a : ℕ) : Prop :=
   (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE) ∨
     (ROM_ADDR ≤ a ∧ a < ROM_ADDR + ROM_SIZE) ∨ (RAM_ADDR ≤ a ∧ a < RAM_ADDR + RAM_WINDOW_SIZE)
 
+/-- Whether the byte at `a` is in ZisK's RAM, the one region it writes. -/
+def InRam (a : ℕ) : Prop := RAM_ADDR ≤ a ∧ a < RAM_ADDR + RAM_WINDOW_SIZE
+
 /-- Whether the byte at `a` is in ZisK's system area. -/
 def InSystemArea (a : ℕ) : Prop := SYS_ADDR ≤ a ∧ a < OUTPUT_ADDR
 
@@ -128,21 +131,31 @@ def PublishesFrom {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ �
     ∀ i < NUM_PUBLIC_OUTPUTS, ∃ j < k, WritesOutput (p := p) prog input free (t + j) i
       (loadN (State.run (p := p) prog input free t).mem (OUTPUT_ADDR + 8 * i) 8)
 
+/-- The memory writes of the ZisK instruction `ins` from the state `z`, with the free values `f`,
+each as its address and its width: none, or its store. -/
+def zStores {p : ℕ} (ins : Instr) (z : State p) (f : ℕ × ℕ) : List (ℕ × ℕ) :=
+  let a := ins.srcA z.c (withFree z.mem f.1) z.regs
+  if ins.storeMem then [(ins.storeOffset, 8)]
+    else if ins.storeInd then [(indAddr a ins.storeIndOffset, ins.indWidth)] else []
+
 /-- The memory accesses of the ZisK instruction `ins` from the state `z`, with the free values `f`,
-each as its address and its width. -/
+each as its address and its width: its reads, then its store. -/
 def zAccesses {p : ℕ} (ins : Instr) (z : State p) (f : ℕ × ℕ) : List (ℕ × ℕ) :=
   let a := ins.srcA z.c (withFree z.mem f.1) z.regs
   (if !ins.aSrcImm && ins.aSrcMem then [(ins.aImm, 8)] else []) ++
   (if !ins.bSrcImm && ins.bSrcMem then [(ins.bImm, 8)] else []) ++
   (if !ins.bSrcImm && !ins.bSrcMem && !ins.bSrcReg && ins.bSrcInd then
     [(indAddr a ins.bIndOffset, ins.indWidth)] else []) ++
-  (if ins.storeMem then [(ins.storeOffset, 8)]
-    else if ins.storeInd then [(indAddr a ins.storeIndOffset, ins.indWidth)] else [])
+  zStores ins z f
 
-/-- ZisK's run of `prog` accesses no memory outside its regions in its first `n` steps. -/
+/-- ZisK's run of `prog`, in its first `n` steps, accesses no memory outside its regions, and writes
+none outside its RAM: the ROM and the input are read-only. -/
 def InRegionsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
-  ∀ k < n, ∀ e ∈ zAccesses (prog.at (State.run (p := p) prog input free k).pc)
-    (State.run (p := p) prog input free k) (free k), ∀ i < e.2, InRegions (e.1 + i)
+  ∀ k < n,
+    (∀ e ∈ zAccesses (prog.at (State.run (p := p) prog input free k).pc)
+      (State.run (p := p) prog input free k) (free k), ∀ i < e.2, InRegions (e.1 + i)) ∧
+    (∀ e ∈ zStores (prog.at (State.run (p := p) prog input free k).pc)
+      (State.run (p := p) prog input free k) (free k), ∀ i < e.2, InRam (e.1 + i))
 
 /-! ## The Lemmas -/
 

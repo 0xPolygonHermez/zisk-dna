@@ -2,6 +2,7 @@ import Zisk.RiscV.Relation
 import Zisk.RiscV.Alu
 import Zisk.RiscV.Sail.DecodeReg
 import Zisk.RiscV.Sail.Start
+import Zisk.RiscV.Sail.Access
 
 /-!
 # The Simulation, Instruction by Instruction
@@ -16,8 +17,9 @@ The simulation starts once ZisK's BIOS has jumped to the program (`start_related
 On the RISC-V side, a step is Sail's RISC-V step (`interpret_try_step`): the word at the pc, decoded by
 the model (`sail_decode_reg`) and executed by it (`interpret_execute_sailR`). On ZisK's, it is the
 transpiled instruction, run by ZisK's machine (`State.step`). The values agree because ZisK's
-operations are RISC-V's (`opResult_sailRFun`), and the pcs because ZisK takes a branch when
-RISC-V does (`branch_flag`).
+operations are RISC-V's (`opResult_sailRFun`), the pcs because ZisK takes a branch when
+RISC-V does (`branch_flag`), and memory because a load or a store accesses the same bytes on both
+sides (`loadN_withFree_eq`, `writeBytes_toNat_eq`).
 -/
 
 open PilLean LeanRV64D LeanRV64D.Functions Sail Sail.ArchSem
@@ -166,6 +168,45 @@ lemma State.step_jal (prog : Program) (f : ℕ × ℕ) (z : State p) (w : ℕ)
   -- the registers: `rd`, unless `x0`, to the return address
   · split <;> simp [mk, Instr.storeRegs, Instr.storeValue]
     rw [show ((z.pc.val : ℤ) + 4).toNat = z.pc.val + 4 by omega]
+
+/-- A step of ZisK's run on the transpilation of a load (`loadOp`): the pc 4 bytes on, memory as it
+was, and `rd`, if not `x0`, set to the operation's result on what it reads, `width` bytes from
+`rs1` plus the offset. -/
+lemma State.step_loadOp (prog : Program) (f : ℕ × ℕ) (z : State p) (w op width : ℕ)
+    (hat : prog.at z.pc = loadOp w op width) :
+    (State.step prog f z).pc = z.pc + 4 ∧ (State.step prog f z).mem = z.mem ∧
+    (State.step prog f z).regs = if rd w = 0 then z.regs else
+      Function.update z.regs (rd w) ((loadOp w op width).result (regVal z.regs (rs1 w))
+        (loadN (withFree z.mem f.2) (indAddr (regVal z.regs (rs1 w)) (immI w)) width)) := by
+  unfold State.step
+  simp only [hat]
+  refine ⟨?_, ?_, ?_⟩
+  -- the pc: no jump
+  · simp [nextPc, loadOp, mk]
+  -- memory: no store to it
+  · simp only [loadOp, regDst]
+    split <;> simp [mk, Instr.store]
+  -- the registers: `rd`, unless `x0`, from what it reads
+  · simp only [loadOp, regA, regDst, regVal]
+    split <;> split <;> simp_all [mk, Instr.storeRegs, Instr.storeValue, Instr.srcA, Instr.srcB]
+
+/-- A step of ZisK's run on the transpilation of a store (`storeOp`): the pc 4 bytes on, the
+registers as they were, and memory with `rs2`'s low `width` bytes written from `rs1` plus the
+offset. -/
+lemma State.step_storeOp (prog : Program) (f : ℕ × ℕ) (z : State p) (w width : ℕ)
+    (hat : prog.at z.pc = storeOp w width) :
+    (State.step prog f z).pc = z.pc + 4 ∧
+    (State.step prog f z).mem = storeN z.mem (indAddr (regVal z.regs (rs1 w)) (immS w))
+      (regVal z.regs (rs2 w)) width ∧
+    (State.step prog f z).regs = z.regs := by
+  unfold State.step
+  simp only [hat]
+  refine ⟨?_, ?_, ?_⟩
+  · simp [nextPc, storeOp, mk, Instr.flag, OP_COPYB, mainOps]
+  · simp only [storeOp, regA, regB, regVal]
+    split <;> split <;> simp_all [mk, Instr.store, Instr.storeValue, Instr.result, Instr.srcA,
+      Instr.srcB, OP_COPYB, mainOps, OP_FLAG]
+  · simp [storeOp, mk, Instr.storeRegs]
 end
 
 /-! ## The Register Operations -/
@@ -347,7 +388,7 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
   generalize htarget : s.regs .PC + sign_extend (m := 64) (sailImmJ s.word) = target at htgt
   have h4 : target.toNat % 4 = 0 := by
     rw [htgt]; exact toNat_mod_four halign
-  obtain ⟨h0, h1⟩ := access_of_mod_four target h4
+  obtain ⟨h0, h1⟩ := access_low_of_mod_four target h4
   -- the model's step: the word decodes to `jal`, which jumps and writes `x rd`
   have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
     rw [hword]; unfold opcode bits at h111; unfold bits; omega)
@@ -490,7 +531,7 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
     (by
       rw [ht1x, ht1x, hrs1, hrs2, hTpc, htarget]
       intro hb
-      exact access_of_mod_four target (by rw [htgt]; exact toNat_mod_four (halign hb)))
+      exact access_low_of_mod_four target (by rw [htgt]; exact toNat_mod_four (halign hb)))
   rw [ht1x, ht1x, hrs1, hrs2, hTpc, htarget] at hexec
   -- the next pc: the target if the branch is taken, 4 bytes on otherwise
   generalize hb : btaken op.sail (s.x (rs1 w)) (s.x (rs2 w)) = b at hexec halign
@@ -580,6 +621,506 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
   -- the ROM: as it was
   · intro a h1 h2
     rw [RvState.endStep_mem]
+    exact hinv.rom a h1 h2
+
+/-! ## Loads and Stores
+
+A load or a store accesses the bytes from `rs1` plus an offset. ZisK adds them as integers
+(`indAddr`), RISC-V modulo `2⁶⁴`; they agree because ZisK's access is in its regions
+(`indAddr_of_inRegions`), the hypothesis `InRegionsUntil` of the end-to-end theorem. The access is
+then inside one region, where the model finds it (`matching_pma_region_of_inRegions`), and it reads,
+or writes, the same bytes on both sides, but the free input, which ZisK's load sees in the step's
+free value (`loadN_withFree_eq`).
+
+`mstatus.MPRV` and pointer masking are assumed off: they are from the start, but the machine's
+invariant does not hold it yet.
+-/
+
+/-- ZisK's sign extension of an 8-, 16- or 32-bit value is Sail's. -/
+lemma sextBits_eq {n : ℕ} (hn : n = 8 ∨ n = 16 ∨ n = 32) (v : BitVec n) :
+    sextBits n v.toNat = (sign_extend (m := 64) v).toNat := by
+  simp only [sign_extend, Sail.BitVec.signExtend, sextBits]
+  rw [BitVec.toNat_signExtend, BitVec.toNat_setWidth, BitVec.msb_eq_decide]
+  have := v.isLt
+  rcases hn with rfl | rfl | rfl <;>
+  · rw [Nat.mod_eq_of_lt (by omega)]
+    split <;> simp only [decide_eq_true_eq] <;> split <;> omega
+
+/-- ZisK's result of a load is RISC-V's: what it reads, extended to 64 bits, with its sign or
+with zeros. -/
+lemma loadOp_result (w : ℕ) (op : LOp) (a : ℕ) (v : BitVec (8 * op.sail.2)) :
+    (loadOp w op.zop.1 op.zop.2).result a v.toNat = (extend_value op.sail.1 v).toNat := by
+  have hr : ∀ op' width', (loadOp w op' width').result a v.toNat =
+      if op' ∉ mainOps then opResult op' a v.toNat else if op' = OP_FLAG then 0 else v.toNat := by
+    intro op' width'
+    simp [loadOp, mk, Instr.result]
+  rw [hr]
+  cases op
+  -- the signed loads: ZisK's sign extensions
+  case lb | lh | lw =>
+    rw [ite_eq_left (by decide), (opResult_of_ext (by decide)).1]
+    simp (config := {decide := true}) only [LOp.sail, extend_value, extResult, ↓reduceIte]
+    exact sextBits_eq (by decide) _
+  -- `ld`: a copy of all 64 bits
+  case ld =>
+    rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+    dsimp only [LOp.sail, Nat.reduceMul] at v ⊢
+    simp [extend_value, sign_extend, Sail.BitVec.signExtend]
+  -- the unsigned loads: a copy, extended with zeros
+  all_goals
+    rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+    dsimp only [LOp.sail, Nat.reduceMul] at v ⊢
+    have := v.isLt
+    simp only [extend_value, zero_extend, Sail.BitVec.zeroExtend, ↓reduceIte,
+      BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth]
+    omega
+
+/-- Storing the low `w` bytes of `v` stores those of `v` mod `256 ^ w`. -/
+lemma storeN_mod (mem : ℕ → ℕ) (a v w : ℕ) : storeN mem a (v % 256 ^ w) w = storeN mem a v w := by
+  funext x
+  unfold storeN
+  split
+  · rename_i h
+    obtain ⟨k, rfl⟩ : ∃ k, x = a + k := ⟨x - a, by omega⟩
+    rw [Nat.add_sub_cancel_left, show w = k + (w - k) by omega, pow_add,
+      Nat.mod_mul_right_div_self, Nat.mod_mod_of_dvd _ (dvd_pow_self 256 (by omega))]
+  · rfl
+
+/-- The word ZisK stores at `a` is read back, mod `2⁶⁴`. -/
+lemma load8_store8_mod (mem : ℕ → ℕ) (a v : ℕ) : load8 (store8 mem a v) a = v % 2 ^ 64 := by
+  rw [store8, ← storeN_mod, ← store8, show (256 : ℕ) ^ 8 = 2 ^ 64 by norm_num,
+    load8_store8_self _ _ (Nat.mod_lt _ (by norm_num))]
+
+/-- What ZisK's load reads, from memory with the step's free value, is what the model's does: the
+free input for the 8-byte read of it, and otherwise the bytes of memory, where the two agree. -/
+lemma loadN_withFree_eq (zmem : ℕ → ℕ) (smem : ℕ → BitVec 8) (v A width : ℕ)
+    (hmem : ∀ i < width, (smem (A + i)).toNat = zmem (A + i))
+    (hpart : ¬ PartlyFreeInput A width) :
+    loadN (withFree zmem v) A width = (loadValue (BitVec.ofNat 64 v) smem A width).toNat := by
+  unfold loadValue
+  split
+  -- the 8 bytes of the free input: the free value
+  · rename_i h
+    obtain ⟨rfl, rfl⟩ := h
+    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ dvd_rfl]
+    exact load8_store8_mod _ _ _
+  -- no byte of the free input: memory
+  · rename_i h
+    have hno : ∀ i < width, ¬ (FREE_INPUT_ADDR ≤ A + i ∧ A + i < FREE_INPUT_ADDR + 8) :=
+      fun i hi hin => hpart ⟨⟨i, hi, hin⟩, h⟩
+    rw [readBytes_toNat]
+    unfold loadN
+    refine Finset.sum_congr rfl fun i hi => ?_
+    have := Finset.mem_range.1 hi
+    rw [withFree, store8, storeN, ite_eq_right (hno i this), hmem i this]
+
+/-- A byte the model's store writes is the byte ZisK's writes, where the two memories agree. -/
+lemma writeBytes_toNat_eq (smem : ℕ → BitVec 8) (zmem : ℕ → ℕ) (A width : ℕ) (x : BitVec 64)
+    (b : ℕ) (hb : (smem b).toNat = zmem b) :
+    (writeBytes smem A width (x.setWidth (8 * width)) b).toNat = storeN zmem A x.toNat width b := by
+  unfold writeBytes storeN
+  split
+  · rename_i h
+    rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth]
+    obtain ⟨k, rfl⟩ : ∃ k, b = A + k := ⟨b - A, by omega⟩
+    rw [Nat.add_sub_cancel_left, show 8 * width = 8 * (k + (width - k)) by omega, pow_mul,
+      show (2 : ℕ) ^ 8 = 256 by norm_num, pow_add, Nat.mod_mul_right_div_self,
+      Nat.mod_mod_of_dvd _ (dvd_pow_self 256 (by omega))]
+  · exact hb
+
+/-- An access of 1 to 8 bytes, each in one of ZisK's regions, is inside one region: the one the
+model finds. -/
+lemma matching_pma_region_of_inRegions (a : BitVec 64) (width : ℕ) (hw : 1 ≤ width ∧ width ≤ 8)
+    (h : ∀ i < width, InRegions (a.toNat + i)) :
+    ∃ base size mt wr ex, matching_pma_region ziskRegions (.Physaddr a) width =
+      some (pmaRegion base size mt wr ex) := by
+  have h0 := h 0 (by omega)
+  have h1 := h (width - 1) (by omega)
+  unfold InRegions at h0 h1
+  unfold INPUT_ADDR INPUT_WINDOW_SIZE ROM_ADDR ROM_SIZE RAM_ADDR RAM_WINDOW_SIZE at h0 h1
+  rcases h0 with h0 | h0 | h0
+  · exact ⟨_, _, _, _, _, matching_pma_region_input a width hw (by
+      unfold INPUT_ADDR INPUT_WINDOW_SIZE; omega)⟩
+  · exact ⟨_, _, _, _, _, matching_pma_region_rom_data a width hw (by
+      unfold ROM_ADDR ROM_SIZE; omega)⟩
+  · exact ⟨_, _, _, _, _, matching_pma_region_ram a width hw (by
+      unfold RAM_ADDR RAM_WINDOW_SIZE; omega)⟩
+
+/-- An indirect access whose bytes are in ZisK's regions does not wrap: `a + offset` is between 0
+and `2⁶⁴`, and is the access's address. -/
+lemma indAddr_of_inRegions (a : ℕ) (offset : ℤ) (width : ℕ) (hw : 1 ≤ width)
+    (h : ∀ i < width, InRegions (indAddr a offset + i)) :
+    0 ≤ (a : ℤ) + offset ∧ (a : ℤ) + offset + width < 2 ^ 64 ∧
+      indAddr a offset = ((a : ℤ) + offset).toNat := by
+  have h0 := h 0 (by omega)
+  have h1 := h (width - 1) (by omega)
+  unfold InRegions at h0 h1
+  unfold INPUT_ADDR INPUT_WINDOW_SIZE ROM_ADDR ROM_SIZE RAM_ADDR RAM_WINDOW_SIZE at h0 h1
+  unfold indAddr at h0 h1 ⊢
+  omega
+
+/-- The memory accesses of ZisK's load: its `width` bytes from `rs1` plus the offset. -/
+lemma zAccesses_loadOp (z : State p) (f : ℕ × ℕ) (w op width : ℕ) :
+    zAccesses (loadOp w op width) z f = [(indAddr (regVal z.regs (rs1 w)) (immI w), width)] := by
+  unfold zAccesses zStores
+  simp only [loadOp, regA, regDst, regVal]
+  split <;> split <;> simp_all [mk, Instr.srcA]
+
+/-- The memory accesses of ZisK's store: its `width` bytes from `rs1` plus the offset. -/
+lemma zAccesses_storeOp (z : State p) (f : ℕ × ℕ) (w width : ℕ) :
+    zAccesses (storeOp w width) z f = [(indAddr (regVal z.regs (rs1 w)) (immS w), width)] := by
+  unfold zAccesses zStores
+  simp only [storeOp, regA, regB, regVal]
+  split <;> split <;> simp_all [mk, Instr.srcA]
+
+/-- The memory write of ZisK's store: its `width` bytes from `rs1` plus the offset. -/
+lemma zStores_storeOp (z : State p) (f : ℕ × ℕ) (w width : ℕ) :
+    zStores (storeOp w width) z f = [(indAddr (regVal z.regs (rs1 w)) (immS w), width)] := by
+  unfold zStores
+  simp only [storeOp, regA, regB, regVal]
+  split <;> split <;> simp_all [mk, Instr.srcA]
+
+/-! ### The Loads -/
+
+/-- The width of a load is the same for ZisK and the model. -/
+lemma LOp.zop_width_eq (op : LOp) : op.zop.2 = op.sail.2 := by
+  cases op <;> rfl
+
+/-- **The simulation of the loads**. A step of the machine on a word of `P` that decodes to a load
+is matched by one step of ZisK's run on its transpilation, if that step accesses only ZisK's
+regions: the states stay related, and the machine keeps its invariant. -/
+theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Translates P prog)
+    (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
+    (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
+    (hmprv : _get_Mstatus_MPRV (s.regs .mstatus) = 0#1)
+    (hpmm : _get_Seccfg_PMM (s.regs .mseccfg) = 0#2)
+    (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.load op))
+    (hok : ¬ Breaks P s) (hregions : InRegionsUntil (p := p) prog input zfree (t + 1))
+    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
+    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+  obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
+  have hzs := op.zop_width_eq
+  have hw := hzs ▸ op.zop_width
+  -- the word at the pc is `P`'s
+  have hword := hinv.word hcode
+  have h3 := (decode_eq_load hdecode).1
+  have hr := hinv.ready
+  have hrs1 : (s.word.extractLsb 19 15).toNat = rs1 w := by rw [extractLsb_toNat, hword]; rfl
+  have hrd : (s.word.extractLsb 11 7).toNat = rd w := by rw [extractLsb_toNat, hword]; rfl
+  -- ZisK's step: the transpiled load
+  have hp' : NeZero p := ⟨by omega⟩
+  have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
+    rw [hrel.pc, ZMod.natCast_zmod_val]
+  have hat : prog.at (State.run (p := p) prog input zfree t).pc = loadOp w op.zop.1 op.zop.2 := by
+    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
+    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
+    subst htl
+    rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
+    exact hl ((s.regs .PC).toNat, loadOp w op.zop.1 op.zop.2) (by simp [translate])
+  -- the operands: ZisK's registers are the machine's, and `x0` is 0
+  have hval : ∀ r, r < 32 →
+      regVal (State.run (p := p) prog input zfree t).regs r = (s.x r).toNat := by
+    intro r hr32
+    unfold regVal
+    split
+    · subst_vars; rfl
+    · exact (hrel.regs r (by omega) hr32).symm
+  have hval1 := hval (rs1 w) (Nat.mod_lt _ (by decide))
+  -- the address: ZisK's access is in its regions, so it does not wrap
+  have hacc := (hregions t (by omega)).1 _
+    (by rw [hat, zAccesses_loadOp]; exact List.mem_singleton_self _)
+  simp only [hval1] at hacc
+  obtain ⟨hA0, hA1, hA⟩ := indAddr_of_inRegions _ _ _ (by rw [hzs]; omega) hacc
+  generalize hAdef : indAddr (s.x (rs1 w)).toNat (immI w) = A at hacc hA
+  have hI := sailImmI_toInt s.word
+  rw [hword] at hI
+  have hb0 : 0 ≤ ((s.x (rs1 w)).toNat : ℤ) + (s.word.extractLsb 31 20).toInt := by
+    rw [hI]; exact hA0
+  have hlt : ((s.x (rs1 w)).toNat : ℤ) + immI w < 2 ^ 64 :=
+    lt_of_le_of_lt (Int.le_add_of_nonneg_right (Int.natCast_nonneg _)) hA1
+  have hb1 : ((s.x (rs1 w)).toNat : ℤ) + (s.word.extractLsb 31 20).toInt < 2 ^ 64 := by
+    rw [hI]; exact hlt
+  have hsa : (s.x (rs1 w) + sign_extend (m := 64) (s.word.extractLsb 31 20)).toNat = A := by
+    rw [add_sign_extend_toNat _ _ (by norm_num) hb0 hb1, hI, hA]
+  have hfitA : A + op.sail.2 ≤ 2 ^ 64 := by
+    have h : ((A + op.zop.2 : ℕ) : ℤ) < 2 ^ 64 := by
+      rw [Nat.cast_add, hA, Int.toNat_of_nonneg hA0]; exact hA1
+    rw [← hzs]; exact_mod_cast h.le
+  -- the region the model finds it in
+  obtain ⟨base, size, mt, wr, ex, hm⟩ := matching_pma_region_of_inRegions
+    (s.x (rs1 w) + sign_extend (m := 64) (s.word.extractLsb 31 20)) op.sail.2
+    (by omega) (by rw [hsa, ← hzs]; exact hacc)
+  -- what the theorem assumes: the load touches no system area, and reads the free input whole
+  have hmacc : memAccess s w = some (A, op.zop.2) := by
+    simp only [memAccess, hdecode, ← hAdef, indAddr, u64]
+    rw [Int.emod_eq_of_lt hA0 hlt]
+  have hsys : ¬ TouchesSystemArea A op.zop.2 := fun h =>
+    hok (Or.inr (Or.inr (Or.inr ⟨w, A, op.zop.2, hcode, hmacc, Or.inl h⟩)))
+  have hpart : ¬ PartlyFreeInput A op.zop.2 := fun h =>
+    hok (Or.inr (Or.inr (Or.inr ⟨w, A, op.zop.2, hcode, hmacc, Or.inr h⟩)))
+  -- the model's step: the word decodes to the load, which writes `x rd`
+  have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
+    rw [hword]; unfold opcode bits at h3; unfold bits; omega)
+  have hdec := sail_decode_load (fi := fiOf zfree t) (pick := pick) op s.word (hword ▸ hdecode)
+    s.beginStep
+  have hT : ∀ r, r ≠ .nextPC → r ≠ .minstret_increment →
+      (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).regs r = s.regs r :=
+    fun r h2 h3 => Eq.trans (RvState.set_regs_ne s.beginStep .nextPC r _ h2)
+      (RvState.beginStep_regs s r h3)
+  have ht1x : ∀ j, (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).x j = s.x j := by
+    intro j
+    rw [RvState.x_set _ _ _ (by decide)]
+    exact RvState.x_set _ _ _ (by decide) j
+  have hexec := interpret_execute_load (fi := fiOf zfree t) (pick := pick) base size mt wr ex
+    (s.word.extractLsb 31 20) (s.word.extractLsb 19 15) (s.word.extractLsb 11 7) op.sail.1
+    op.sail.2 (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)) hw
+    ((hT _ (by decide) (by decide)).trans hr.priv)
+    (by rw [hT _ (by decide) (by decide)]; exact hmprv)
+    (by rw [hT _ (by decide) (by decide)]; exact hpmm)
+    ((hT _ (by decide) (by decide)).trans hr.regions)
+    ((hT _ (by decide) (by decide)).trans hr.htif)
+    (by rw [ht1x, hrs1]; exact hm) (by rw [ht1x, hrs1, hsa]; exact hfitA)
+  rw [ht1x, hrs1, hrd, hsa] at hexec
+  generalize hv : extend_value op.sail.1 (loadValue (fiOf zfree t)
+    (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).mem A op.sail.2) = v at hexec
+  have hs'' : ∀ (i : ℕ) (v : BitVec 64) (r : Register), ¬ IsXReg r → r ≠ .nextPC →
+      r ≠ .minstret_increment →
+      ((s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).setX i v).regs r = s.regs r :=
+    fun i v r h1 h2 h3 => Eq.trans (RvState.setX_regs _ i v r h1) (hT r h2 h3)
+  have htry := interpret_try_step (fi := fiOf zfree t) (pick := pick) s _ hr ⟨hlo, hhi⟩
+    hal hrvc _ hdec hexec ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.active)
+    ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.triggers)
+  -- our machine's step: not a return to the BIOS, not the exit call
+  have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
+    unfold ROM_ADDR ROM_SIZE at hhi
+    simp [BitVec.addInt]
+    omega
+  have hra : s.regs .PC ≠ RA0 := by
+    intro h; rw [h] at hlo
+    simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
+  have hecall : s.word ≠ ECALL := by
+    intro h; rw [h] at hword; subst hword
+    simp [ECALL, opcode, bits] at h3
+  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  -- the state the load leaves
+  have hnext := hs'' (rd w) v
+  generalize hS : (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).setX (rd w) v = s2
+    at hs' hnext
+  subst hs'
+  have hnpc : s2.regs .nextPC = BitVec.addInt (s.regs .PC) 4 := by
+    rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
+    exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
+  have hready : s2.Ready := by
+    rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
+  -- ZisK's step, and the value it reads: the model's
+  obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_loadOp prog (zfree t) _ w _ _ hat
+  rw [hval1, hAdef] at hzregs
+  have hread : loadN (withFree (State.run (p := p) prog input zfree t).mem (zfree t).2) A
+      op.zop.2 = (loadValue (fiOf zfree t) s.mem A op.sail.2).toNat := by
+    rw [hzs]
+    refine loadN_withFree_eq _ _ _ _ _ (fun i hi => ?_) (hzs ▸ hpart)
+    exact hrel.mem _ (hacc i (hzs ▸ hi)) (fun h => hsys ⟨i, hzs ▸ hi, h⟩)
+  have hrun : State.run (p := p) prog input zfree (t + 1) =
+    State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
+  rw [hrun]
+  have hrdl : rd w < 32 := Nat.mod_lt _ (by decide)
+  refine ⟨⟨?_, ?_, ?_⟩, ⟨hready.endStep, ?_, ?_⟩⟩
+  -- the pc: 4 bytes on
+  · have hpcp : (s.regs .PC).toNat + 4 < p := by
+      unfold ROM_ADDR ROM_SIZE at hhi; omega
+    rw [RvState.endStep_pc, hnpc, hpc4, hzpc', hzpc]
+    rw [show ((s.regs .PC).toNat : ZMod p) + 4 = (((s.regs .PC).toNat + 4 : ℕ) : ZMod p) by
+      push_cast; rfl]
+    rw [ZMod.val_natCast, Nat.mod_eq_of_lt hpcp]
+  -- the registers: `rd` the value read, extended; the others as they were
+  · intro j hj1 hj32
+    rw [RvState.endStep_x, ← hS, hzregs]
+    by_cases h0 : rd w = 0
+    · rw [h0, RvState.setX_zero, ite_eq_left rfl, ht1x]
+      exact hrel.regs j hj1 hj32
+    · rw [RvState.x_setX _ _ _ _ ⟨Nat.one_le_iff_ne_zero.2 h0, hrdl⟩ ⟨hj1, hj32⟩, ite_eq_right h0]
+      by_cases hj : j = rd w
+      · subst hj
+        rw [ite_eq_left rfl, Function.update_self, hread, loadOp_result, ← hv]
+        rfl
+      · rw [ite_eq_right hj, Function.update_of_ne hj, ht1x]
+        exact hrel.regs j hj1 hj32
+  -- memory: as it was
+  · intro a ha hsys'
+    rw [RvState.endStep_mem, hmem, hzmem]
+    exact hrel.mem a ha hsys'
+  -- `mtvec`: as it was
+  · rw [RvState.endStep_regs _ _ (by decide), hnext _ (by decide) (by decide) (by decide)]
+    exact hinv.mtvec
+  -- the ROM: as it was
+  · intro a h1 h2
+    rw [RvState.endStep_mem, hmem]
+    exact hinv.rom a h1 h2
+
+/-! ### The Stores -/
+
+/-- Memory is not what a step needs of the state: a ready state is ready with any memory. -/
+lemma RvState.Ready.withMem {s : RvState} (h : s.Ready) (m : ℕ → BitVec 8) :
+    ({ s with mem := m } : RvState).Ready :=
+  ⟨h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM, h.misaB⟩
+
+/-- A store's bytes leave the bytes below them as they were. -/
+lemma writeBytes_of_lt (mem : ℕ → BitVec 8) (A width : ℕ) (v : BitVec (8 * width)) (b : ℕ)
+    (hb : b < A) : writeBytes mem A width v b = mem b := by
+  unfold writeBytes
+  rw [ite_eq_right_iff.mpr (fun h => absurd h (by omega))]
+
+/-- **The simulation of the stores**. A step of the machine on a word of `P` that decodes to a store
+is matched by one step of ZisK's run on its transpilation, if that step accesses only ZisK's
+regions, and writes only its RAM: the states stay related, and the machine keeps its invariant. -/
+theorem step_related_store (op : SOp) (P : RvProgram) (prog : Program) (htr : Translates P prog)
+    (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
+    (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
+    (hmprv : _get_Mstatus_MPRV (s.regs .mstatus) = 0#1)
+    (hpmm : _get_Seccfg_PMM (s.regs .mseccfg) = 0#2)
+    (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.store op))
+    (hregions : InRegionsUntil (p := p) prog input zfree (t + 1))
+    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
+    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+  obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
+  have hw := op.width_mem
+  -- the word at the pc is `P`'s
+  have hword := hinv.word hcode
+  have h35 := (decode_eq_store hdecode).1
+  have hr := hinv.ready
+  have hrs1 : (s.word.extractLsb 19 15).toNat = rs1 w := by rw [extractLsb_toNat, hword]; rfl
+  have hrs2 : (s.word.extractLsb 24 20).toNat = rs2 w := by rw [extractLsb_toNat, hword]; rfl
+  -- ZisK's step: the transpiled store
+  have hp' : NeZero p := ⟨by omega⟩
+  have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
+    rw [hrel.pc, ZMod.natCast_zmod_val]
+  have hat : prog.at (State.run (p := p) prog input zfree t).pc = storeOp w op.width := by
+    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
+    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
+    subst htl
+    rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
+    exact hl ((s.regs .PC).toNat, storeOp w op.width) (by simp [translate])
+  -- the operands: ZisK's registers are the machine's, and `x0` is 0
+  have hval : ∀ r, r < 32 →
+      regVal (State.run (p := p) prog input zfree t).regs r = (s.x r).toNat := by
+    intro r hr32
+    unfold regVal
+    split
+    · subst_vars; rfl
+    · exact (hrel.regs r (by omega) hr32).symm
+  have hval1 := hval (rs1 w) (Nat.mod_lt _ (by decide))
+  have hval2 := hval (rs2 w) (Nat.mod_lt _ (by decide))
+  -- the address: ZisK's access is in its regions, so it does not wrap; it is in the RAM
+  have hacc := (hregions t (by omega)).1 _
+    (by rw [hat, zAccesses_storeOp]; exact List.mem_singleton_self _)
+  have hin := (hregions t (by omega)).2 _
+    (by rw [hat, zStores_storeOp]; exact List.mem_singleton_self _)
+  simp only [hval1] at hacc hin
+  obtain ⟨hA0, hA1, hA⟩ := indAddr_of_inRegions _ _ _ (by omega) hacc
+  generalize hAdef : indAddr (s.x (rs1 w)).toNat (immS w) = A at hacc hin hA
+  have hlt : ((s.x (rs1 w)).toNat : ℤ) + immS w < 2 ^ 64 :=
+    lt_of_le_of_lt (Int.le_add_of_nonneg_right (Int.natCast_nonneg _)) hA1
+  have hIS := sailImmS_toInt s.word
+  rw [hword] at hIS
+  have hsa : (s.x (rs1 w) + sign_extend (m := 64)
+      (s.word.extractLsb 31 25 ++ s.word.extractLsb 11 7)).toNat = A := by
+    rw [add_sign_extend_toNat _ _ (by norm_num) (by rw [hIS]; exact hA0) (by rw [hIS]; exact hlt),
+      hIS, hA]
+  -- ZisK writes only its RAM
+  have hAram : RAM_ADDR ≤ A := (hin 0 (by omega)).1
+  have hAend : A + op.width ≤ RAM_ADDR + RAM_WINDOW_SIZE := by
+    have := (hin (op.width - 1) (by omega)).2; omega
+  have hm := matching_pma_region_ram (s.x (rs1 w) + sign_extend (m := 64)
+      (s.word.extractLsb 31 25 ++ s.word.extractLsb 11 7)) op.width (by omega)
+    (by rw [hsa]; exact ⟨hAram, hAend⟩)
+  -- the model's step: the word decodes to the store, which writes memory
+  have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
+    rw [hword]; unfold opcode bits at h35; unfold bits; omega)
+  have hdec := sail_decode_store (fi := fiOf zfree t) (pick := pick) op s.word
+    (hword ▸ hdecode) s.beginStep
+  have hT : ∀ r, r ≠ .nextPC → r ≠ .minstret_increment →
+      (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).regs r = s.regs r :=
+    fun r h2 h3 => Eq.trans (RvState.set_regs_ne s.beginStep .nextPC r _ h2)
+      (RvState.beginStep_regs s r h3)
+  have ht1x : ∀ j, (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).x j = s.x j := by
+    intro j
+    rw [RvState.x_set _ _ _ (by decide)]
+    exact RvState.x_set _ _ _ (by decide) j
+  have hexec := interpret_execute_store (fi := fiOf zfree t) (pick := pick) _ _ _ _
+    (s.word.extractLsb 31 25 ++ s.word.extractLsb 11 7) (s.word.extractLsb 19 15)
+    (s.word.extractLsb 24 20) op.width (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)) hw
+    ((hT _ (by decide) (by decide)).trans hr.priv)
+    (by rw [hT _ (by decide) (by decide)]; exact hmprv)
+    (by rw [hT _ (by decide) (by decide)]; exact hpmm)
+    ((hT _ (by decide) (by decide)).trans hr.regions)
+    ((hT _ (by decide) (by decide)).trans hr.htif)
+    (by rw [ht1x, hrs1]; exact hm)
+    (by rw [ht1x, hrs1, hsa]; exact hAend.trans (by unfold RAM_ADDR RAM_WINDOW_SIZE; norm_num))
+  rw [ht1x, ht1x, hrs1, hrs2, hsa] at hexec
+  set T := s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4) with hT0
+  have hTmem : T.mem = s.mem := rfl
+  have hTready := ((hr.beginStep).set .nextPC (BitVec.addInt (s.regs .PC) 4) (by decide)).withMem
+    (writeBytes T.mem A op.width ((s.x (rs2 w)).setWidth (8 * op.width)))
+  have htry := interpret_try_step (fi := fiOf zfree t) (pick := pick) s _ hr ⟨hlo, hhi⟩
+    hal hrvc _ hdec hexec ((hT _ (by decide) (by decide)).trans hr.active)
+    ((hT _ (by decide) (by decide)).trans hr.triggers)
+  -- our machine's step: not a return to the BIOS, not the exit call
+  have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
+    unfold ROM_ADDR ROM_SIZE at hhi
+    simp [BitVec.addInt]
+    omega
+  have hra : s.regs .PC ≠ RA0 := by
+    intro h; rw [h] at hlo
+    simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
+  have hecall : s.word ≠ ECALL := by
+    intro h; rw [h] at hword; subst hword
+    simp [ECALL, opcode, bits] at h35
+  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  subst hs'
+  -- ZisK's step: memory with the store's bytes
+  obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_storeOp prog (zfree t) _ w _ hat
+  rw [hval1, hAdef, hval2] at hzmem
+  have hrun : State.run (p := p) prog input zfree (t + 1) =
+    State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
+  rw [hrun]
+  refine ⟨⟨?_, ?_, ?_⟩, ⟨hTready.endStep, ?_, ?_⟩⟩
+  -- the pc: 4 bytes on
+  · have hpcp : (s.regs .PC).toNat + 4 < p := by
+      unfold ROM_ADDR ROM_SIZE at hhi; omega
+    have hn : T.regs .nextPC = BitVec.addInt (s.regs .PC) 4 :=
+      Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+    rw [RvState.endStep_pc]
+    show (T.regs .nextPC).toNat = _
+    rw [hn, hpc4, hzpc', hzpc]
+    rw [show ((s.regs .PC).toNat : ZMod p) + 4 = (((s.regs .PC).toNat + 4 : ℕ) : ZMod p) by
+      push_cast; rfl]
+    rw [ZMod.val_natCast, Nat.mod_eq_of_lt hpcp]
+  -- the registers: as they were
+  · intro j hj1 hj32
+    rw [RvState.endStep_x]
+    show (T.x j).toNat = _
+    rw [ht1x, hzregs]
+    exact hrel.regs j hj1 hj32
+  -- memory: the store's bytes, the same on both sides
+  · intro a ha hsys
+    rw [RvState.endStep_mem, hzmem]
+    show (writeBytes T.mem A op.width _ a).toNat = _
+    rw [hTmem]
+    exact writeBytes_toNat_eq _ _ _ _ _ _ (hrel.mem a ha hsys)
+  -- `mtvec`: as it was
+  · rw [RvState.endStep_regs _ _ (by decide)]
+    show T.regs .mtvec = _
+    rw [hT _ (by decide) (by decide)]
+    exact hinv.mtvec
+  -- the ROM: as it was, below the RAM
+  · intro a h1 h2
+    rw [RvState.endStep_mem]
+    show (writeBytes T.mem A op.width _ a).toNat = _
+    rw [writeBytes_of_lt _ _ _ _ _ (by unfold ROM_ADDR ROM_SIZE at h2; unfold RAM_ADDR at hAram; omega),
+      hTmem]
     exact hinv.rom a h1 h2
 
 /-! ## The Halts -/

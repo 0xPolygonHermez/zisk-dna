@@ -18,7 +18,11 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
 - **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
   run once ZisK's BIOS has jumped to the program.
 - **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps of
-  its transpilation, and the states stay related. Proved for the 49 register operations of the opcodes `OP` and `OP-32` (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step.
+  its transpilation, and the states stay related. Proved for the 49 register operations of the opcodes `OP` and `OP-32` (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step;
+  for `jal` and the branches to aligned targets (`step_related_jal`, `step_related_branch`); and for
+  the loads and the stores (`step_related_load`, `step_related_store`), when ZisK's access is in its
+  regions and its writes in its RAM (`InRegionsUntil`), and `mstatus.MPRV` and pointer masking are
+  off, which the machine's invariant does not hold yet.
 - **Halt** (`step_halt`): on a word the transpiler makes a halt (`ebreak`, a reserved word), ZisK
   halts, whatever RISC-V does.
 - **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
@@ -36,8 +40,9 @@ ZisK's `rom_layout.rs` builds: its theorems say what ZisK's run does there (`bio
 
 One hypothesis of `riscv_run` stands for work not done yet:
 
-- **`InRegionsUntil`**: ZisK's run accesses no memory outside its regions. ZisK's memory AIRs make
-  such an access unprovable, but `ziskSystem_run` does not say so yet. To be proved from the AIRs.
+- **`InRegionsUntil`**: ZisK's run accesses no memory outside its regions, and writes none outside
+  its RAM. ZisK's memory AIRs make such an access unprovable (`RomData` and `InputData` are
+  read-only), but `ziskSystem_run` does not say so yet. To be proved from the AIRs.
 
 ## Where ZisK and RISC-V Differ
 
@@ -141,7 +146,8 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **Handled by**: the profile declares exactly these regions, with these permissions, so an access
   outside them is an access fault (a failure, with 2) on both sides.
 - **In the Lean**: `step_failure` matches a RISC-V access fault with a ZisK access outside the
-  regions; that ZisK cannot prove one is the hypothesis `InRegionsUntil`, for now.
+  regions, or a ZisK write to the input or the ROM; that ZisK cannot prove one is the hypothesis
+  `InRegionsUntil`, for now.
 - **Status**: verified (`core/src/mem.rs`; `config/zisk_profile.py` and the generated
   `sail_model_init`, which sets `pma_regions`).
 
