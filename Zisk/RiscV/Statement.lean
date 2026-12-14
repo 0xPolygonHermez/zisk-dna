@@ -7,8 +7,9 @@ import Zisk.Programs.Run
 
 **Work in progress: every proof here is `sorry`, and this module is not imported by `Zisk`.** The
 definitions it is stated with are in `Zisk/RiscV/Relation.lean`; what is proved so far, the start
-(`start_exists`, `start_related`) and the register operations (`step_related_reg`), is in
-`Zisk/RiscV/Simulation.lean`.
+(`start_exists`, `start_related`), the register operations (`step_related_reg`), `jal` and the
+branches to aligned targets (`step_related_jal`, `step_related_branch`), and the halts
+(`step_halt`), is in `Zisk/RiscV/Simulation.lean`.
 
 The end-to-end theorem (`riscv_run`): if the verifier accepts a proof for the ZisK program the
 transpiler makes of a RISC-V program `P`, then `P`, run as RISC-V (`Zisk.RiscV.run`, the machine of

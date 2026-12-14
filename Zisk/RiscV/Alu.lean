@@ -1,4 +1,5 @@
 import Zisk.RiscV.Sail.Exec
+import Zisk.RiscV.Sail.Jumps
 import Zisk.RiscV.Transpile
 import Zisk.ISA.Operations
 
@@ -914,5 +915,35 @@ theorem opResult_sailRFun (op : ROp) (hop : op ∈ regOps) (x y : BitVec 64) :
   · exact opResult_sh1add x y
   · exact opResult_sh2add x y
   · exact opResult_sh3add x y
+
+/-! ## The Branches -/
+
+/-- The flag of a comparison is its result. -/
+lemma opFlag_cmp {op a b : ℕ} (h : op ∈ aluOps) (hc : op ∈ cmpOps) :
+    opFlag op a b = aluResult 64 op a b := by
+  rw [(opResult_of_alu h).2, ite_eq_left_of_eq_true _ _ (eq_true hc)]
+
+/-- The flag of a branch's comparison is 0 or 1, and ZisK takes the branch when it is 1, or 0 for
+the negated branches: when RISC-V does. -/
+lemma branch_flag (op : BOp) (x y : BitVec 64) :
+    opFlag op.zop.1 x.toNat y.toNat ≤ 1 ∧
+      ((decide (opFlag op.zop.1 x.toNat y.toNat = 1)) != op.zop.2) = btaken op.sail x y := by
+  cases op <;> simp only [BOp.zop, BOp.sail, btaken] <;>
+  first
+  | simp only [opFlag_cmp (op := OP_EQ) (by decide) (by decide)]
+  | simp only [opFlag_cmp (op := OP_LT) (by decide) (by decide)]
+  | simp only [opFlag_cmp (op := OP_LTU) (by decide) (by decide)]
+  -- the comparisons, as ZisK and the model make them
+  all_goals
+    simp only [aluResult, show OP_EQ ≠ OP_MINU by decide, show OP_EQ ≠ OP_MIN by decide,
+      show OP_EQ ≠ OP_MAXU by decide, show OP_EQ ≠ OP_MAX by decide,
+      show OP_EQ ≠ OP_LTU by decide, show OP_EQ ≠ OP_LT by decide, show OP_EQ ≠ OP_GT by decide,
+      show OP_LT ≠ OP_MINU by decide, show OP_LT ≠ OP_MIN by decide,
+      show OP_LT ≠ OP_MAXU by decide, show OP_LT ≠ OP_MAX by decide,
+      show OP_LT ≠ OP_LTU by decide, show OP_LTU ≠ OP_MINU by decide,
+      show OP_LTU ≠ OP_MIN by decide, show OP_LTU ≠ OP_MAXU by decide,
+      show OP_LTU ≠ OP_MAX by decide, ↓reduceIte, toSignedW_eq_toInt, zopz0zI_s, zopz0zKzJ_s,
+      zopz0zI_u, zopz0zKzJ_u, BitVec.toNatInt]
+    split_ifs <;> simp_all [BitVec.toNat_inj]
 
 end Zisk.RiscV
