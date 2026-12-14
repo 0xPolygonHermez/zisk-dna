@@ -986,10 +986,9 @@ lemma decodeOp32_ne_ofRop (r : rop) (a b : ℕ) : decodeOp32 a b ≠ some (ofRop
 `funct3` and `funct7` for it. -/
 lemma decode_eq_rtype (r : rop) {w : ℕ} (h : decode w = some (.r (ofRop r))) :
     opcode w = 51 ∧ funct3 w = (rtypeFunct3 r).toNat ∧ funct7 w = (rtypeFunct7 r).toNat := by
-  unfold decode at h
-  split at h <;> (try split at h) <;> (try split at h) <;> (try split at h) <;>
-    simp_all [decodeOp32_ne_ofRop]
-  exact decodeOp_eq_ofRop r h
+  rcases decode_eq_r h with ⟨h1, h2⟩ | ⟨-, -, h2⟩
+  · exact ⟨h1, decodeOp_eq_ofRop r h2⟩
+  · exact absurd h2 (decodeOp32_ne_ofRop r _ _)
 
 /-- A word our decoder reads as a base register operation is one the model decodes to it, on the
 word's registers. -/
@@ -1143,9 +1142,9 @@ lemma decodeOp32_ne_reg (a b : ℕ) {op : ROp} (hop : op ∈ opRegOps) : decodeO
 `funct3` and `funct7` are the operation's. -/
 lemma decode_eq_reg {op : ROp} (hop : op ∈ opRegOps) {w : ℕ} (h : decode w = some (.r op)) :
     opcode w = 51 ∧ decodeOp (funct3 w) (funct7 w) = some op := by
-  unfold decode at h
-  split at h <;> (try split at h) <;> (try split at h) <;> (try split at h) <;>
-    simp_all [decodeOp32_ne_reg]
+  rcases decode_eq_r h with h1 | ⟨-, -, h2⟩
+  · exact h1
+  · exact absurd h2 (decodeOp32_ne_reg _ _ hop)
 
 /-- The register operations of `OP` decode as ours do, with M and B on. -/
 lemma sail_decode_op (op : ROp) (hop : op ∈ opRegOps) (w : BitVec 32)
@@ -1322,9 +1321,9 @@ lemma decodeOp_ne_regw (a b : ℕ) {op : ROp} (hop : op ∈ opRegWOps) : decodeO
 lemma decode_eq_regw {op : ROp} (hop : op ∈ opRegWOps) {w : ℕ} (h : decode w = some (.r op)) :
     opcode w = 59 ∧ ¬ (funct3 w = 4 ∧ bits w 20 12 = 0x080) ∧
       decodeOp32 (funct3 w) (funct7 w) = some op := by
-  unfold decode at h
-  split at h <;> (try split at h) <;> (try split at h) <;> (try split at h) <;>
-    simp_all [decodeOp_ne_regw]
+  rcases decode_eq_r h with ⟨-, h2⟩ | h1
+  · exact absurd h2 (decodeOp_ne_regw _ _ hop)
+  · exact h1
 
 /-- The register operations of `OP-32` decode as ours do, with M and B on. -/
 lemma sail_decode_regw (op : ROp) (hop : op ∈ opRegWOps) (w : BitVec 32)

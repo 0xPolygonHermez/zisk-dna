@@ -250,6 +250,33 @@ theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog 
     rw [RvState.endStep_mem, hmem]
     exact hinv.rom a h1 h2
 
+/-! ## The Halts -/
+
+/-- **The halts**. On a word of `P` that the transpiler makes a halt,
+ZisK's run halts, whatever the machine does: a run with an accepted proof never gets
+there. -/
+theorem step_halt [Fact p.Prime] (P : RvProgram) (prog : Program) (htr : Translates P prog)
+    (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
+    (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (s : RvState) (t : ℕ)
+    (hrel : Related s (State.run (p := p) prog input zfree t))
+    (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (i : Inst) (hdecode : decode w = some i)
+    (hi : i.halts = true) :
+    (prog.at (State.run (p := p) prog input zfree t).pc).halts = true := by
+  obtain ⟨-, hhi, -⟩ := P.code_in_rom _ _ hcode
+  have hp' : NeZero p := ⟨by omega⟩
+  -- the pc is in the ROM, below `p`
+  have hpcp : (s.regs .PC).toNat < p := by
+    unfold ROM_ADDR ROM_SIZE at hhi; omega
+  have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
+    rw [hrel.pc, ZMod.natCast_zmod_val]
+  rw [hzpc, prog.at_natCast haddr hpcp]
+  -- the transpilation of the word: one halt
+  obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
+  simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
+  subst htl
+  cases i <;> simp only [Inst.halts, Bool.false_eq_true] at hi <;>
+    simp only [translate, List.mem_singleton, forall_eq] at hl <;> rw [hl] <;> decide
+
 /-! ## The Start -/
 
 /-- ZisK's bytes are bytes. -/

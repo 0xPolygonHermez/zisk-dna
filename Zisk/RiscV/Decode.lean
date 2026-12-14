@@ -152,7 +152,16 @@ inductive Inst
   | r (op : ROp) | i (op : IOp) | shift (op : ShOp) | branch (op : BOp)
   | load (op : LOp) | store (op : SOp) | unary (op : UOp)
   | lui | auipc | jal | jalr | fence | ecall | ebreak
+  /-- A word ZisK reserves: no instruction, which the transpiler makes a halt. -/
+  | reserved
+  /-- A word that starts with a 16-bit instruction (C is off), `0x00000000` or `0xFFFFFFFF`: a 2-byte halt. -/
+  | cHalt
   deriving DecidableEq, Repr
+
+/-- The instruction is one the transpiler makes a halt. -/
+def Inst.halts : Inst → Bool
+  | .ebreak | .reserved | .cHalt => true
+  | _ => false
 
 /-! ## Decoding -/
 
@@ -181,6 +190,12 @@ def decodeOp32 : ℕ → ℕ → Option ROp
   | 6, 16 => some .sh3addUw
   | _, _ => none
 
+/-- The register-register operations of `OP` that ZisK translates only with features off by
+default. -/
+def opGated (f3 f7 : ℕ) : Bool :=
+  (f7 = 5 ∧ (f3 = 1 ∨ f3 = 2 ∨ f3 = 3)) ∨ (f7 = 20 ∧ (f3 = 2 ∨ f3 = 4)) ∨
+    (f7 = 7 ∧ (f3 = 5 ∨ f3 = 7))
+
 /-- What ZisK's decoder decodes the word `w` to. -/
 def decode (w : ℕ) : Option Inst :=
   match opcode w with
@@ -188,9 +203,9 @@ def decode (w : ℕ) : Option Inst :=
   | 3 => match funct3 w with
     | 0 => some (.load .lb) | 1 => some (.load .lh) | 2 => some (.load .lw)
     | 3 => some (.load .ld) | 4 => some (.load .lbu) | 5 => some (.load .lhu)
-    | 6 => some (.load .lwu) | _ => none
+    | 6 => some (.load .lwu) | _ => some .reserved
   -- MISC-MEM: `fence` and `fence.i`, whatever their other fields
-  | 15 => if funct3 w = 0 ∨ funct3 w = 1 then some .fence else none
+  | 15 => if funct3 w = 0 ∨ funct3 w = 1 then some .fence else some .reserved
   -- OP-IMM: the operations on one register are whole immediates; the others, by `funct6`
   | 19 => match funct3 w with
     | 0 => some (.i .addi) | 2 => some (.i .slti) | 3 => some (.i .sltiu)
@@ -200,14 +215,14 @@ def decode (w : ℕ) : Option Inst :=
       | 0x600 => some (.unary .clz) | 0x601 => some (.unary .ctz) | 0x602 => some (.unary .cpop)
       | _ => match funct6 w with
         | 0 => some (.shift .slli) | 10 => some (.shift .bseti) | 18 => some (.shift .bclri)
-        | 26 => some (.shift .binvi) | _ => none
+        | 26 => some (.shift .binvi) | _ => some .reserved
     | 5 => match bits w 20 12 with
       | 0x6B8 => some (.unary .rev8) | 0x687 => some (.unary .brev8)
       | 0x287 => some (.unary .orcB)
       | _ => match funct6 w with
         | 0 => some (.shift .srli) | 16 => some (.shift .srai) | 18 => some (.shift .bexti)
-        | 24 => some (.shift .rori) | _ => none
-    | _ => none
+        | 24 => some (.shift .rori) | _ => some .reserved
+    | _ => some .reserved
   -- AUIPC
   | 23 => some .auipc
   -- OP-IMM-32
@@ -217,33 +232,57 @@ def decode (w : ℕ) : Option Inst :=
       | 0x600 => some (.unary .clzw) | 0x601 => some (.unary .ctzw)
       | 0x602 => some (.unary .cpopw)
       | _ => if funct6 w = 2 then some (.shift .slliUw)
-        else if funct7 w = 0 then some (.shift .slliw) else none
+        else if funct7 w = 0 then some (.shift .slliw) else some .reserved
     | 5 => match funct7 w with
       | 0 => some (.shift .srliw) | 32 => some (.shift .sraiw) | 48 => some (.shift .roriw)
-      | _ => none
-    | _ => none
+      | _ => some .reserved
+    | _ => some .reserved
   -- STORE
   | 35 => match funct3 w with
     | 0 => some (.store .sb) | 1 => some (.store .sh) | 2 => some (.store .sw)
-    | 3 => some (.store .sd) | _ => none
-  -- OP
-  | 51 => (decodeOp (funct3 w) (funct7 w)).map .r
+    | 3 => some (.store .sd) | _ => some .reserved
+  -- AMO: A's instructions are not described here (`lr` has `rs2 = 0`); the other words are reserved
+  | 47 => if (funct3 w = 2 ∨ funct3 w = 3) ∧
+      (bits w 27 5 ∈ [0, 1, 3, 4, 8, 12, 16, 20, 24, 28] ∨ (bits w 27 5 = 2 ∧ rs2 w = 0))
+    then none else some .reserved
+  -- OP: Zbc's, Zbkx's and Zicond's operations are not described here
+  | 51 => match decodeOp (funct3 w) (funct7 w) with
+    | some op => some (.r op)
+    | none => if opGated (funct3 w) (funct7 w) then none else some .reserved
   -- LUI
   | 55 => some .lui
   -- OP-32: `zext.h` is the encoding of `packw` from `x0`
   | 59 => if funct3 w = 4 ∧ bits w 20 12 = 0x080 then some (.unary .zextH)
-    else (decodeOp32 (funct3 w) (funct7 w)).map .r
+    else match decodeOp32 (funct3 w) (funct7 w) with
+      | some op => some (.r op)
+      | none => some .reserved
   -- BRANCH
   | 99 => match funct3 w with
     | 0 => some (.branch .beq) | 1 => some (.branch .bne) | 4 => some (.branch .blt)
     | 5 => some (.branch .bge) | 6 => some (.branch .bltu) | 7 => some (.branch .bgeu)
-    | _ => none
+    | _ => some .reserved
   -- JALR and JAL
-  | 103 => if funct3 w = 0 then some .jalr else none
+  | 103 => if funct3 w = 0 then some .jalr else some .reserved
   | 111 => some .jal
-  -- SYSTEM: `ecall` and `ebreak` are the one words `0x00000073` and `0x00100073`
-  | 115 => if w = 0x00000073 then some .ecall else if w = 0x00100073 then some .ebreak
-    else none
-  | _ => none
+  -- SYSTEM: `ecall` and `ebreak` are the one words `0x00000073` and `0x00100073`; the CSR
+  -- instructions are not described here
+  | 115 => match funct3 w with
+    | 0 => if w = 0x00000073 then some .ecall else if w = 0x00100073 then some .ebreak
+      else some .reserved
+    | 4 => some .reserved
+    | _ => none
+  -- the floats' opcodes: not described here
+  | 7 | 39 | 67 | 71 | 75 | 79 | 83 => none
+  -- a 16-bit instruction, or `0xFFFFFFFF`; else no opcode ZisK knows
+  | _ => if opcode w % 4 ≠ 3 ∨ w = 0xFFFFFFFF then some .cHalt else some .reserved
+
+/-- A word that decodes to a register-register operation is of `OP`, by `decodeOp`, or of `OP-32`,
+by `decodeOp32` and not `zext.h`. -/
+lemma decode_eq_r {w : ℕ} {op : ROp} (h : decode w = some (.r op)) :
+    (opcode w = 51 ∧ decodeOp (funct3 w) (funct7 w) = some op) ∨
+      (opcode w = 59 ∧ ¬ (funct3 w = 4 ∧ bits w 20 12 = 0x080) ∧
+        decodeOp32 (funct3 w) (funct7 w) = some op) := by
+  unfold decode at h
+  split at h <;> repeat' (first | split at h | simp_all)
 
 end Zisk.RiscV

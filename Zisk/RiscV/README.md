@@ -19,6 +19,8 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
   run once ZisK's BIOS has jumped to the program.
 - **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps of
   its transpilation, and the states stay related. Proved for the 49 register operations of the opcodes `OP` and `OP-32` (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step.
+- **Halt** (`step_halt`): on a word the transpiler makes a halt (`ebreak`, a reserved word), ZisK
+  halts, whatever RISC-V does.
 - **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
   accesses memory outside ZisK's regions, neither of which ZisK can prove.
 - **Exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK
@@ -74,14 +76,18 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **RISC-V**: an implementation chooses its extensions; an instruction of one it does not implement
   raises an illegal-instruction exception.
 - **ZisK**: its transpiler, in its default build, translates RV64I, M, A, Zba, Zbb, Zbs, Zbkb,
-  Zicsr and Zifencei. Compressed instructions (C), floats (F, D), Zbc, Zbkc, Zbkx and Zicond are
-  behind features off by default; a word it does not translate becomes a halt with an error.
+  Zicsr and Zifencei. Compressed instructions (C) are behind a feature off by default: a 16-bit
+  instruction becomes a halt with an error. The floats (F, D), Zbc, Zbkc, Zbkx and Zicond are behind
+  features off by default too, but an instruction of theirs makes the transpiler fail (it panics),
+  so no ROM comes out. A word of no instruction is reserved, and becomes a halt with an error.
 - **Handled by**: the profile enables exactly these extensions, so RISC-V's illegal instruction and
   ZisK's halt are both a failure of the run (with 2).
 - **In the Lean**: `decode` covers less than the profile for now (not A, not the CSR
-  instructions); `Breaks` assumes away a program word it does not decode.
-- **Status**: verified (`transpilers/riscv/Cargo.toml`, features; `riscv2zisk_context.rs`,
-  `Reserved => halt_with_error`).
+  instructions); `Breaks` assumes away a program word it does not decode. A word ZisK makes a halt
+  decodes to `.reserved` or `.cHalt` (`Inst.halts`), and ZisK's run halts there, whatever RISC-V
+  does (`step_halt`): no accepted proof gets there.
+- **Status**: verified (`transpilers/riscv/Cargo.toml`, features; `riscv_decoder.rs`,
+  `riscv_interpreter.rs`; `riscv2zisk_context.rs`, `Reserved => halt_with_error`).
 
 ### 2. A trap ends the run
 

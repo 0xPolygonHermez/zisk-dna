@@ -23,6 +23,8 @@ a simulation of the RISC-V run by ZisK's:
   is related (`Related`) to the state of ZisK's run once its BIOS has jumped to the program;
 * **step** (`step_related`): a step of the RISC-V machine that goes on is matched by the one or two
   steps of ZisK's run that its transpilation takes, and the states stay related;
+* **halt** (`step_halt`): on a word the transpiler makes a halt, ZisK's
+  run halts, whatever the RISC-V machine does;
 * **failure** (`step_failure`): a step of the RISC-V machine that fails is matched by a step of
   ZisK's run that halts, or that accesses memory outside ZisK's regions;
 * **exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK's BIOS
