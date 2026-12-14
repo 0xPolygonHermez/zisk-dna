@@ -31,14 +31,14 @@ namespace Zisk.RiscV
 /-- The registers a step needs of the state (`RvState.Ready`). -/
 def readyRegs : List Register :=
   [.cur_privilege, .hart_state, .mip, .mie, .pma_regions, .htif_tohost_base, .elp,
-    .written_trigger_index, .misa]
+    .written_trigger_index, .misa, .mstatus, .mseccfg]
 
 /-- Setting a register a step does not need keeps a state ready. -/
 lemma RvState.Ready.set {s : RvState} (h : s.Ready) (r : Register) (v : RegisterType r)
     (hr : r ∉ readyRegs) : (s.set r v).Ready := by
   constructor <;> rw [RvState.set_regs_ne _ _ _ _ (by rintro rfl; exact hr (by decide))]
   exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM,
-    h.misaB]
+    h.misaB, h.mprv, h.pmm]
 
 /-- `endStep` changes no register but the pc, the count of retired instructions and the counter
 event written. -/
@@ -630,10 +630,9 @@ A load or a store accesses the bytes from `rs1` plus an offset. ZisK adds them a
 (`indAddr_of_inRegions`), the hypothesis `InRegionsUntil` of the end-to-end theorem. The access is
 then inside one region, where the model finds it (`matching_pma_region_of_inRegions`), and it reads,
 or writes, the same bytes on both sides, but the free input, which ZisK's load sees in the step's
-free value (`loadN_withFree_eq`).
-
-`mstatus.MPRV` and pointer masking are assumed off: they are from the start, but the machine's
-invariant does not hold it yet.
+free value (`loadN_withFree_eq`). The model accesses memory as machine mode, with no translation,
+since `mstatus.MPRV` and pointer masking are off: the reset leaves them so, and no step proved
+here writes `mstatus` or `mseccfg` (`RvState.Ready`).
 -/
 
 /-- ZisK's sign extension of an 8-, 16- or 32-bit value is Sail's. -/
@@ -793,8 +792,6 @@ theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Tra
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
-    (hmprv : _get_Mstatus_MPRV (s.regs .mstatus) = 0#1)
-    (hpmm : _get_Seccfg_PMM (s.regs .mseccfg) = 0#2)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.load op))
     (hok : ¬ Breaks P s) (hregions : InRegionsUntil (p := p) prog input zfree (t + 1))
     (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
@@ -876,8 +873,8 @@ theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Tra
     (s.word.extractLsb 31 20) (s.word.extractLsb 19 15) (s.word.extractLsb 11 7) op.sail.1
     op.sail.2 (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)) hw
     ((hT _ (by decide) (by decide)).trans hr.priv)
-    (by rw [hT _ (by decide) (by decide)]; exact hmprv)
-    (by rw [hT _ (by decide) (by decide)]; exact hpmm)
+    (by rw [hT _ (by decide) (by decide)]; exact hr.mprv)
+    (by rw [hT _ (by decide) (by decide)]; exact hr.pmm)
     ((hT _ (by decide) (by decide)).trans hr.regions)
     ((hT _ (by decide) (by decide)).trans hr.htif)
     (by rw [ht1x, hrs1]; exact hm) (by rw [ht1x, hrs1, hsa]; exact hfitA)
@@ -964,7 +961,8 @@ theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Tra
 /-- Memory is not what a step needs of the state: a ready state is ready with any memory. -/
 lemma RvState.Ready.withMem {s : RvState} (h : s.Ready) (m : ℕ → BitVec 8) :
     ({ s with mem := m } : RvState).Ready :=
-  ⟨h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM, h.misaB⟩
+  ⟨h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM, h.misaB, h.mprv,
+    h.pmm⟩
 
 /-- A store's bytes leave the bytes below them as they were. -/
 lemma writeBytes_of_lt (mem : ℕ → BitVec 8) (A width : ℕ) (v : BitVec (8 * width)) (b : ℕ)
@@ -979,8 +977,6 @@ theorem step_related_store (op : SOp) (P : RvProgram) (prog : Program) (htr : Tr
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
-    (hmprv : _get_Mstatus_MPRV (s.regs .mstatus) = 0#1)
-    (hpmm : _get_Seccfg_PMM (s.regs .mseccfg) = 0#2)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.store op))
     (hregions : InRegionsUntil (p := p) prog input zfree (t + 1))
     (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
@@ -1053,8 +1049,8 @@ theorem step_related_store (op : SOp) (P : RvProgram) (prog : Program) (htr : Tr
     (s.word.extractLsb 31 25 ++ s.word.extractLsb 11 7) (s.word.extractLsb 19 15)
     (s.word.extractLsb 24 20) op.width (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)) hw
     ((hT _ (by decide) (by decide)).trans hr.priv)
-    (by rw [hT _ (by decide) (by decide)]; exact hmprv)
-    (by rw [hT _ (by decide) (by decide)]; exact hpmm)
+    (by rw [hT _ (by decide) (by decide)]; exact hr.mprv)
+    (by rw [hT _ (by decide) (by decide)]; exact hr.pmm)
     ((hT _ (by decide) (by decide)).trans hr.regions)
     ((hT _ (by decide) (by decide)).trans hr.htif)
     (by rw [ht1x, hrs1]; exact hm)

@@ -39,13 +39,23 @@ lemma interpret_legalize_senvcfg (a : SEnvcfg) (b : BitVec 64) :
     currentlyEnabled_svukte]
   exact ⟨_, fun _ => rfl⟩
 
-/-- Legalizing `mseccfg` reads no state. -/
+/-- Legalizing `mseccfg` reads no state, and leaves pointer masking as it was in `a`: the profile
+has no pointer masking (Smmpm). -/
 lemma interpret_legalize_mseccfg (a : Seccfg) (b : BitVec 64) :
-    ∃ v, ∀ s : RvState, interpret fi pick (legalize_mseccfg a b) s = .ok v s := by
+    ∃ v, _get_Seccfg_PMM v = _get_Seccfg_PMM a ∧
+      ∀ s : RvState, interpret fi pick (legalize_mseccfg a b) s = .ok v s := by
   unfold legalize_mseccfg
   simp only [currentlyEnabled_smmpm, currentlyEnabled_u, currentlyEnabled_zkr,
     currentlyEnabled_s]
-  exact ⟨_, fun _ => rfl⟩
+  refine ⟨_, ?_, fun _ => rfl⟩
+  generalize (if hartSupports extension.Ext_Zicfilp = true then _get_Seccfg_MLPE (Mk_Seccfg b)
+    else 0#1) = x
+  generalize (if LeanRV64D.not false = true then 0#1 else _get_Seccfg_SSEED (Mk_Seccfg b)) = y
+  generalize (if LeanRV64D.not false = true then 0#1 else _get_Seccfg_USEED (Mk_Seccfg b)) = z
+  simp only [_get_Seccfg_PMM, _update_Seccfg_USEED, _update_Seccfg_SSEED, _update_Seccfg_MLPE,
+    _update_Seccfg_PMM, Sail.BitVec.updateSubrange, Sail.BitVec.updateSubrange',
+    Sail.BitVec.extractLsb]
+  bv_decide
 
 /-- Legalizing `menvcfg` reads no state. -/
 lemma interpret_legalize_menvcfg (a : MEnvcfg) (b : BitVec 64) :
@@ -69,19 +79,20 @@ set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 100000 in
 set_option exponentiation.threshold 1024 in
 /-- Sail's initialisation of the model's registers succeeds, from any register file. It sets the
-profile's memory regions, no HTIF device and no trigger written, and leaves memory as it was. -/
+profile's memory regions, no HTIF device, no trigger written and no pointer masking, and leaves
+memory as it was. -/
 lemma interpret_sail_model_init (regs0 : (r : Register) → RegisterType r) (mem0 : ℕ → BitVec 8) :
     ∃ s, interpret fi pick (sail_model_init ()) ⟨regs0, mem0⟩ = .ok () s ∧ s.mem = mem0 ∧
       s.regs .pma_regions = ziskRegions ∧ s.regs .htif_tohost_base = none ∧
-      s.regs .written_trigger_index = none := by
+      s.regs .written_trigger_index = none ∧ _get_Seccfg_PMM (s.regs .mseccfg) = 0#2 := by
   obtain ⟨v1, h1⟩ :=
     interpret_legalize_senvcfg (fi := fi) (pick := pick) (Mk_SEnvcfg zeros) zeros
-  obtain ⟨v2, h2⟩ := interpret_legalize_mseccfg (fi := fi) (pick := pick) (Mk_Seccfg zeros) zeros
+  obtain ⟨v2, p2, h2⟩ := interpret_legalize_mseccfg (fi := fi) (pick := pick) (Mk_Seccfg zeros) zeros
   obtain ⟨v3, h3⟩ :=
     interpret_legalize_menvcfg (fi := fi) (pick := pick) (Mk_MEnvcfg zeros) zeros
   obtain ⟨v4, h4⟩ :=
     interpret_legalize_henvcfg (fi := fi) (pick := pick) (Mk_HEnvcfg zeros) zeros
-  refine ⟨?s, ?h, ?m, ?r, ?t, ?w⟩
+  refine ⟨?s, ?h, ?m, ?r, ?t, ?w, ?pmm⟩
   case h =>
     unfold sail_model_init
     -- writes of constants and of undefined values, and the four legalized registers
@@ -97,6 +108,10 @@ lemma interpret_sail_model_init (regs0 : (r : Register) → RegisterType r) (mem
     rfl
   case r =>
     simp (disch := decide) only [Function.update_of_ne, Function.update_self]
+    rfl
+  case pmm =>
+    simp (disch := decide) only [Function.update_of_ne, Function.update_self]
+    rw [p2]
     rfl
   all_goals rfl
 
@@ -172,7 +187,8 @@ lemma interpret_reset_pmp (s : RvState) :
 set_option maxHeartbeats 4000000 in
 set_option maxRecDepth 100000 in
 /-- Sail's reset succeeds. It leaves the hart running in machine mode, M and B on, no landing pad
-expected, and the memory, the regions, the HTIF device and the triggers as they were. -/
+expected, `mstatus.MPRV` off, and the memory, the regions, the HTIF device, the triggers and pointer
+masking as they were. -/
 lemma interpret_reset (s : RvState) :
     ∃ s', interpret fi pick (reset ()) s = .ok () s' ∧ s'.mem = s.mem ∧
       s'.regs .hart_state = .HART_ACTIVE () ∧ s'.regs .cur_privilege = .Machine ∧
@@ -180,8 +196,10 @@ lemma interpret_reset (s : RvState) :
       _get_Misa_M (s'.regs .misa) = 1#1 ∧ _get_Misa_B (s'.regs .misa) = 1#1 ∧
       s'.regs .pma_regions = s.regs .pma_regions ∧
       s'.regs .htif_tohost_base = s.regs .htif_tohost_base ∧
-      s'.regs .written_trigger_index = s.regs .written_trigger_index := by
-  refine ⟨?s, ?h, ?mem, ?hart, ?priv, ?elp, ?mM, ?mB, ?reg, ?htif, ?trig⟩
+      s'.regs .written_trigger_index = s.regs .written_trigger_index ∧
+      _get_Mstatus_MPRV (s'.regs .mstatus) = 0#1 ∧
+      _get_Seccfg_PMM (s'.regs .mseccfg) = _get_Seccfg_PMM (s.regs .mseccfg) := by
+  refine ⟨?s, ?h, ?mem, ?hart, ?priv, ?elp, ?mM, ?mB, ?reg, ?htif, ?trig, ?mprv, ?pmm⟩
   case h =>
     -- the reset's parts, in an order that leaves no part folded
     unfold reset reset_sys reset_tvecs read_mstatus long_csr_write_callback reset_misa
@@ -202,6 +220,17 @@ lemma interpret_reset (s : RvState) :
     repeat (sail_rfl; try simp (disch := decide) only [Function.update_self, Function.update_of_ne])
     rfl
   all_goals simp (disch := decide) only [RvState.set, Function.update_self, Function.update_of_ne]
+  -- `mstatus.MPRV` cleared, `mseccfg.PMM` as it was
+  case mprv =>
+    generalize s.regs Register.mstatus = m
+    simp only [_get_Mstatus_MPRV, Sail.BitVec.updateSubrange, Sail.BitVec.updateSubrange',
+      Sail.BitVec.extractLsb]
+    bv_decide
+  case pmm =>
+    generalize s.regs Register.mseccfg = m
+    simp only [_get_Seccfg_PMM, Sail.BitVec.updateSubrange, Sail.BitVec.updateSubrange',
+      Sail.BitVec.extractLsb, bool_to_bit, bool_bit_forwards]
+    bv_decide
   -- `misa`'s bits M and B, written whatever it held
   all_goals
     generalize s.regs Register.misa = m
@@ -218,7 +247,9 @@ lemma interpret_init_model (s : RvState) (h : s.regs .pma_regions = ziskRegions)
       _get_Misa_M (s'.regs .misa) = 1#1 ∧ _get_Misa_B (s'.regs .misa) = 1#1 ∧
       s'.regs .pma_regions = s.regs .pma_regions ∧
       s'.regs .htif_tohost_base = s.regs .htif_tohost_base ∧
-      s'.regs .written_trigger_index = s.regs .written_trigger_index := by
+      s'.regs .written_trigger_index = s.regs .written_trigger_index ∧
+      _get_Mstatus_MPRV (s'.regs .mstatus) = 0#1 ∧
+      _get_Seccfg_PMM (s'.regs .mseccfg) = _get_Seccfg_PMM (s.regs .mseccfg) := by
   obtain ⟨s', hs', rest⟩ := interpret_reset (fi := fi) (pick := pick) s
   refine ⟨s', ?_, rest⟩
   unfold init_model
@@ -269,17 +300,18 @@ lemma interpret_start (entry ra0 : BitVec 64) (pick : (n : ℕ) → 0 < n → Fi
         ⟨regs0, mem0⟩ = .ok () s ∧
       s.Ready ∧ s.regs .mtvec = TRAP_ADDR ∧ s.mem = mem0 ∧ s.regs .PC = entry ∧
       ∀ j, 1 ≤ j → j < 32 → s.x j = startX ra0 j := by
-  obtain ⟨s1, h1, m1, r1, t1, w1⟩ := interpret_sail_model_init (fi := 0) (pick := pick) regs0 mem0
-  obtain ⟨s2, h2, m2, a2, p2, e2, mM, mB, r2, t2, w2⟩ :=
+  obtain ⟨s1, h1, m1, r1, t1, w1, pm1⟩ :=
+    interpret_sail_model_init (fi := 0) (pick := pick) regs0 mem0
+  obtain ⟨s2, h2, m2, a2, p2, e2, mM, mB, r2, t2, w2, mp2, pm2⟩ :=
     interpret_init_model (fi := 0) (pick := pick) s1 r1
   obtain ⟨s3, h3, m3, pc3, mt3, mie3, mip3, fr3, x3⟩ :=
     interpret_ziskStart (fi := 0) (pick := pick) entry ra0 s2
-  refine ⟨s3, ?_, ⟨?_, ?_, mip3, mie3, ?_, ?_, ?_, ?_, ?_, ?_⟩, mt3, m3.trans (m2.trans m1), pc3,
-    x3⟩
+  refine ⟨s3, ?_, ⟨?_, ?_, mip3, mie3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, mt3,
+    m3.trans (m2.trans m1), pc3, x3⟩
   · rw [interpret_bind_ok _ _ _ _ _ h1, interpret_bind_ok _ _ _ _ _ h2]; exact h3
   -- what ZisK's conventions leave as the reset left it
   all_goals rw [fr3 _ (by decide) (by decide)]
-  exacts [p2, a2, r2.trans r1, t2.trans t1, e2, w2.trans w1, mM, mB]
+  exacts [p2, a2, r2.trans r1, t2.trans t1, e2, w2.trans w1, mM, mB, mp2, pm2.trans pm1]
 
 /-- What every start is. -/
 lemma IsStart.facts {entry ra0 : BitVec 64} {mem0 : ℕ → BitVec 8} {s : RvState}

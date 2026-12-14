@@ -131,6 +131,10 @@ structure RvState.Ready (s : RvState) : Prop where
   misaM : _get_Misa_M (s.regs .misa) = 1#1
   /-- B (Zba, Zbb, Zbs) is on, so the model decodes its instructions. -/
   misaB : _get_Misa_B (s.regs .misa) = 1#1
+  /-- `mstatus.MPRV` is off: loads and stores access memory as machine mode. -/
+  mprv : _get_Mstatus_MPRV (s.regs .mstatus) = 0#1
+  /-- Machine mode masks no pointer. -/
+  pmm : _get_Seccfg_PMM (s.regs .mseccfg) = 0#2
 
 /-- Whether a step counts its instruction, in machine mode. -/
 def minstretIncrement (s : RvState) : Bool :=
@@ -155,7 +159,7 @@ lemma RvState.beginStep_regs (s : RvState) (r : Register) (h : r ≠ .minstret_i
 lemma RvState.Ready.beginStep {s : RvState} (h : s.Ready) : s.beginStep.Ready := by
   constructor <;> rw [RvState.beginStep_regs _ _ (by decide)]
   exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM,
-    h.misaB]
+    h.misaB, h.mprv, h.pmm]
 
 /-- Whether to count the instruction is read off the counters' configuration. -/
 lemma interpret_should_inc_minstret (s : RvState) :

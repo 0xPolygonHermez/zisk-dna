@@ -86,7 +86,7 @@ lemma RvState.Ready.setX {s : RvState} (h : s.Ready) (i : ℕ) (v : BitVec 64) :
     (s.setX i v).Ready := by
   constructor <;> rw [RvState.setX_regs _ _ _ _ (by decide)]
   exacts [h.priv, h.active, h.mip, h.mie, h.regions, h.htif, h.elp, h.triggers, h.misaM,
-    h.misaB]
+    h.misaB, h.mprv, h.pmm]
 
 /-- Reading the register of a register field returns its value. -/
 lemma interpret_rX_bits (i : BitVec 5) (s : RvState) :

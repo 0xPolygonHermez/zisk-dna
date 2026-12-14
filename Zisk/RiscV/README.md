@@ -21,8 +21,7 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
   its transpilation, and the states stay related. Proved for the 49 register operations of the opcodes `OP` and `OP-32` (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step;
   for `jal` and the branches to aligned targets (`step_related_jal`, `step_related_branch`); and for
   the loads and the stores (`step_related_load`, `step_related_store`), when ZisK's access is in its
-  regions and its writes in its RAM (`InRegionsUntil`), and `mstatus.MPRV` and pointer masking are
-  off, which the machine's invariant does not hold yet.
+  regions and its writes in its RAM (`InRegionsUntil`).
 - **Halt** (`step_halt`): on a word the transpiler makes a halt (`ebreak`, a reserved word), ZisK
   halts, whatever RISC-V does.
 - **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
