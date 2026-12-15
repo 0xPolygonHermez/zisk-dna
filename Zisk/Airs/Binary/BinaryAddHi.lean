@@ -9,12 +9,15 @@ import PilLean.Utils.ZMod
 /-!
 # BinaryAddHi
 
-64-bit additions whose operands and result fit in 32 bits: on the bus, the high limbs of `a`, `b`
-and `c` are 0, and only the low limb of the sum is materialized, as two 16-bit chunks.
+64-bit additions whose result fits in 32 bits. On the bus, the high limbs of `a` and `c` are 0, and
+the high limb of `b` is 0 or, when `b` is sign-extended negative, `0xFFFF_FFFF`, as the selector
+`sel_b_hi_is_ff` says. Only the low limb of the sum is materialized, as two 16-bit chunks.
 
-Every row proves one addition `a + b = c` with no carry out of the low limb, so an addition whose
-sum reaches 2³² has no witness here. The AIR does not range-check `a` and `b`, so what it proves
-is conditional: if they are below 2³², `c` is their sum, and it is below 2³² as well.
+Every row proves one addition. With `sel_b_hi_is_ff = 0`, `a + b = c`: the low limb does not
+carry. With `sel_b_hi_is_ff = 1`, `a + b = c + 2³²`: the low limb carries, and the carry wraps the
+high limb `0xFFFF_FFFF` of `b` to 0. The AIR does not range-check `a` and `b`, so what it proves is
+conditional: if their low limbs are below 2³², `c` is below 2³² and is their sum modulo 2⁶⁴
+(`add32_bff`).
 
 ## Differences from ZisK
 
@@ -22,10 +25,11 @@ ZisK's PIL is `binary_add_hi.pil`.
 
 * One operation per row (`lanes_x_row = 1`) and no `SH3ADD` lanes (`sh3add_x_row = 0`): every row
   proves `ADD`. Binary proves `SH3ADD` instead.
-* No `sel_b_hi_is_ff`: ZisK also proves additions where `b` is sign-extended negative (high limb
-  `0xFFFF_FFFF`) and the low limb carries. Here the high limb of `b` is always 0.
+  TODO: model `SH3ADD` (`sel_sh3add`), which `pil/binary_add_hi.pil` already has.
+* ZisK selects one of two addition constraints with `sel_b_hi_is_ff`, one without carry and one
+  with. Here they are one constraint, with the carry `sel_b_hi_is_ff·2³²`: the same, since the
+  selector is boolean.
 * `N = 2²²`, where ZisK's default is `2²¹`.
-* A column `cout`, which no constraint or bus term uses yet.
 -/
 
 namespace Zisk
@@ -44,19 +48,22 @@ namespace BinaryAddHi
 
 /-- Witness column `a`: the low 32-bit limb of the first operand; its high limb is 0. -/
 def a : Expr := .witness 0 0
-/-- Witness column `b`: the low 32-bit limb of the second operand; its high limb is 0. -/
+/-- Witness column `b`: the low 32-bit limb of the second operand; its high limb is
+`sel_b_hi_is_ff·0xFFFF_FFFF`. -/
 def b : Expr := .witness 1 0
 /-- Witness column `c_chunks[j]`, `j < 2`: the `j`-th 16-bit chunk of the sum, so that the sum is
 `c_chunks[0] + 2¹⁶·c_chunks[1]`. -/
 def cChunks (j : ℕ) : Expr := .witness (2 + j) 0
-/-- Witness column `cout`: not used by any constraint or bus term yet. -/
-def cout : Expr := .witness 4 0
+/-- Witness column `sel_b_hi_is_ff`: 1 when the high limb of `b` is `0xFFFF_FFFF` and the low limb
+carries, 0 when the high limb of `b` is 0 and it does not. -/
+def sel_b_hi_is_ff : Expr := .witness 4 0
+
 /-- `c = c_chunks[1]·2¹⁶ + c_chunks[0]`: the low 32-bit limb of the sum; its high limb is 0. -/
 def c : Expr := .add (.mul (cChunks (1)) (.const (2 ^ 16))) (cChunks (0))
 
-/-- `proves_operation(op: OP_ADD, a: [a, 0], b: [b, 0], c: [c, 0])` -/
+/-- `proves_operation(op: OP_ADD, a: [a, 0], b: [b, sel_b_hi_is_ff * 0xFFFF_FFFF], c: [c, 0])` -/
 def proveAdd : BusTerm :=
-  provesOperation (.const OP_ADD) [a, 0] [b, 0] [c, 0]
+  provesOperation (.const OP_ADD) [a, 0] [b, sel_b_hi_is_ff * (0xFFFF_FFFF)] [c, 0]
 
 /-- `assumes_padding_operation(op: OP_ADD, padding_size:)` -/
 def padding : BusTerm :=
@@ -65,16 +72,19 @@ def padding : BusTerm :=
 end BinaryAddHi
 
 open BinaryAddHi in
-/-- BinaryAddHi, as data: its 5 witness columns, its air value `padding_size`, its constraint
-`a + b - c_chunks[1]·2¹⁶ - c_chunks[0] === 0` and its bus terms, transcribed from ZisK's PIL
-`binary_add_hi.pil` with the differences of the module docstring. -/
+/-- BinaryAddHi, as data: its 5 witness columns, its air value `padding_size`, its constraints
+(`sel_b_hi_is_ff` is boolean, and
+`a + b - c_chunks[1]·2¹⁶ - sel_b_hi_is_ff·2³² - c_chunks[0] === 0`) and its bus terms, transcribed
+from ZisK's PIL `binary_add_hi.pil` with the differences of the module docstring. -/
 def binaryAddHiAir : Air where
   name := "BinaryAddHi"
   N := 2 ^ 22
-  witness := ["a", "b", "c_chunks[0]", "c_chunks[1]", "cout"]
+  witness := ["a", "b", "c_chunks[0]", "c_chunks[1]", "sel_b_hi_is_ff"]
   airvals := ["padding_size"]
   constraints := [
-    .sub (.sub (.add a b) (.mul (cChunks 1) (.const (2 ^ 16)))) (cChunks 0)
+    .mul sel_b_hi_is_ff (.sub (.const 1) sel_b_hi_is_ff),
+    .sub (.sub (.sub (.add a b) (.mul (cChunks 1) (.const (2 ^ 16))))
+         (.mul sel_b_hi_is_ff (.const (2^32)))) (cChunks 0),
   ]
   busTerms := [
     rangeCheck (cChunks 0) 0 (2 ^ 16 - 1),
@@ -83,24 +93,33 @@ def binaryAddHiAir : Air where
     padding ]
 
 /-- The arithmetic of one row: if two 32-bit values add up, in the field, to two 16-bit chunks
-recombined, the addition does not carry: the recombined chunks are below 2³² and are exactly the
-sum. -/
-lemma add32 {a b cl ch: ZMod p}
-    (e : a + b = ch * 2 ^ 16 + cl)
+recombined plus a boolean carry `bhf·2³²`, the recombined chunks are below 2³² and are the 64-bit
+sum of `a` and of `b` with high limb `bhf·0xFFFF_FFFF`, modulo 2⁶⁴. -/
+lemma add32_bff {a b cl ch bhf : ZMod p}
+    (hbhf : bhf * (1 - bhf) = 0)
+    (e : a + b = bhf * 2^32 + ch * 2 ^ 16 + cl)
     (rcl : cl.val < 2 ^ 16) (rch : ch.val < 2 ^ 16)
     (ha : a.val < 2 ^ 32) (hb : b.val < 2 ^ 32) :
     (ch * 2 ^ 16 + cl).val < 2 ^ 32 ∧
-      (ch * 2 ^ 16 + cl).val = a.val + b.val := by
+      limbs (ch * 2 ^ 16 + cl) 0 = (limbs a 0 + limbs b (bhf * 0xFFFF_FFFF)) % 2^64 := by
   have hp := (Fact.out : 2 ^ 36 < p)
+  have bk := val_le_one_of_bool hbhf
   -- every element is the image of its value
   have cast (x : ZMod p) : x = (x.val : ZMod p) := (ZMod.natCast_zmod_val x).symm
   -- the equation holds on the values, since neither side reaches `p`
-  have n0 : a.val + b.val = ch.val * 2 ^ 16 + cl.val := by
-    refine natCast_inj (p := p) (m := a.val + b.val) (n := ch.val * 2 ^ 16 + cl.val)
-      (by omega) (by omega) ?_
+  have n0 : a.val + b.val = bhf.val * 2 ^ 32 + ch.val * 2 ^ 16 + cl.val := by
+    refine natCast_inj (p := p) (m := a.val + b.val)
+      (n := bhf.val * 2^32 + ch.val * 2 ^ 16 + cl.val) (by omega) (by omega) ?_
     push_cast
-    rw [← cast a, ← cast b, ← cast ch, ← cast cl]
+    rw [← cast a, ← cast b, ← cast ch, ← cast cl, ← cast bhf]
     linear_combination e
+  -- the high limb of `b` is 0 or 0xFFFF_FFFF, as the selector
+  have hhi : (bhf * 0xFFFF_FFFF).val = bhf.val * 0xFFFF_FFFF := by
+    rcases mul_eq_zero.1 hbhf with h | h
+    · simp [h]
+    · rw [sub_eq_zero] at h
+      rw [← h, one_mul, ZMod.val_one]
+      exact val_natCast_of_lt (n := 0xFFFF_FFFF) (by omega)
   -- the result is its chunks recombined
   have v0 : (ch * 2 ^ 16 + cl).val = ch.val * 2 ^ 16 + cl.val := by
     rw [cast ch, cast cl]
@@ -108,7 +127,7 @@ lemma add32 {a b cl ch: ZMod p}
       push_cast; ring]
     rw [val_natCast_of_lt (by omega), ZMod.val_natCast_of_lt (by omega),
       ZMod.val_natCast_of_lt (by omega)]
-  simp only [v0]
+  simp only [limbs, v0, hhi, ZMod.val_zero]
   omega
 
 /-- What BinaryAddHi needs of the rank: the 16-bit ranges below the operations. -/
@@ -132,14 +151,15 @@ theorem binaryAddHiAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
     -- the addition, from the range checks below it
     have r : rowAt (2 ^ 22) i 0 = i := rowAt_zero hi
     have r' : rowAt 4194304 i 0 = i := rowAt_zero hi
-    -- the row's constraint
+    -- the row's constraints: the selector is boolean, and the addition with its carry
     have hrow : ∀ e ∈ binaryAddHiAir.constraints,
         e.eval (binaryAddHiAir.env publics inst) i = 0 :=
       fun e he => hc e he i hi
-    simp only [binaryAddHiAir, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at hrow
-    have e0 := hrow
-    simp only [Expr.eval, Air.env, a, b, cChunks, r, Nat.reduceAdd, Int.cast_pow,
-      Int.cast_ofNat, sub_eq_zero] at e0
+    simp only [binaryAddHiAir, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
+      forall_eq] at hrow
+    obtain ⟨selb, e_add⟩ := hrow
+    simp only [Expr.eval, Air.env, a, b, cChunks, sel_b_hi_is_ff, r, Nat.reduceAdd, Int.cast_pow,
+      Int.cast_ofNat, Int.cast_one] at selb e_add
     -- the range guarantees of the two chunks
     have range (j : ℕ) (hj : j < 2) : (inst.witness (2 + j) i).val < 2 ^ 16 := by
       have g := rangeCheck_guarantees h_range (Air.guarantees_of_rowTerm hg
@@ -147,23 +167,22 @@ theorem binaryAddHiAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
         (by interval_cases j <;> simp [Air.rowTerms, binaryAddHiAir]) hi (h_rank _ _))
       simp [Air.env, cChunks, rowAt_zero hi] at g
       omega
-    -- its requirement is the arithmetic of `add32`
+    -- its requirement is the arithmetic of `add32_bff`
     show Interaction.Requirements (channels OPERATION_BUS_ID) _ _
     rw [h_op]
     intro _ _ _
     simp [BusTerm.eval, Channel.toRaw, operation, Interaction.msgVector, Expr.eval,
-      Air.env, a, b, c, cChunks, r']
-    intro _ ha hb
-    have := add32 (a := inst.witness 0 i) (b := inst.witness 1 i) (by linear_combination e0)
-      (range 0 (by omega)) (range 1 (by omega)) ha hb
-    norm_num at this ⊢
+      Air.env, a, b, c, cChunks, sel_b_hi_is_ff, r']
+    intro _ ha hb _
+    obtain ⟨hc32, hsum⟩ := add32_bff selb (by linear_combination e_add)
+      (bhf := inst.witness 4 i) (range 0 (by omega)) (range 1 (by omega)) ha hb
+    norm_num at hc32 hsum ⊢
     have hp := (Fact.out : 2 ^ 36 < p)
     have hadd : OP_ADD ∈ aluOps := by simp [aluOps]
-    refine ⟨this.1, (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
+    refine ⟨hc32, (opSpec_iff (by omega) (by simp [supportedOps, aluOps])).2
       ⟨?_, ?_, opPublic_of_ne (by simp [opcodes])⟩⟩
-    · rw [(opResult_of_alu hadd).1]
-      simp [aluResult, opcodes, limbs, this.2]
-      omega
+    · rw [(opResult_of_alu hadd).1, hsum]
+      simp [aluResult, opcodes]
     · rw [(opResult_of_alu hadd).2]
       simp [cmpOps, opcodes]
   · intro _ inst _ x hx _

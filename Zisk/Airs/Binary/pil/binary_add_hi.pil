@@ -11,9 +11,10 @@ airtemplate BinaryAddHi(const int N = 2**22) {
     range_check(expression: c_chunks[1], min: 0, max: 2**16 - 1);
 
     // sel_b_hi_is_ff selects b high = 0xFFFF_FFFF. The low limb carries iff sel_b_hi_is_ff = 1,
-    // so: sel = 0 => a + b = c ; sel = 1 => a + b = c + 2^32.
-    (1 - sel_b_hi_is_ff) * (a + sel_sh3add * a * 7 + b - c_chunks[1] * 2 ** 16 - c_chunks[0]) === 0;
-    sel_b_hi_is_ff * (a + sel_sh3add * a * 7 + b - c_chunks[1] * 2 ** 16 - c_chunks[0] - 0x1_0000_0000) === 0;
+    // so: sel = 0 => a + b = c ; sel = 1 => a + b = c + 2^32. ZisK's two constraints, one per
+    // value of the selector, are one here, with the carry sel_b_hi_is_ff * 2^32.
+    a + sel_sh3add * a * 7 + b - c_chunks[1] * 2 ** 16 - c_chunks[0]
+        - sel_b_hi_is_ff * 0x1_0000_0000 === 0;
     sel_sh3add * (1 - sel_sh3add) === 0;
     sel_b_hi_is_ff * (1 - sel_b_hi_is_ff) === 0;
 
