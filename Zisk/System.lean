@@ -996,14 +996,38 @@ theorem ziskSystem_outputs_pulled (N M : ℕ) (hM : 0 < M) (prog : Program) (hpr
     exact ⟨inst, hinst, j, hj, hsel.resolve_left hxmult, hop,
       by simp [limbs, aVal, ha0, ha1, val_natCast_of_lt (show i < p by omega)],
       by simp [publicOutput, bVal, hb0, hb1]⟩
-  · -- BinaryAddHi carries additions only
-    rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨22, hk⟩ : Fin _)] = binaryAddHiAir by
+  · -- BinaryAddHi carries additions and `SH3ADD`s only: its selector `sel_sh3add` is boolean
+    rw [show (ziskSystem (p := p) N M hM prog hprog).system.airs[(⟨22, hk⟩ : Fin _)] =
+        binaryAddHiAir by
       simp [FormalSystem.system, ziskSystem, binaryAddHiFormal]] at hx
+    have hcH : binaryAddHiAir.ConstraintsHold publics inst := by
+      have := accepts.1 ⟨22, hk⟩ inst hinst
+      simpa [FormalSystem.system, ziskSystem, binaryAddHiFormal] using this
     have hadd := hpub_ne OP_ADD (by simp [OP_ADD]) (by simp [OP_ADD, OP_PUBOUT])
-    obtain ⟨t, ht, ⟨-, r, -, rfl⟩ | ⟨-, rfl⟩⟩ := Air.mem_interactions_terms hx <;>
+    have hsh3 := hpub_ne OP_SH3ADD (by simp [OP_SH3ADD]) (by simp [OP_SH3ADD, OP_PUBOUT])
+    obtain ⟨t, ht, ⟨hscope, r, hrr, rfl⟩ | ⟨hscope, rfl⟩⟩ := Air.mem_interactions_terms hx
     · simp only [binaryAddHiAir, List.mem_cons, List.not_mem_nil, or_false] at ht
-      rcases ht with rfl | rfl | rfl | rfl | rfl | rfl <;>
-        simp [BusTerm.eval, BinaryAddHi.proveAdd, BinaryAddHi.padding] at hxbus hm0 <;>
+      rcases ht with rfl | rfl | rfl | rfl
+      all_goals try (simp [BusTerm.eval] at hxbus; done)
+      · -- the operation push: `ADD` or `SH3ADD`, as the selector
+        have hs := hcH (.mul BinaryAddHi.sel_sh3add (.sub (.const 1) BinaryAddHi.sel_sh3add))
+          (by simp [binaryAddHiAir]) r hrr
+        have r0 : rowAt binaryAddHiAir.N r 0 = r := rowAt_zero hrr
+        simp [BusTerm.eval, BinaryAddHi.proveAdd, Expr.eval, Air.env, BinaryAddHi.sel_sh3add,
+          r0] at hm0
+        simp [Expr.eval, Air.env, BinaryAddHi.sel_sh3add, r0] at hs
+        rcases hs with h | h
+        · simp [h] at hm0
+          exact (hadd hm0).elim
+        · rw [sub_eq_zero] at h
+          simp [← h] at hm0
+          exact (hsh3 hm0).elim
+      · simp [BinaryAddHi.padding] at hscope
+    · simp only [binaryAddHiAir, List.mem_cons, List.not_mem_nil, or_false] at ht
+      rcases ht with rfl | rfl | rfl | rfl
+      all_goals try simp [BinaryAddHi.proveAdd] at hscope
+      · -- the padding is `0 + 0`
+        simp [BusTerm.eval, BinaryAddHi.padding] at hm0
         exact (hadd hm0).elim
 
 end Zisk
