@@ -12,8 +12,8 @@ bits and, if it holds, the instruction, or nothing where its extension is off. S
 chain from its head, a clause at a time. A clause before the instruction's own decodes nothing
 (`skip_ite`, `skip_none`): its guard fails (`skip_guard`, `skip_cascade`) or its extension is off
 (`skip_ntl`, `skip_rv32`); `sail_walk` skips them all. The instruction's own clause decodes it
-(`take_ite`): its guard holds (`take_guard`) and its body reads the word's fields (`body_prep`).
-The rest of the chain is never looked at.
+(`take_ite`): its guard holds (`take_guard`) and its body reads the word's fields (`body_prep`,
+`body_run`); `sail_decode` does it all. The rest of the chain is never looked at.
 -/
 namespace Zisk.RiscV
 
@@ -56,6 +56,13 @@ lemma interpret_ite_neg {α : Type} (c : Bool) (A B : SailM α) (s : RvState)
   · exact h
   · exact (hc rfl).elim
 
+/-- A conditional whose condition `c` holds is its `then` branch. -/
+lemma interpret_ite_pos {α : Type} (c : Bool) (A B : SailM α) (s : RvState)
+    (v : EStateM.Result (Sail.Error exception) RvState α) (hc : c = true)
+    (h : interpret fi pick A s = v) : interpret fi pick (if c = true then A else B) s = v := by
+  subst hc
+  exact h
+
 /-- Refutes a guard on the word's bits, from the hypotheses on its fields. -/
 macro "guard_false" : tactic => `(tactic| (
   intro h
@@ -82,7 +89,8 @@ macro "skip_cascade" : tactic => `(tactic|
           case e =>
             first
             | (rw [currentlyEnabled_zihintpause]; rfl)
-            | (rw [currentlyEnabled_zicfilp]; rfl)))
+            | (rw [currentlyEnabled_zicfilp]; rfl)
+            | (rw [currentlyEnabled_svinval]; rfl)))
      done))
 
 /-- The hint of a non-temporal access (Zihintntl) is off: its clause decodes nothing. -/
@@ -135,6 +143,30 @@ lemma field_eq {w : BitVec 32} {hi lo : ℕ} {n : ℕ} (h : bits w.toNat lo (hi 
   rw [Nat.mod_eq_of_lt]
   rw [← h]; exact Nat.mod_lt _ (Nat.two_pow_pos _)
 
+/-- The prefetches (Zicbop) are off: their clause decodes nothing, though its guard holds on some
+words of `ori` to `x0`. -/
+lemma interpret_zicbop {α : Type} (m r : BitVec 5) (f : cbop_zicbop → regidx → α) (s : RvState)
+    (h : encdec_cbop_zicbop_backwards_matches m = true) :
+    interpret fi pick (do
+      let c ← encdec_cbop_zicbop_backwards m
+      let rs ← encdec_reg_backwards r
+      if ((← currentlyEnabled .Ext_Zicbop) : Bool) then pure (some (f c rs)) else pure none) s =
+      .ok none s := by
+  rw [currentlyEnabled_zicbop]
+  have hm : m = 0#5 ∨ m = 1#5 ∨ m = 3#5 := by revert m; decide
+  rcases hm with rfl | rfl | rfl <;>
+  · refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    rfl
+
+/-- Skips the clause of the prefetches, which are off. -/
+macro "skip_zicbop" : tactic => `(tactic|
+  (refine (skip_ite _ _ _ _ ?h).trans ?_
+   case h =>
+     intro hc
+     simp only [Bool.and_eq_true] at hc
+     exact interpret_zicbop _ _ _ _ hc.1.1))
+
 /-! ## Walking to the Clause -/
 
 /-- Skips the clause of `zext.h` on RV32, which the word of `pack` from `x0` also matches: on RV64
@@ -150,7 +182,7 @@ macro "skip_rv32" : tactic => `(tactic|
 
 /-- Walks the decoder's chain to the clause of the word's instruction. -/
 macro "sail_walk" : tactic => `(tactic|
-  repeat (first | skip_guard | skip_cascade | skip_ntl | skip_rv32))
+  repeat (first | skip_guard | skip_zicbop | skip_cascade | skip_ntl | skip_rv32))
 
 /-! ## Taking the Clause -/
 
@@ -163,5 +195,31 @@ macro "take_guard" : tactic => `(tactic| (
 /-- Prepares the body of the instruction's own clause: its fields, and its binds flattened. -/
 macro "body_prep" : tactic => `(tactic| (
   simp only [Sail.BitVec.extractLsb, orM, andM, freeM_bind_assoc, *] at *))
+
+/-- Runs the body of the instruction's own clause, prepared by `body_prep`: it reads the word's
+registers, asks for extensions that are on (Zba, Zbb and Zbs with B, from a hypothesis on
+`misa`; Zbkb, Zifencei) and returns the instruction. -/
+macro "body_run" : tactic => `(tactic| (
+  repeat (first
+    | refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    | refine (interpret_bind_of_ok _ _ _ _ (ce_Zbb _ (by assumption))).trans ?_
+    | refine (interpret_bind_of_ok _ _ _ _ (ce_Zba _ (by assumption))).trans ?_
+    | refine (interpret_bind_of_ok _ _ _ _ (ce_Zbs _ (by assumption))).trans ?_
+    | refine (interpret_bind_of_ok _ _ _ _ (ce_Zbkb _)).trans ?_
+    | refine (interpret_bind_of_ok _ _ _ _ (ce_Zifencei _)).trans ?_
+    | refine (interpret_bind_of_ok _ _ _ _ rfl).trans ?_)
+  rfl))
+
+/-- Decodes a word to the instruction of its clause: walks the chain to it, proves its guard and
+runs its body. -/
+macro "sail_decode" : tactic => `(tactic| (
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    body_run
+  · rfl))
 
 end Zisk.RiscV

@@ -114,6 +114,14 @@ lemma currentlyEnabled_u : currentlyEnabled .Ext_U = pure false := by
 lemma currentlyEnabled_zicbom : currentlyEnabled .Ext_Zicbom = pure false := by
   rw [currentlyEnabled]; simp only [hartSupports]
 
+/-- Zicbop (cache-block prefetches) is off. -/
+lemma currentlyEnabled_zicbop : currentlyEnabled .Ext_Zicbop = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
+
+/-- Svinval (fine-grained address-translation cache invalidation) is off. -/
+lemma currentlyEnabled_svinval : currentlyEnabled .Ext_Svinval = pure false := by
+  rw [currentlyEnabled]; simp only [hartSupports]
+
 /-- Zicboz (cache-block zeroing) is off. -/
 lemma currentlyEnabled_zicboz : currentlyEnabled .Ext_Zicboz = pure false := by
   rw [currentlyEnabled]; simp only [hartSupports]
@@ -167,6 +175,11 @@ lemma ce_Zbs (s : RvState) (hB : _get_Misa_B (s.regs .misa) = 1#1) :
 /-- Zbkb is on: the profile supports it. -/
 lemma ce_Zbkb (s : RvState) :
     interpret fi pick (currentlyEnabled .Ext_Zbkb) s = .ok true s := by
+  rw [currentlyEnabled]; simp only [hartSupports]; rfl
+
+/-- Zifencei is on: the profile supports it. -/
+lemma ce_Zifencei (s : RvState) :
+    interpret fi pick (currentlyEnabled .Ext_Zifencei) s = .ok true s := by
   rw [currentlyEnabled]; simp only [hartSupports]; rfl
 
 end Zisk.RiscV

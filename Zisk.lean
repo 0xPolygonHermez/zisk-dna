@@ -5,7 +5,7 @@ import Zisk.ISA.Bios
 import Zisk.RiscV.Transpile
 import Zisk.RiscV.Machine
 import Zisk.RiscV.Sail.Decode
-import Zisk.RiscV.Simulation
+import Zisk.RiscV.SimulationImm
 import Zisk.Axioms
 
 /-!

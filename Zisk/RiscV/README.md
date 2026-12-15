@@ -18,9 +18,10 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
 - **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
   run once ZisK's BIOS has jumped to the program.
 - **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps
-  of its transpilation, and the states stay related. Each theorem below takes a step with any
-  status and says which it is: one that cannot fail goes on; a jump goes on, or fails where ZisK
-  halts. Proved for:
+  of its transpilation, and the states stay related, unless ZisK's step halts. It is proved by the
+  instruction our decoder reads, from one theorem per kind. Each takes a step with any status and
+  says which it is: one that cannot fail goes on; a jump goes on, or fails where ZisK halts. The
+  kinds:
   - the 49 register operations of the opcodes `OP` and `OP-32` that take one ZisK step
     (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb;
   - the 4 `.uw` operations of Zba, which take two (`step_related_uw`);
@@ -31,10 +32,17 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
     ZisK then lands where its program has no instruction (`Translates.holes`), and halts;
   - the loads and the stores (`step_related_load`, `step_related_store`), when ZisK's access is
     in its regions and its writes in its RAM (`InRegionsUntil`).
+  - the operations with an immediate (`step_related_imm`), the shifts by an immediate, Zbb's
+    rotations and Zbs's bit operations by one included (`step_related_shift`), the operations on
+    one register of Zbb and Zbkb (`step_related_unary`), `lui` and `auipc` (`step_related_lui`,
+    `step_related_auipc`), and the fences, which do nothing on either side
+    (`step_related_fence`);
+  - `ecall`, which is an exit (below), or breaks.
 - **Halt** (`step_halt`): on a word the transpiler makes a halt (`ebreak`, a reserved word), ZisK
   halts, whatever RISC-V does.
 - **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
-  accesses memory outside ZisK's regions, neither of which ZisK can prove.
+  accesses memory outside ZisK's regions, neither of which ZisK can prove. It is proved from the
+  same theorems as `step_related`.
 - **Exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK
   publishing the same output words and ending; an exit with another code, by ZisK never ending
   without failing first.
