@@ -1,5 +1,6 @@
 import PilLean.Security.System
 import PilLean.Arguments.Chain
+import PilLean.Arguments.Links
 import PilLean.Arguments.Memory
 import PilLean.Arguments.Clock
 import PilLean.Arguments.Relay
@@ -27,6 +28,12 @@ axiom by its name.
 
 /-- info: 'PilLean.chain_of_counts' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.chain_of_counts
+
+/-- info: 'PilLean.chain_of_links' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.chain_of_links
+
+/-- info: 'PilLean.keyed_chains' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms PilLean.keyed_chains
 
 /-- info: 'PilLean.reads_of_log' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms PilLean.reads_of_log

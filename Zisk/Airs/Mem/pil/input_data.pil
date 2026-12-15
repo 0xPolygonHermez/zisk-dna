@@ -1,6 +1,6 @@
-// InputData: Mem(N: 2**22, RC: 2, bytes: 8, base_address: 0x1000_0000, size_mb: 2048, immutable: 1, free_input_mem: 1, enable_flag: 1, large_mem: 1, dual_mem: 0, continuous_addresses: 0, lanes_x_row: 1)
+// InputData: Mem(N: 2**22, RC: 2, bytes: 8, base_address: 0x2000_0000, size_mb: 2048, immutable: 1, free_input_mem: 1, enable_flag: 1, large_mem: 1, dual_mem: 0, continuous_addresses: 0, lanes_x_row: 1)
 airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
-                const int base_address = 0x1000_0000, const int size_mb = 2048, int immutable = 1,
+                const int base_address = 0x2000_0000, const int size_mb = 2048, int immutable = 1,
                 const int free_input_mem = 1, const expr enable_flag = 1, const int large_mem = 1,
                 const int dual_mem = 0, const int continuous_addresses = 0, const int lanes_x_row = 1) {
     const expr SEGMENT_L1 = get_L1();
@@ -14,9 +14,9 @@ airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
     // SECURITY: the rows of a segment cannot wrap its addresses around the field.
     //
     // The region checks below bound only the first and the last address of a segment. Within it,
-    // each row keeps the address, or raises it by at most 2^24 (the range check of delta_addr), as
-    // a relation in the field. The first address is below 2^33, and N * 2^24 + 2^34 < p keeps the
-    // whole climb below p.
+    // each row keeps the address, or raises it by at most 2^32 (the two range checks of
+    // delta_addr - 1), as a relation in the field. The first address is below 2^33, and
+    // N * 2^32 + 2^34 < p keeps the whole climb below p.
     assert(N <= 2**24);
 
     const expr mem_size = size_mb * 1024 * 1024;
@@ -106,8 +106,12 @@ airtemplate Mem(const int N = 2**22, const int RC = 2, const int bytes = 8,
     const expr previous_addr = SEGMENT_L1 * (segment_previous_addr - 'addr) + 'addr;
     const expr delta_addr = addr - previous_addr;
 
-    // A new address is higher; the steps are not ordered, since the values never change.
-    range_check(expression: delta_addr - 1, min: 0, max: 2**24 - 1, sel: addr_changes);
+    // A new address is higher, by up to 2^32 words, so the input can be read sparsely anywhere in
+    // its window: delta_addr - 1 is checked as two 16-bit chunks. The steps are not ordered, since
+    // the values never change.
+    col witness bits(16) delta_addr_hi;
+    range_check(expression: delta_addr - 1 - 2**16 * delta_addr_hi, min: 0, max: 2**16 - 1, sel: addr_changes);
+    range_check(expression: delta_addr_hi, min: 0, max: 2**16 - 1, sel: addr_changes);
 
     // If the address does not change, the current address and previous must be the same.
     (1 - addr_changes) * (addr - previous_addr) === 0;

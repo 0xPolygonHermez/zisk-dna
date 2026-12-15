@@ -393,6 +393,64 @@ lemma opResult_of_w {op a b : ℕ} (h : op ∈ wBaseOps) :
 lemma mem_supportedOps_of_alu {op : ℕ} (h : op ∈ aluOps) : op ∈ supportedOps := by
   simp [supportedOps, h]
 
+/-! ## 32-Bit Operations
+
+The 32-bit operations, those whose name ends in `_w`, read only the low 32 bits of `a` and `b`. -/
+
+/-- The operations ZisK marks `m32`: those whose name ends in `_w`. -/
+def m32Ops : List ℕ :=
+  wOps ++ [OP_SLL_W, OP_SRL_W, OP_SRA_W, OP_SIGNEXTEND_W, OP_PACK_W, OP_ROL_W, OP_ROR_W, OP_CLZ_W,
+    OP_CTZ_W, OP_CPOP_W, OP_SLL_U_W, OP_MUL_W, OP_DIVU_W, OP_REMU_W, OP_DIV_W, OP_REM_W]
+
+/-- A list cut where a predicate fails is the same for predicates that agree on it. -/
+lemma takeWhile_congr {α : Type} {f g : α → Bool} :
+    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.takeWhile f = l.takeWhile g
+  | [], _ => rfl
+  | x :: l, h => by
+    simp only [List.takeWhile_cons, h x (List.mem_cons_self ..)]
+    split
+    · rw [takeWhile_congr fun y hy => h y (List.mem_cons_of_mem _ hy)]
+    · rfl
+
+/-- The trailing zeros among the low `w` bits read only those bits. -/
+lemma trailingZeros_mod (w x : ℕ) : trailingZeros w (x % 2 ^ w) = trailingZeros w x := by
+  unfold trailingZeros
+  rw [takeWhile_congr (g := fun k => !x.testBit k) fun k hk => by
+    simp [Nat.testBit_mod_two_pow, List.mem_range.1 hk]]
+
+/-- The leading zeros among the low `w` bits read only those bits. -/
+lemma leadingZeros_mod (w x : ℕ) : leadingZeros w (x % 2 ^ w) = leadingZeros w x := by
+  unfold leadingZeros
+  rw [takeWhile_congr (g := fun k => !x.testBit k) fun k hk => by
+    simp [Nat.testBit_mod_two_pow, List.mem_range.1 (List.mem_reverse.1 hk)]]
+
+/-- The set bits among the low `w` bits read only those bits. -/
+lemma popCount_mod (w x : ℕ) : popCount w (x % 2 ^ w) = popCount w x := by
+  unfold popCount
+  rw [List.filter_congr (q := fun k => x.testBit k) fun k hk => by
+    simp [Nat.testBit_mod_two_pow, List.mem_range.1 hk]]
+
+/-- **The 32-bit operations read the low halves.** On an operation marked `m32`, the result and
+the flag are the same with the high 32 bits of `a` and `b` cleared. -/
+lemma opResult_m32 {op : ℕ} (h : op ∈ m32Ops) (a b : ℕ) :
+    opResult op (a % 2 ^ 32) (b % 2 ^ 32) = opResult op a b ∧
+      opFlag op (a % 2 ^ 32) (b % 2 ^ 32) = opFlag op a b := by
+  -- the facts the cases need, with `2³²` as simp writes it
+  have m32 (x : ℕ) : x % 4294967296 % 32 = x % 32 := Nat.mod_mod_of_dvd x (by norm_num)
+  have m64 (x : ℕ) : x % 4294967296 % 64 = x % 64 := Nat.mod_mod_of_dvd x (by norm_num)
+  have m16 (x : ℕ) : x % 4294967296 % 65536 = x % 65536 := Nat.mod_mod_of_dvd x (by norm_num)
+  have mul (x y : ℕ) : x % 4294967296 * (y % 4294967296) % 4294967296 = x * y % 4294967296 :=
+    (Nat.mul_mod x y _).symm
+  have sx (x : ℕ) : sextBits 32 (x % 4294967296) = sextBits 32 x := by simp [sextBits]
+  have tz (x : ℕ) : trailingZeros 32 (x % 4294967296) = trailingZeros 32 x := trailingZeros_mod 32 x
+  have lz (x : ℕ) : leadingZeros 32 (x % 4294967296) = leadingZeros 32 x := leadingZeros_mod 32 x
+  have pc (x : ℕ) : popCount 32 (x % 4294967296) = popCount 32 x := popCount_mod 32 x
+  simp only [m32Ops, wOps, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with (h | h | h | h | h | h | h | h | h | h | h | h) |
+      (h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h) <;> subst h <;>
+    simp (config := { decide := true }) [opResult, opFlag, wResult, extResult, mulResult,
+      divResult, divFlag, wBase, m32, m64, m16, mul, sx, tz, lz, pc]
+
 /-- Every supported op code fits in a byte. -/
 lemma lt_of_mem_supportedOps {o : ℕ} (ho : o ∈ supportedOps) : o < 2 ^ 8 := by
   revert o

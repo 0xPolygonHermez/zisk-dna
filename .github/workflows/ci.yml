@@ -2,22 +2,35 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lean:
     name: Lean build
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Downloads the Mathlib cache, then runs `lake build --wfail`: any warning fails the build,
-      # including `declaration uses sorry`. `PilLean/Axioms.lean` and `Zisk/Axioms.lean` also fail
-      # it if a main theorem depends on anything beyond Lean's standard axioms.
+      # Allocate swap space to handle large memory usage during the build
+      - name: Add swap
+        run: |
+          sudo fallocate -l 12G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+      # Downloads the Mathlib cache, then continues with the Lean build
       - uses: leanprover/lean-action@v1
         with:
           build-args: "--wfail"
-      # The website (`docs/site`): extract the declarations from the built libraries, and check
-      # that every declaration the pages cite still exists.
+      # It checks the website's citations against the extracted declarations
       - name: Check the website's citations
         run: |
           lake env lean --run docs/site/Extract.lean docs/site/data/decls.json

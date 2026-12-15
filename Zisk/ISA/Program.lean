@@ -29,6 +29,13 @@ def BOOT_ADDR : ℕ := 0x1000
 /-- The address the run ends at. -/
 def END_PC_ADDR : ℕ := 0x1004
 
+/-- Where the BIOS's entry/exit block starts. -/
+def ENTRY_EXIT_JMP_ADDR : ℕ := BOOT_ADDR + 4 * 2
+
+/-- Where `ecall` jumps: the BIOS's ecall handler, after the entry/exit block's 13 setup and
+output instructions and its jump to the end. -/
+def ECALL_HANDLER_ADDR : ℕ := ENTRY_EXIT_JMP_ADDR + 4 * (13 + 1)
+
 /-- An instruction of the program. -/
 structure Instr where
   /-- The operation. -/
@@ -69,6 +76,16 @@ structure Instr where
   storeIndOffset : ℤ
   /-- The bytes an indirect load or store reads or writes. -/
   indWidth : ℕ
+  /-- Whether operand `a` is read from a register. -/
+  aSrcReg : Bool
+  /-- Whether operand `b` is read from a register. -/
+  bSrcReg : Bool
+  /-- Whether the result is stored to a register. -/
+  storeReg : Bool
+  /-- Whether the value stored is the return address `pc + jmp2`, rather than the result. -/
+  storePc : Bool
+  /-- Whether the operation is a 32-bit one. -/
+  m32 : Bool
 
 /-- The operations the machine runs itself, not external. -/
 def mainOps : List ℕ := [OP_FLAG, OP_COPYB, OP_FCALL_PARAM, OP_FCALL, OP_FCALL_GET, OP_HALT]
@@ -86,8 +103,12 @@ structure Instr.Valid (ins : Instr) : Prop where
   aImm : ins.aImm < 2 ^ 64
   /-- The immediate of `b` is a 64-bit value. -/
   bImm : ins.bImm < 2 ^ 64
-  /-- The address a direct store writes to is below `2³²`. -/
-  storeOffset : ins.storeOffset < 2 ^ 32
+  /-- The address a direct store writes to is below `2³³`. -/
+  storeOffset : ins.storeOffset < 2 ^ 33
+  /-- The address `a` is read from is below `2³³`. -/
+  aMem : ins.aSrcMem = true → ins.aImm < 2 ^ 33
+  /-- The address `b` is read from is below `2³³`. -/
+  bMem : ins.bSrcMem = true → ins.bImm < 2 ^ 33
   /-- `a` comes from an immediate or from memory, not both. -/
   aSrc : ins.aSrcImm = true → ins.aSrcMem = false
   /-- `b` comes from an immediate or from memory, not both. -/
@@ -97,11 +118,23 @@ structure Instr.Valid (ins : Instr) : Prop where
   /-- A store is direct or indirect, not both. -/
   storeKind : ins.storeInd = true → ins.storeMem = false
   /-- An indirect access reads or writes 1, 2, 4 or 8 bytes. -/
-  indWidth : ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
+  indWidth : ins.bSrcInd = true ∨ ins.storeInd = true →
+    ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
   /-- The offsets of indirect accesses are below `2³²` in size. -/
   bIndOffset : ins.bIndOffset.natAbs < 2 ^ 32
   /-- The offset of an indirect store is below `2³²` in size. -/
   storeIndOffset : ins.storeIndOffset.natAbs < 2 ^ 32
+  /-- `a` read from a register comes from nowhere else, and names one of `r1` to `r39`. -/
+  aReg : ins.aSrcReg = true →
+    ins.aSrcImm = false ∧ ins.aSrcMem = false ∧ 1 ≤ ins.aImm ∧ ins.aImm ≤ 39
+  /-- `b` read from a register comes from nowhere else, and names one of `r1` to `r39`. -/
+  bReg : ins.bSrcReg = true →
+    ins.bSrcImm = false ∧ ins.bSrcMem = false ∧ ins.bSrcInd = false ∧ 1 ≤ ins.bImm ∧ ins.bImm ≤ 39
+  /-- A store to a register is the only store, and names one of `r1` to `r39`. -/
+  storeRegKind : ins.storeReg = true →
+    ins.storeMem = false ∧ ins.storeInd = false ∧ 1 ≤ ins.storeOffset ∧ ins.storeOffset ≤ 39
+  /-- Whether the operation is 32-bits. -/
+  m32 : ins.m32 = true → ins.external = true ∧ ins.op ∈ m32Ops
 
 /-- A row of a program's data. -/
 structure DataRow where
@@ -127,7 +160,7 @@ def DataRow.words (d : DataRow) : List (ℕ × ℕ) :=
 def DataRow.Valid (d : DataRow) : Prop :=
   d.addr % 8 = 0 ∧
     (if d.rom then ROM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ ROM_ADDR + ROM_SIZE
-      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_SIZE) ∧
+      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_WINDOW_SIZE) ∧
     d.w0 < 2 ^ 64 ∧ d.w1 < 2 ^ 64 ∧ d.w2 < 2 ^ 64 ∧ d.w3 < 2 ^ 64
 
 /-- Whether a data row is valid is decidable. -/
@@ -160,12 +193,17 @@ def Program.dataByte (prog : Program) (a : ℕ) : ℕ :=
 def Instr.accessesMemory (ins : Instr) : Bool :=
   ins.aSrcMem || ins.bSrcMem || ins.bSrcInd || ins.storeMem || ins.storeInd
 
-/-- The instruction at `pc`. -/
+/-- The instruction the machine runs where the program has none: a `HALT`, so that a run that
+gets there fails. -/
+def Instr.fallback : Instr :=
+  ⟨OP_HALT, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8,
+    false, false, false, false, false⟩
+
+/-- The instruction at `pc`: the program's there, or the fallback. -/
 def Program.at {p : ℕ} (prog : Program) (pc : ZMod p) : Instr :=
   match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8⟩
+  | none => Instr.fallback
 
 /-- A valid program: one the machine can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
@@ -183,6 +221,10 @@ structure Program.Valid (prog : Program) (p : ℕ) : Prop where
   data : ∀ d ∈ prog.data, d.Valid
   /-- No two words of the data share an address. -/
   dataAddr : (prog.dataWords.map Prod.fst).Nodup
+  /-- An instruction that stores its return address `pc + jmp2` is at an address below `2³²`, and
+  the return address is below `2³²` too. -/
+  storePc : ∀ r < prog.size, (prog.instr r).storePc = true → prog.addr r < 2 ^ 32 ∧
+    0 ≤ (prog.addr r : ℤ) + (prog.instr r).jmp2 ∧ (prog.addr r : ℤ) + (prog.instr r).jmp2 < 2 ^ 32
 
 variable {p : ℕ}
 
@@ -203,5 +245,15 @@ lemma Program.at_eq (prog : Program)
     simp only [decide_eq_true_eq] at hs
     simp only
     rw [haddr s hmem r hr (hs.trans h.symm)]
+
+/-- Where the instruction does not halt, it is the program's: `pc` is the address of one, as the
+fallback halts. -/
+lemma Program.addr_of_halts_false (prog : Program) {pc : ZMod p}
+    (h : (prog.at pc).halts = false) : ∃ r < prog.size, (prog.addr r : ZMod p) = pc := by
+  unfold Program.at at h
+  split at h
+  · rename_i r hr
+    exact ⟨r, List.mem_range.1 (List.mem_of_find?_eq_some hr), by simpa using List.find?_some hr⟩
+  · simp [Instr.fallback, Instr.halts] at h
 
 end Zisk

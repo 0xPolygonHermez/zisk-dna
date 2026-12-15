@@ -42,7 +42,7 @@ A predicate cannot say that segments form one chain: two segments could pull the
 
 Segment numbers need no range check for this. In a field of `p` elements they could only wrap around with `p` segments, and a balanced bus has fewer than `p` interactions ([[PilLean.chain_of_counts_mod]]). The Segments example shows the whole argument on a small run, from the AIR and its ledger to the conclusion that the run ends at four steps per segment ([[Examples.Segments.segments_correct]]).
 
-In ZisK, both Main and Mem run in segments. On Main's continuation bus, the instances are segments `0, …, n - 1`, one each. Segment 0 starts at `BOOT_ADDR` with `c = 0`, each segment starts where the one before ended, and only the last ends, at `END_PC_ADDR` with `c = 0` ([[Zisk.ziskSystem_segments]]). Main range-checks its segment number anyway, to bound the run by `MAX_STEPS`.
+In ZisK, both Main and Mem run in segments. On Main's continuation bus, the instances are segments `0, …, n - 1`, one each. Segment 0 starts at step 0 and `BOOT_ADDR` with `c = 0`, each segment starts where the one before ended, and only the last ends, at `END_PC_ADDR` with `c = 0` ([[Zisk.ziskSystem_segments]]). Main range-checks its segment number anyway, to bound the run by `MAX_STEPS`.
 
 {{decl Zisk.ziskSystem_segments}}
 
@@ -57,6 +57,16 @@ A memory AIR checks its log one access at a time, each against the one before it
 The form the ZisK proof uses is by rows. Row `t` of Main reads at steps `4t + 1` to `4t + 4` and writes at `4t + 3` to `4t + 5`. If each row's writes leave the row's memory after it, every read returns the memory of its row ([[PilLean.reads_of_rows]]). The window overlaps, since row `t`'s last write and row `t + 1`'s first read share step `4t + 5`. It still works, because a log never holds two accesses at one address and step.
 
 {{decl PilLean.reads_of_rows}}
+
+## Chains of Links
+
+Main's registers need no memory AIR: each access checks itself against the one before it. An access is a *link* ([[PilLean.Link]]): it pulls the point “at my step, the register holds what I leave”, and pushes the point “at my previous access's step, it held what I found”. The previous step is the prover's to choose, but a range check makes it strictly earlier. A start pulls the register's initial point, and a stop pushes its final one.
+
+If every point is pushed as many times as it is pulled, the links form one chain from the start to the stop, in order of their steps, each finding what the one before it left ([[PilLean.chain_of_links]]). No link can point past the access before it, since that access's point would then be pulled with no push; and no group of links can close on itself, since around a cycle the steps would have to strictly increase and come back.
+
+{{decl PilLean.chain_of_links}}
+
+Over time, a chain holds at each step what the last link before it left ([[PilLean.valAt]]): every link finds that value at its step ([[PilLean.LinkChain.before_eq]]) and leaves its own right after ([[PilLean.LinkChain.after_eq]]). With many registers, each keyed by its own, the same holds register by register ([[PilLean.keyed_chains]]), which [From Rows to a Run](#run) uses.
 
 ## A Clock That Does Not Repeat
 

@@ -16,8 +16,9 @@ import PilLean.Security.System
 import PilLean.Security.BusTerm
 
 -- Arguments: proof arguments that need no AIR: chains of segments by counting, the offline
--- memory check, a clock that does not repeat, and relays on a counted bus
+-- memory check, a clock that does not repeat, relays on a counted bus, and chains of links
 import PilLean.Arguments.Chain
+import PilLean.Arguments.Links
 import PilLean.Arguments.Memory
 import PilLean.Arguments.Clock
 import PilLean.Arguments.Relay
