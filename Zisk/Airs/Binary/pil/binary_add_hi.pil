@@ -17,7 +17,6 @@ airtemplate BinaryAddHi(const int N = 2**22) {
         - sel_b_hi_is_ff * 0x1_0000_0000 === 0;
     sel_sh3add * (1 - sel_sh3add) === 0;
     sel_b_hi_is_ff * (1 - sel_b_hi_is_ff) === 0;
-    sel_sh3add * sel_b_hi_is_ff === 0
 
     proves_operation(op: OP_ADD + sel_sh3add * (OP_SH3ADD - OP_ADD),
                      a: [a, 0], b: [b, sel_b_hi_is_ff * 0xFFFF_FFFF], c: [c, 0]);

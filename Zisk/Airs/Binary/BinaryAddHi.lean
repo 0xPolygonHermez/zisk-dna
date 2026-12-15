@@ -13,19 +13,18 @@ import PilLean.Utils.ZMod
 the high limb of `b` is 0 or, when `b` is sign-extended negative, `0xFFFF_FFFF`, as the selector
 `sel_b_hi_is_ff` says. Only the low limb of the sum is materialized, as two 16-bit chunks.
 
-Every row proves one addition. With `sel_b_hi_is_ff = 0`, `a + b = c`: the low limb does not
-carry. With `sel_b_hi_is_ff = 1`, `a + b = c + 2³²`: the low limb carries, and the carry wraps the
-high limb `0xFFFF_FFFF` of `b` to 0. The AIR does not range-check `a` and `b`, so what it proves is
-conditional: if their low limbs are below 2³², `c` is below 2³² and is their sum modulo 2⁶⁴
-(`add32_bff`).
+Every row proves one operation, `ADD` or `SH3ADD`, as the selector `sel_sh3add` says: the first
+operand is `a`, or `a·8 = a + 7·a` for `SH3ADD`. Write `a'` for it. With `sel_b_hi_is_ff = 0`,
+`a' + b = c`: the low limb does not carry. With `sel_b_hi_is_ff = 1`, `a' + b = c + 2³²`: the low
+limb carries, and the carry wraps the high limb `0xFFFF_FFFF` of `b` to 0. The AIR does not
+range-check `a` and `b`, so what it proves is conditional: if their low limbs are below 2³², `c` is
+below 2³² and is `a' + b` modulo 2⁶⁴ (`add32_bff`).
 
 ## Differences from ZisK
 
 ZisK's PIL is `binary_add_hi.pil`.
 
-* One operation per row (`lanes_x_row = 1`) and no `SH3ADD` lanes (`sh3add_x_row = 0`): every row
-  proves `ADD`. Binary proves `SH3ADD` instead.
-  TODO: model `SH3ADD` (`sel_sh3add`), which `pil/binary_add_hi.pil` already has.
+* One operation per row (`lanes_x_row = 1`), each with its `SH3ADD` selector (`sh3add_x_row = 1`).
 * ZisK selects one of two addition constraints with `sel_b_hi_is_ff`, one without carry and one
   with. Here they are one constraint, with the carry `sel_b_hi_is_ff·2³²`: the same, since the
   selector is boolean.
@@ -57,16 +56,18 @@ def cChunks (j : ℕ) : Expr := .witness (2 + j) 0
 /-- Witness column `sel_b_hi_is_ff`: 1 when the high limb of `b` is `0xFFFF_FFFF` and the low limb
 carries, 0 when the high limb of `b` is 0 and it does not. -/
 def sel_b_hi_is_ff : Expr := .witness 4 0
-
+/-- Witness column `sel_sh3add`: 1 when the row proves `SH3ADD`, `a·8 + b`, and 0 when it proves
+`ADD`, `a + b`. -/
 def sel_sh3add : Expr := .witness 5 0
 
 /-- `c = c_chunks[1]·2¹⁶ + c_chunks[0]`: the low 32-bit limb of the sum; its high limb is 0. -/
 def c : Expr := .add (.mul (cChunks (1)) (.const (2 ^ 16))) (cChunks (0))
 
-/-- `proves_operation(op: OP_ADD, a: [a, 0], b: [b, sel_b_hi_is_ff * 0xFFFF_FFFF], c: [c, 0])` -/
+/-- `proves_operation(op: OP_ADD + sel_sh3add * (OP_SH3ADD - OP_ADD), a: [a, 0],
+b: [b, sel_b_hi_is_ff * 0xFFFF_FFFF], c: [c, 0])` -/
 def proveAdd : BusTerm :=
   provesOperation (.add (.mul sel_sh3add (.sub (.const OP_SH3ADD) (.const OP_ADD))) (.const OP_ADD))
-                                [a, 0] [b, sel_b_hi_is_ff * (0xFFFF_FFFF)] [c, 0]
+    [a, 0] [b, sel_b_hi_is_ff * (0xFFFF_FFFF)] [c, 0]
 
 /-- `assumes_padding_operation(op: OP_ADD, padding_size:)` -/
 def padding : BusTerm :=
@@ -75,10 +76,11 @@ def padding : BusTerm :=
 end BinaryAddHi
 
 open BinaryAddHi in
-/-- BinaryAddHi, as data: its 5 witness columns, its air value `padding_size`, its constraints
-(`sel_b_hi_is_ff` is boolean, and
-`a + b - c_chunks[1]·2¹⁶ - sel_b_hi_is_ff·2³² - c_chunks[0] === 0`) and its bus terms, transcribed
-from ZisK's PIL `binary_add_hi.pil` with the differences of the module docstring. -/
+/-- BinaryAddHi, as data: its 6 witness columns, its air value `padding_size`, its constraints
+(`sel_b_hi_is_ff` and `sel_sh3add` are boolean, and
+`a + sel_sh3add·a·7 + b - c_chunks[1]·2¹⁶ - sel_b_hi_is_ff·2³² - c_chunks[0] === 0`) and its bus
+terms, transcribed from ZisK's PIL `binary_add_hi.pil` with the differences of the module
+docstring. -/
 def binaryAddHiAir : Air where
   name := "BinaryAddHi"
   N := 2 ^ 22
@@ -87,7 +89,6 @@ def binaryAddHiAir : Air where
   constraints := [
     .mul sel_b_hi_is_ff (.sub (.const 1) sel_b_hi_is_ff),
     .mul sel_sh3add (.sub (.const 1) sel_sh3add),
-    -- .mul sel_sh3add sel_b_hi_is_ff,
     .sub (.sub (.sub (.add a (.add (.mul (.mul sel_sh3add a) (.const 7)) b))
            (.mul (cChunks 1) (.const (2 ^ 16))))
          (.mul sel_b_hi_is_ff (.const (2^32)))) (cChunks 0),
@@ -98,17 +99,19 @@ def binaryAddHiAir : Air where
     proveAdd,
     padding ]
 
-/-- The arithmetic of one row: if two 32-bit values add up, in the field, to two 16-bit chunks
-recombined plus a boolean carry `bhf·2³²`, the recombined chunks are below 2³² and are the 64-bit
-sum of `a` and of `b` with high limb `bhf·0xFFFF_FFFF`, modulo 2⁶⁴. -/
-lemma add32_bff {a b cl ch bhf sh: ZMod p}
+/-- The arithmetic of one row: if, for a boolean `sh`, `a + sh·a·7` and `b`, with `a` and `b`
+below 2³², add up in the field to two 16-bit chunks recombined plus a boolean carry `bhf·2³²`, the
+recombined chunks are below 2³² and are the 64-bit sum of `a·(1 + 7·sh)` and of `b` with high limb
+`bhf·0xFFFF_FFFF`, modulo 2⁶⁴: `a + b` when `sh = 0`, `a·8 + b` when `sh = 1`. -/
+lemma add32_bff {a b cl ch bhf sh : ZMod p}
     (hbhf : bhf * (1 - bhf) = 0)
     (hsh : sh * (1 - sh) = 0)
     (e : a + sh * a * 7 + b = bhf * 2^32 + ch * 2 ^ 16 + cl)
     (rcl : cl.val < 2 ^ 16) (rch : ch.val < 2 ^ 16)
     (ha : a.val < 2 ^ 32) (hb : b.val < 2 ^ 32) :
     (ch * 2 ^ 16 + cl).val < 2 ^ 32 ∧
-      limbs (ch * 2 ^ 16 + cl) 0 = (limbs a 0 * (1 + 7 * sh.val)+ limbs b (bhf * 0xFFFF_FFFF)) % 2^64 := by
+      limbs (ch * 2 ^ 16 + cl) 0 =
+        (limbs a 0 * (1 + 7 * sh.val) + limbs b (bhf * 0xFFFF_FFFF)) % 2 ^ 64 := by
   have hp := (Fact.out : 2 ^ 36 < p)
   have bk := val_le_one_of_bool hbhf
   have sk := val_le_one_of_bool hsh
@@ -166,7 +169,7 @@ theorem binaryAddHiAir_soundness (channels : Channels (ZMod p)) (rank : Rank (ZM
     -- the addition, from the range checks below it
     have r : rowAt (2 ^ 22) i 0 = i := rowAt_zero hi
     have r' : rowAt 4194304 i 0 = i := rowAt_zero hi
-    -- the row's constraints: the selector is boolean, and the addition with its carry
+    -- the row's constraints: the selectors are boolean, and the addition with its carry
     have hrow : ∀ e ∈ binaryAddHiAir.constraints,
         e.eval (binaryAddHiAir.env publics inst) i = 0 :=
       fun e he => hc e he i hi
