@@ -235,17 +235,9 @@ theorem jumpsUntil_of_run {P : RvProgram} {prog : Program} (htr : Translates P p
     (hnf : NoFail (p := p) prog input free n) (m : ℕ) : JumpsUntil (p := p) prog input free m := by
   have haddr : ∀ r < prog.size, prog.addr r < p :=
     fun r hr => lt_trans (htr.addrs r hr) (by omega)
-  have hat : prog.at (END_PC_ADDR : ZMod p) = mk OP_COPYB (.imm 0) (.imm 0) .none 0 0 := by
-    simpa [bios] using (htr.hasBios hp haddr).at 1 (by simp [bios])
+  have hat := (htr.hasBios hp haddr).at_end
   -- from `n` on, the run stays at `END_PC_ADDR`
-  have hstay : ∀ j, (State.run (p := p) prog input free (n + j)).pc = (END_PC_ADDR : ZMod p) := by
-    intro j
-    induction j with
-    | zero => exact hend
-    | succ j ih =>
-      rw [← add_assoc, State.run]
-      simp only [State.step, ih, hat]
-      simp [mk, nextPc]
+  have hstay := bios_end (htr.hasBios hp haddr) hend
   have hendv : ((END_PC_ADDR : ℕ) : ZMod p).val < 2 ^ 32 := by
     rw [ZMod.val_natCast, Nat.mod_eq_of_lt (by unfold END_PC_ADDR; omega)]
     unfold END_PC_ADDR; norm_num

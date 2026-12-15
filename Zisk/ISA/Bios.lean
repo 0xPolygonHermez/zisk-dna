@@ -124,8 +124,8 @@ lemma bios_ops : OP_EQ ∉ mainOps ∧ OP_ADD ∉ mainOps ∧ OP_PUBOUT ∉ main
 
 What the BIOS does on ZisK's machine, for a program that holds it (`Program.HasBios`): it starts the
 program (`bios_start`); from its return address, it publishes the output and ends the run
-(`bios_output`); and its handler ends the run on the exit system call (`bios_exit_zero`,
-`bios_exit_halt`) and returns from any other (`bios_ecall_return`).
+(`bios_output`), which then stays at its end (`bios_end`); and its handler ends the run on the exit
+system call (`bios_exit_zero`, `bios_exit_halt`) and returns from any other (`bios_ecall_return`).
 -/
 
 section Run
@@ -400,12 +400,14 @@ theorem bios_exit_zero (hb : prog.HasBios p entry) {t : ℕ}
   norm_num
 
 /-- **The exit system call, with another code.** From the handler, with `a7 = 93` and `a0 ≠ 0`, the
-run reaches the BIOS's `HALT` two steps later: no run of more steps is free of failures. -/
+run reaches the BIOS's `HALT`, at `ECALL_HANDLER_ADDR + 12`, two steps later: no run of more steps
+is free of failures. -/
 theorem bios_exit_halt (hb : prog.HasBios p entry) {t : ℕ}
     (ht : (State.run prog input free t).pc = (ECALL_HANDLER_ADDR : ZMod p))
     (h17 : (State.run (p := p) prog input free t).regs 17 = CAUSE_EXIT)
     (h10 : (State.run (p := p) prog input free t).regs 10 ≠ 0) :
-    ∀ n, t + 2 < n → ¬ NoFail (p := p) prog input free n := by
+    (State.run (p := p) prog input free (t + 2)).pc = ((ECALL_HANDLER_ADDR + 12 : ℕ) : ZMod p) ∧
+      ∀ n, t + 2 < n → ¬ NoFail (p := p) prog input free n := by
   have a16 := hb.at 16 (by simp [bios])
   have a18 := hb.at 18 (by simp [bios])
   have a19 := hb.at 19 (by simp [bios])
@@ -428,6 +430,7 @@ theorem bios_exit_halt (hb : prog.HasBios p entry) {t : ℕ}
     bios_step
     simp [h10]
     norm_num
+  refine ⟨by rw [e2]; simp [ECALL_HANDLER_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR], ?_⟩
   intro n hn hno
   apply hno (t + 2) hn
   left
@@ -464,6 +467,23 @@ theorem bios_ecall_return (hb : prog.HasBios p entry) {t : ℕ}
   rw [State.run, e1]
   simp only [State.step, a17]
   bios_step
+
+/-- The instruction at `END_PC_ADDR`: a copy of 0 that stays there. -/
+lemma Program.HasBios.at_end (hb : prog.HasBios p entry) :
+    prog.at (END_PC_ADDR : ZMod p) = Zisk.mk OP_COPYB (.imm 0) (.imm 0) .none 0 0 := by
+  simpa [bios] using hb.at 1 (by simp [bios])
+
+/-- **The end.** From `END_PC_ADDR`, the run stays there. -/
+theorem bios_end (hb : prog.HasBios p entry) {n : ℕ}
+    (hend : (State.run (p := p) prog input free n).pc = (END_PC_ADDR : ZMod p)) (j : ℕ) :
+    (State.run (p := p) prog input free (n + j)).pc = (END_PC_ADDR : ZMod p) := by
+  have a1 := hb.at_end
+  induction j with
+  | zero => exact hend
+  | succ j ih =>
+    rw [← add_assoc, State.run]
+    simp only [State.step, ih, a1]
+    simp [mk, nextPc]
 
 end Run
 

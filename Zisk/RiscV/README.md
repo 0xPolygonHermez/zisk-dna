@@ -45,7 +45,14 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
   same theorems as `step_related`.
 - **Exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK
   publishing the same output words and ending; an exit with another code, by ZisK never ending
-  without failing first.
+  without failing first. The program returns to the BIOS (`publishesFrom_of_return`), or makes the
+  exit system call, whose transpilation jumps to the BIOS's handler (`bios_exit_zero`,
+  `bios_exit_halt`).
+- **Run** (`simulate`, `simulate_spec`): the RISC-V run ZisK's follows, each of its steps matched
+  with a step of ZisK's run, its free input ZisK's free value there (`simFree`). By induction, it
+  has broken, or exited with code 0 and ZisK's outputs, or goes on related to ZisK's run. ZisK's
+  run reaches `END_PC_ADDR` and stays there (`bios_end`), where the program has no code: so the
+  RISC-V run cannot go on forever without breaking.
 
 ZisK's run is a function of its input and free values, so the run `ziskSystem_run` gives is the one
 the simulation follows. It ends, and no step of it fails (`NoFail`), so the RISC-V run cannot have

@@ -6,6 +6,7 @@ import Zisk.RiscV.Transpile
 import Zisk.RiscV.Machine
 import Zisk.RiscV.Sail.Decode
 import Zisk.RiscV.SimulationImm
+import Zisk.RiscV.Statement
 import Zisk.Axioms
 
 /-!
