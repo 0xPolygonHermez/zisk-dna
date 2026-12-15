@@ -89,6 +89,14 @@ lemma bits_lt (w lo len : ℕ) : bits w lo len < 2 ^ len := Nat.mod_lt _ (Nat.tw
 /-- A register field names one of `x0` to `x31`. -/
 lemma reg_lt (w lo : ℕ) : bits w lo 5 < 32 := bits_lt w lo 5
 
+/-- The offset of `jal` is even. -/
+lemma immJ_even (w : ℕ) : immJ w % 2 = 0 := by
+  unfold immJ sext; split_ifs <;> omega
+
+/-- The offset of a branch is even. -/
+lemma immB_even (w : ℕ) : immB w % 2 = 0 := by
+  unfold immB sext; split_ifs <;> omega
+
 /-- The size of an `n`-bit value read as signed is at most `2 ^ n`. -/
 lemma sext_natAbs_le {n x : ℕ} (h : x < 2 ^ n) : (sext n x).natAbs ≤ 2 ^ n := by
   have : ((2 ^ n : ℕ) : ℤ) = 2 ^ n := by norm_cast

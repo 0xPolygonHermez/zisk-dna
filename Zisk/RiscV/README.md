@@ -18,13 +18,17 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
 - **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
   run once ZisK's BIOS has jumped to the program.
 - **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps
-  of its transpilation, and the states stay related. Proved for:
+  of its transpilation, and the states stay related. Each theorem below takes a step with any
+  status and says which it is: one that cannot fail goes on; a jump goes on, or fails where ZisK
+  halts. Proved for:
   - the 49 register operations of the opcodes `OP` and `OP-32` that take one ZisK step
     (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb;
   - the 4 `.uw` operations of Zba, which take two (`step_related_uw`);
-  - `jal`, `jalr` and the branches, to aligned targets (`step_related_jal`, `step_related_jalr`,
+  - `jal`, `jalr` and the branches (`step_related_jal`, `step_related_jalr`,
     `step_related_branch`), `jalr` in one ZisK step or two, when ZisK's jumps are from and to
-    addresses below `2³²` (`JumpsUntil`), as an accepted proof's are (`jumpsUntil_of_run`);
+    addresses below `2³²` (`JumpsUntil`), as an accepted proof's are (`jumpsUntil_of_run`). A
+    target `4k + 2` traps (`interpret_try_step_trap`), and a step that lands at `TRAP_ADDR` fails;
+    ZisK then lands where its program has no instruction (`Translates.holes`), and halts;
   - the loads and the stores (`step_related_load`, `step_related_store`), when ZisK's access is
     in its regions and its writes in its RAM (`InRegionsUntil`).
 - **Halt** (`step_halt`): on a word the transpiler makes a halt (`ebreak`, a reserved word), ZisK
@@ -109,7 +113,9 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
   the run in failure. A program that relies on a trap handler (to emulate misaligned accesses, say)
   is not one ZisK can run.
 - **In the Lean**: `IsStart` sets `mtvec` to `TRAP_ADDR`; `step` reports a failure when the pc
-  lands there.
+  lands there. Sail's exception handler, in machine mode, sends the pc to `mtvec`
+  (`interpret_exception_handler`), so a step that traps ends there (`interpret_try_step_trap`): a
+  jump to a target that is not a multiple of 4 does.
 - **Could ZisK change it?** Possibly: ZisK already keeps `mtvec` in a CSR cell; a trap could jump
   there, as RISC-V does. Whether it is worth it depends on whether programs need handlers.
 - **Status**: verified for halts (`halt_with_error`); the machine's convention is ours.

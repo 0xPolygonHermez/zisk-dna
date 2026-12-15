@@ -8,8 +8,8 @@ import Zisk.Programs.Run
 **Work in progress: every proof here is `sorry`, and this module is not imported by `Zisk`.** The
 definitions it is stated with are in `Zisk/RiscV/Relation.lean`; what is proved so far, the start
 (`start_exists`, `start_related`), the register operations (`step_related_reg`,
-`step_related_uw`), `jal`, `jalr` and the branches to aligned targets (`step_related_jal`,
-`step_related_jalr`, `step_related_branch`), the loads and the stores (`step_related_load`,
+`step_related_uw`), `jal`, `jalr` and the branches (`step_related_jal`, `step_related_jalr`,
+`step_related_branch`), the loads and the stores (`step_related_load`,
 `step_related_store`), and the halts (`step_halt`), is in `Zisk/RiscV/Simulation.lean`.
 
 The end-to-end theorem (`riscv_run`): if the verifier accepts a proof for the ZisK program the
@@ -71,11 +71,13 @@ theorem step_related (P : RvProgram) (prog : Program) (htr : Translates P prog)
   sorry
 
 /-- A step of the machine that fails is matched by a step of ZisK's run that halts, or that
-accesses memory outside its regions, or writes outside its RAM. -/
+accesses memory outside its regions, or writes outside its RAM. A jump to a target that is not a
+multiple of 4, or to `TRAP_ADDR`, fails. -/
 theorem step_failure (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState) (t : ℕ)
     (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
-    (hok : ¬ Breaks P s) (hstep : step RA0 (fiOf zfree t) pick s = (.failure, s')) :
+    (hok : ¬ Breaks P s) (hjumps : JumpsUntil (p := p) prog input zfree (t + 2))
+    (hstep : step RA0 (fiOf zfree t) pick s = (.failure, s')) :
     ∃ k ≤ 2, (prog.at (State.run (p := p) prog input zfree (t + k)).pc).halts = true ∨
       ¬ InRegionsUntil (p := p) prog input zfree (t + k + 1) := by
   sorry

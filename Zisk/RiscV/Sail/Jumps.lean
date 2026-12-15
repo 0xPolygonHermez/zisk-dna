@@ -13,9 +13,11 @@ integer, it is our decoder's (`sailImmJ_toInt`, `sailImmB_toInt`).
 
 A jump goes through `jump_to`: with C off, as on ZisK, a target with bit 1 set traps, and any other
 target becomes the next pc. `jalr` clears bit 0 of its target first (`update_zero_toNat`), and
-expects no landing pad, as Zicfilp is off. The lemmas here are for targets that are multiples of 4
-(`access_low_of_mod_four`), the jumps that retire. A branch not taken retires without a jump,
-wherever its target is.
+expects no landing pad, as Zicfilp is off. A target is even, so it is a multiple of 4
+(`access_low_of_mod_four`), and the jump retires, or it is `4k + 2` (`access_low_of_mod_four_two`),
+and the jump traps (`interpret_execute_jal_trap`, `interpret_execute_btype_trap`,
+`interpret_execute_jalr_trap`), leaving the state as it found it. A branch not taken retires without
+a jump, wherever its target is.
 -/
 
 namespace Zisk.RiscV
@@ -302,5 +304,72 @@ lemma update_zero_toNat (x : BitVec 64) :
     Nat.shiftRight_eq_div_pow]
   have := x.isLt
   rw [Nat.mod_eq_of_lt (by omega)]
+
+/-! ## The Jumps that Trap -/
+
+/-- A jump to a target with bit 0 clear and bit 1 set traps, from the privilege and at the pc it
+found, and changes nothing. -/
+lemma interpret_jump_to_trap (target : BitVec 64) (h0 : BitVec.access target 0 = 0#1)
+    (h1 : BitVec.access target 1 = 1#1) (s : RvState) :
+    ∃ ctx, interpret fi pick (jump_to target) s =
+      .ok (.Trap (s.regs .cur_privilege, ctx, s.regs .PC)) s := by
+  unfold jump_to
+  simp only [h0, h1, currentlyEnabled_zca]
+  exact ⟨_, rfl⟩
+
+/-- `jal` to a target `4k + 2` traps, and changes nothing. -/
+lemma interpret_execute_jal_trap (imm : BitVec 21) (rd : BitVec 5) (s : RvState)
+    (h : (s.regs .PC + sign_extend (m := 64) imm).toNat % 4 = 2) :
+    ∃ ctx, interpret fi pick (execute (.Make_instruction_J (.JAL (imm, .Regidx rd)))) s =
+      .ok (.Trap (s.regs .cur_privilege, ctx, s.regs .PC)) s := by
+  obtain ⟨h0, h1⟩ := access_low_of_mod_four_two _ h
+  obtain ⟨ctx, hj⟩ := interpret_jump_to_trap (fi := fi) (pick := pick) _ h0 h1 s
+  refine ⟨ctx, ?_⟩
+  show interpret fi pick (execute_Make_instruction_J (.JAL (imm, .Regidx rd))) s = _
+  unfold execute_Make_instruction_J
+  sail_rfl
+  sail_rfl
+  sail_step hj
+  rfl
+
+/-- A branch taken to a target `4k + 2` traps, and changes nothing. -/
+lemma interpret_execute_btype_trap (imm : BitVec 13) (rs2 rs1 : BitVec 5) (op : bop) (s : RvState)
+    (ht : btaken op (s.x rs1.toNat) (s.x rs2.toNat) = true)
+    (h : (s.regs .PC + sign_extend (m := 64) imm).toNat % 4 = 2) :
+    ∃ ctx, interpret fi pick
+        (execute (.Make_instruction_B (.BTYPE (imm, .Regidx rs2, .Regidx rs1, op)))) s =
+      .ok (.Trap (s.regs .cur_privilege, ctx, s.regs .PC)) s := by
+  obtain ⟨h0, h1⟩ := access_low_of_mod_four_two _ h
+  obtain ⟨ctx, hj⟩ := interpret_jump_to_trap (fi := fi) (pick := pick) _ h0 h1 s
+  refine ⟨ctx, ?_⟩
+  show interpret fi pick (execute_Make_instruction_B (.BTYPE (imm, .Regidx rs2, .Regidx rs1, op)))
+    s = _
+  unfold execute_Make_instruction_B
+  cases op <;>
+  · simp only [freeM_bind_assoc]
+    sail_step interpret_rX_bits rs1 s
+    sail_step interpret_rX_bits rs2 s
+    sail_rfl
+    simp only [btaken] at ht
+    simp only [ht, ↓reduceIte]
+    sail_rfl
+    exact hj
+
+/-- `jalr` to a target `4k + 2`, once bit 0 is cleared, traps, and changes nothing. -/
+lemma interpret_execute_jalr_trap (imm : BitVec 12) (rs1 rd : BitVec 5) (s : RvState)
+    (h : (Sail.BitVec.update (s.x rs1.toNat + sign_extend (m := 64) imm) 0 0#1).toNat % 4 = 2) :
+    ∃ ctx, interpret fi pick
+        (execute (.Make_instruction_J (.JALR (imm, .Regidx rs1, .Regidx rd)))) s =
+      .ok (.Trap (s.regs .cur_privilege, ctx, s.regs .PC)) s := by
+  obtain ⟨h0, h1⟩ := access_low_of_mod_four_two _ h
+  obtain ⟨ctx, hj⟩ := interpret_jump_to_trap (fi := fi) (pick := pick) _ h0 h1 s
+  refine ⟨ctx, ?_⟩
+  show interpret fi pick (execute_Make_instruction_J (.JALR (imm, .Regidx rs1, .Regidx rd))) s = _
+  unfold execute_Make_instruction_J
+  sail_rfl
+  sail_step interpret_rX_bits rs1 s
+  sail_rfl
+  sail_step hj
+  rfl
 
 end Zisk.RiscV

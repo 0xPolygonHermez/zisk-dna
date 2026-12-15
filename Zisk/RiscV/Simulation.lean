@@ -4,6 +4,7 @@ import Zisk.RiscV.Sail.DecodeReg
 import Zisk.RiscV.Sail.Start
 import Zisk.RiscV.Sail.Access
 import Zisk.RiscV.Sail.Uw
+import Zisk.RiscV.Sail.Trap
 
 /-!
 # The Simulation, Instruction by Instruction
@@ -21,8 +22,14 @@ it is the transpiled instruction, run by ZisK's machine (`State.step`): one step
 `.uw` operations and `jalr` with an odd offset, the second at an internal address. The values agree
 because ZisK's operations are RISC-V's (`opResult_sailRFun`, `uwResult_eq`), the pcs because ZisK
 takes a branch when RISC-V does (`branch_flag`) and jumps where RISC-V does (`jalr_one_target`,
-from ZisK's jumps being below `2³²`: `JumpsUntil`), and memory because a load or a store accesses the same bytes on both sides (`loadN_withFree_eq`,
-`writeBytes_toNat_eq`).
+from ZisK's jumps being below `2³²`: `JumpsUntil`), and memory because a load or a store accesses
+the same bytes on both sides (`loadN_withFree_eq`, `writeBytes_toNat_eq`).
+
+Each theorem takes a step of the machine with any status, and says which it is (`step_ok`). A step
+that cannot fail goes on. A jump to a target `4k + 2` traps (`interpret_try_step_trap_here`), and
+one that lands at `TRAP_ADDR` fails, as the machine stops there: ZisK's run then lands where its
+program has no instruction (`Translates.holes`), and halts (`halts_of_val`). So these are also the
+jumps' cases of `step_failure`.
 -/
 
 open PilLean LeanRV64D LeanRV64D.Functions Sail Sail.ArchSem
@@ -87,17 +94,40 @@ lemma RvState.Ready.endStep {s : RvState} (h : s.Ready) : s.endStep.Ready := by
   split
   · exact (h.set _ _ (by decide)).set _ _ (by decide)
   · exact h.set _ _ (by decide)
-/-- A step of the machine that goes on ends in the state Sail's RISC-V step leaves. -/
-lemma step_running {ra0 fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n} {s s' S : RvState}
-    {b : Bool} (hra : s.regs .PC ≠ ra0) (hw : ¬ (s.word = ECALL ∧ s.regs .x17 = SYS_EXIT))
+
+/-- A step of the machine whose Sail step returns ends in the state Sail's step leaves: it fails if
+the pc is at `TRAP_ADDR`, and goes on otherwise. -/
+lemma step_ok {ra0 fi : BitVec 64} {pick : (n : ℕ) → 0 < n → Fin n} {s s' S : RvState}
+    {st : RvStatus} {b : Bool} (hra : s.regs .PC ≠ ra0)
+    (hw : ¬ (s.word = ECALL ∧ s.regs .x17 = SYS_EXIT))
     (h : interpret fi pick (try_step 0 false) s = .ok b S)
-    (hstep : step ra0 fi pick s = (.running, s')) : s' = S := by
+    (hstep : step ra0 fi pick s = (st, s')) :
+    s' = S ∧ st = if s'.regs .PC = TRAP_ADDR then .failure else .running := by
   unfold step at hstep
   rw [ite_eq_right hra, ite_eq_right hw, h] at hstep
   dsimp only at hstep
-  split at hstep
-  · exact absurd (Prod.mk.inj hstep).1 (fun h => RvStatus.noConfusion h)
-  · exact (Prod.mk.inj hstep).2.symm
+  split at hstep <;> obtain ⟨rfl, rfl⟩ := Prod.mk.inj hstep <;> simp_all
+
+/-- The status `step_ok` gives, with the pc elsewhere than `TRAP_ADDR`: the step goes on. -/
+lemma status_running {st : RvStatus} {x : BitVec 64}
+    (hst : st = if x = TRAP_ADDR then .failure else .running) (h : x.toNat ≠ 4) :
+    st = .running := by
+  rw [hst, ite_eq_right (fun e => h (by rw [e]; rfl))]
+
+/-- The status `step_ok` gives, with the pc at `TRAP_ADDR`: the step fails. -/
+lemma status_failure {st : RvStatus} {x : BitVec 64}
+    (hst : st = if x = TRAP_ADDR then .failure else .running) (h : x = TRAP_ADDR) :
+    st = .failure := by
+  rw [hst, ite_eq_left h]
+
+/-- ZisK's run at a state whose pc is where a RISC-V jump fails, at an address `4k + 2` or at
+`TRAP_ADDR`, runs the fallback, a `HALT`. -/
+lemma halts_of_val {p : ℕ} [NeZero p] {P : RvProgram} {prog : Program} (htr : Translates P prog)
+    (haddr : ∀ r < prog.size, prog.addr r < p) {z : State p} {a : ℕ} (hz : z.pc.val = a)
+    (ha : a % 4 = 2 ∨ a = TRAP_ADDR.toNat) : (prog.at z.pc).halts = true := by
+  have e : z.pc = (a : ZMod p) := by rw [← hz, ZMod.natCast_zmod_val]
+  rw [e]
+  exact htr.halts_at haddr (hz ▸ ZMod.val_lt _) ha
 
 /-! ## ZisK's Side -/
 
@@ -216,17 +246,17 @@ end
 
 variable {p : ℕ}
 
-/-- **The simulation of the register operations**. A step of the machine on
-a word of `P` that decodes to one of them is matched by one step of ZisK's run on its
-transpilation: the states stay related, and the machine keeps its invariant. -/
+/-- **The simulation of the register operations**. A step of the machine on a word of `P` that
+decodes to one of them goes on, and is matched by one step of ZisK's run on its transpilation: the
+states stay related, and the machine keeps its invariant. -/
 theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog : Program)
     (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.r op))
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    st = .running ∧ Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   -- the word at the pc is `P`'s
   have hword := hinv.word hcode
@@ -259,7 +289,7 @@ theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog 
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
     simp [ECALL, opcode, bits] at h51
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
   -- the state the instruction leaves
   have hrd : (s.word.extractLsb 11 7).toNat = rd w := by rw [extractLsb_toNat, hword]; rfl
   have hrs1 : (s.word.extractLsb 19 15).toNat = rs1 w := by rw [extractLsb_toNat, hword]; rfl
@@ -276,6 +306,8 @@ theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog 
   have hnpc : s2.regs .nextPC = BitVec.addInt (s.regs .PC) 4 := by
     rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
     exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  refine ⟨status_running hst (by
+    rw [RvState.endStep_pc, hnpc, hpc4]; unfold ROM_ADDR at hlo; omega), ?_⟩
   have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
   have hready : s2.Ready := by
     rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
@@ -363,23 +395,25 @@ lemma val_natCast_add_intCast [NeZero p] (n : ℕ) (d : ℤ) (h0 : 0 ≤ (n : �
     rw [← Int.cast_natCast (((n : ℤ) + d).toNat), Int.toNat_of_nonneg h0]; push_cast; rfl]
   rw [ZMod.val_natCast, Nat.mod_eq_of_lt (by omega)]
 
-/-- **The simulation of `jal`**. A step of the machine on a word of `P` that decodes to `jal`, to
-a target that is a multiple of 4, is matched by one step of ZisK's run on its transpilation: the
-states stay related, and the machine keeps its invariant. -/
+/-- **The simulation of `jal`**. A step of the machine on a word of `P` that decodes to `jal` goes
+on, and is matched by one step of ZisK's run on its transpilation: the states stay related, and the
+machine keeps its invariant. Or, its target `4k + 2`, it fails, and ZisK's step lands where its
+program has no instruction, and the run halts there. -/
 theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some .jal)
-    (halign : (((s.regs .PC).toNat : ℤ) + immJ w) % 4 = 0)
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    (st = .running ∧ Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s') ∨
+      (st = .failure ∧
+        (prog.at (State.run (p := p) prog input zfree (t + 1)).pc).halts = true) := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   -- the word at the pc is `P`'s
   have hword := hinv.word hcode
   have h111 := decode_eq_jal hdecode
   have hr := hinv.ready
-  -- the target: no wrap-around, a multiple of 4
+  -- the target: no wrap-around
   have hJ := sailImmJ_toInt s.word
   rw [hword] at hJ
   have hJr := toInt_bounds (sailImmJ s.word)
@@ -389,16 +423,50 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
     (by rw [hJ]; exact hpos) (by rw [hJ]; exact hlt.trans (by norm_num))
   rw [hJ] at htgt
   generalize htarget : s.regs .PC + sign_extend (m := 64) (sailImmJ s.word) = target at htgt
-  have h4 : target.toNat % 4 = 0 := by
-    rw [htgt]; exact toNat_mod_four halign
-  obtain ⟨h0, h1⟩ := access_low_of_mod_four target h4
-  -- the model's step: the word decodes to `jal`, which jumps and writes `x rd`
+  -- the model's step: the word decodes to `jal`
   have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
     rw [hword]; unfold opcode bits at h111; unfold bits; omega)
   have hdec := sail_decode_jal (fi := fiOf zfree t) (pick := pick) s.word (hword ▸ hdecode)
     s.beginStep
   have hTpc : (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).regs .PC = s.regs .PC :=
     (RvState.set_regs_ne _ _ _ _ (by decide)).trans (RvState.beginStep_regs s _ (by decide))
+  -- our machine's step: not a return to the BIOS, not the exit call
+  have hra : s.regs .PC ≠ RA0 := by
+    intro h; rw [h] at hlo
+    simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
+  have hecall : s.word ≠ ECALL := by
+    intro h; rw [h] at hword; subst hword
+    simp [ECALL, opcode, bits] at h111
+  -- ZisK's step: the transpiled jump, to the target
+  have hp' : NeZero p := ⟨by omega⟩
+  have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
+    rw [hrel.pc, ZMod.natCast_zmod_val]
+  have hat : prog.at (State.run (p := p) prog input zfree t).pc = jal w := by
+    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
+    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
+    subst htl
+    rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
+    exact hl ((s.regs .PC).toNat, jal w) (by simp [translate])
+  obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_jal prog (zfree t) _ w hat
+  have hrun : State.run (p := p) prog input zfree (t + 1) =
+    State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
+  rw [hrun]
+  have hzt : (State.step prog (zfree t) (State.run (p := p) prog input zfree t)).pc.val =
+      target.toNat := by
+    rw [htgt, hzpc', hzpc,
+      val_natCast_add_intCast _ _ hpos (hlt.trans_le (by exact_mod_cast hp.le))]
+  -- the target is even: a multiple of 4, or `4k + 2`, where `jal` traps and ZisK halts
+  have := immJ_even w
+  rcases (show target.toNat % 4 = 0 ∨ target.toNat % 4 = 2 by rw [htgt]; omega) with h4 | h4
+  swap
+  · obtain ⟨S, hS, hpc⟩ := interpret_try_step_trap_here (fi := fiOf zfree t) (pick := pick) s hr
+      hinv.mtvec ⟨hlo, hhi⟩ hal hrvc _ hdec
+      (interpret_execute_jal_trap _ _ _ (by rw [hTpc, htarget]; exact h4))
+    obtain ⟨rfl, hst⟩ := step_ok hra (fun h => hecall h.1) hS hstep
+    exact .inr ⟨status_failure hst hpc, halts_of_val htr haddr hzt (.inl h4)⟩
+  left
+  obtain ⟨h0, h1⟩ := access_low_of_mod_four target h4
+  -- `jal` jumps and writes `x rd`
   have hexec := interpret_execute_jal (fi := fiOf zfree t) (pick := pick) (sailImmJ s.word)
     (s.word.extractLsb 11 7) (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4))
     (by rw [hTpc, htarget]; exact h0) (by rw [hTpc, htarget]; exact h1)
@@ -414,18 +482,12 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
     ⟨hlo, hhi⟩
     hal hrvc _ hdec hexec ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.active)
     ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.triggers)
-  -- our machine's step: not a return to the BIOS, not the exit call
+  -- our machine's step: Sail's
   have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
     unfold ROM_ADDR ROM_SIZE at hhi
     simp [BitVec.addInt]
     omega
-  have hra : s.regs .PC ≠ RA0 := by
-    intro h; rw [h] at hlo
-    simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
-  have hecall : s.word ≠ ECALL := by
-    intro h; rw [h] at hword; subst hword
-    simp [ECALL, opcode, bits] at h111
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
   -- the state the instruction leaves
   have hrd : (s.word.extractLsb 11 7).toNat = rd w := by rw [extractLsb_toNat, hword]; rfl
   rw [hrd] at hs'
@@ -436,6 +498,8 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
   have hnpc : s2.regs .nextPC = target := by
     rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
     exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  refine ⟨status_running hst (by
+    rw [RvState.endStep_pc, hnpc, htgt]; unfold ROM_ADDR at hlo; omega), ?_⟩
   have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
   have hready : s2.Ready := by
     rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
@@ -443,25 +507,10 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
     intro j
     rw [RvState.x_set _ _ _ (by decide)]
     exact RvState.x_set _ _ _ (by decide) j
-  -- ZisK's step: the transpiled jump
-  have hp' : NeZero p := ⟨by omega⟩
-  have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
-    rw [hrel.pc, ZMod.natCast_zmod_val]
-  have hat : prog.at (State.run (p := p) prog input zfree t).pc = jal w := by
-    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-    subst htl
-    rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
-    exact hl ((s.regs .PC).toNat, jal w) (by simp [translate])
-  obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_jal prog (zfree t) _ w hat
-  have hrun : State.run (p := p) prog input zfree (t + 1) =
-    State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
-  rw [hrun]
   have hrdl : rd w < 32 := Nat.mod_lt _ (by decide)
   refine ⟨⟨?_, ?_, ?_⟩, ⟨hready.endStep, ?_, ?_⟩⟩
   -- the pc: the target
-  · rw [RvState.endStep_pc, hnpc, htgt, hzpc', hzpc,
-      val_natCast_add_intCast _ _ hpos (hlt.trans_le (by exact_mod_cast hp.le))]
+  · rw [RvState.endStep_pc, hnpc, hzt]
   -- the registers: `rd` the return address, the others as they were
   · intro j hj1 hj32
     rw [RvState.endStep_x, ← hS, hzregs]
@@ -487,18 +536,19 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
     exact hinv.rom a h1 h2
 
 /-- **The simulation of the branches**. A step of the machine on a word of `P` that decodes to a
-branch, not taken or taken to a target that is a multiple of 4, is matched by one step of ZisK's
-run on its transpilation: the states stay related, and the machine keeps its invariant. -/
+branch goes on, and is matched by one step of ZisK's run on its transpilation: the states stay
+related, and the machine keeps its invariant. Or, taken to a target `4k + 2`, it fails, and ZisK's
+step lands where its program has no instruction, and the run halts there. -/
 theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
     (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.branch op))
-    (halign : btaken op.sail (s.x (rs1 w)) (s.x (rs2 w)) = true →
-      (((s.regs .PC).toNat : ℤ) + immB w) % 4 = 0)
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    (st = .running ∧ Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s') ∨
+      (st = .failure ∧
+        (prog.at (State.run (p := p) prog input zfree (t + 1)).pc).halts = true) := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   -- the word at the pc is `P`'s
   have hword := hinv.word hcode
@@ -506,7 +556,7 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
   have hr := hinv.ready
   have hrs1 : (s.word.extractLsb 19 15).toNat = rs1 w := by rw [extractLsb_toNat, hword]; rfl
   have hrs2 : (s.word.extractLsb 24 20).toNat = rs2 w := by rw [extractLsb_toNat, hword]; rfl
-  -- the target: no wrap-around, a multiple of 4 if the branch is taken
+  -- the target: no wrap-around
   have hB := sailImmB_toInt s.word
   rw [hword] at hB
   have hBr := toInt_bounds (sailImmB s.word)
@@ -517,7 +567,7 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
     (by rw [hB]; exact hpos) (by rw [hB]; exact hlt.trans (by norm_num))
   rw [hB] at htgt
   generalize htarget : s.regs .PC + sign_extend (m := 64) (sailImmB s.word) = target at htgt
-  -- the model's step: the word decodes to the branch, which moves the next pc if taken
+  -- the model's step: the word decodes to the branch
   have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
     rw [hword]; unfold opcode bits at h99; unfold bits; omega)
   have hdec := sail_decode_branch (fi := fiOf zfree t) (pick := pick) op s.word
@@ -528,44 +578,13 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
     intro v j
     rw [RvState.x_set _ _ _ (by decide)]
     exact RvState.x_set _ _ _ (by decide) j
-  have hexec := interpret_execute_btype (fi := fiOf zfree t) (pick := pick) (sailImmB s.word)
-    (s.word.extractLsb 24 20) (s.word.extractLsb 19 15) op.sail
-    (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4))
-    (by
-      rw [ht1x, ht1x, hrs1, hrs2, hTpc, htarget]
-      intro hb
-      exact access_low_of_mod_four target (by rw [htgt]; exact toNat_mod_four (halign hb)))
-  rw [ht1x, ht1x, hrs1, hrs2, hTpc, htarget] at hexec
-  -- the next pc: the target if the branch is taken, 4 bytes on otherwise
-  generalize hb : btaken op.sail (s.x (rs1 w)) (s.x (rs2 w)) = b at hexec halign
-  have hS : (if b = true then (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).set
-        .nextPC target else s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)) =
-      s.beginStep.set .nextPC (if b then target else BitVec.addInt (s.regs .PC) 4) := by
-    cases b
-    · rfl
-    · exact RvState.set_set _ _ _ _
-  rw [hS] at hexec
-  generalize hnpc : (if b then target else BitVec.addInt (s.regs .PC) 4) = npc at hexec
-  have hs'' : ∀ (r : Register), r ≠ .nextPC → r ≠ .minstret_increment →
-      (s.beginStep.set .nextPC npc).regs r = s.regs r :=
-    fun r h2 h3 => Eq.trans (RvState.set_regs_ne s.beginStep .nextPC r _ h2)
-      (RvState.beginStep_regs s r h3)
-  have htry := interpret_try_step (fi := fiOf zfree t) (pick := pick) s _ hr ⟨hlo, hhi⟩
-    hal hrvc _ hdec hexec ((hs'' _ (by decide) (by decide)).trans hr.active)
-    ((hs'' _ (by decide) (by decide)).trans hr.triggers)
   -- our machine's step: not a return to the BIOS, not the exit call
-  have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
-    unfold ROM_ADDR ROM_SIZE at hhi
-    simp [BitVec.addInt]
-    omega
   have hra : s.regs .PC ≠ RA0 := by
     intro h; rw [h] at hlo
     simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
     simp [ECALL, opcode, bits] at h99
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
-  subst hs'
   -- ZisK's step: the transpiled branch
   have hp' : NeZero p := ⟨by omega⟩
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
@@ -589,18 +608,74 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
   have hval1 := hval (rs1 w) (Nat.mod_lt _ (by decide))
   have hval2 := hval (rs2 w) (Nat.mod_lt _ (by decide))
   have hflag := branch_flag op (s.x (rs1 w)) (s.x (rs2 w))
-  rw [hb] at hflag
   rw [← hval1, ← hval2] at hflag
   obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_branchOp prog (zfree t) _ w _ _ hext hflag.1 hat
-  rw [hflag.2] at hzpc'
+  rw [hflag.2, hzpc] at hzpc'
   have hrun : State.run (p := p) prog input zfree (t + 1) =
     State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
   rw [hrun]
+  -- the target is even: a multiple of 4, or `4k + 2`, where a branch taken traps and ZisK halts
+  have := immB_even w
+  by_cases htrap : btaken op.sail (s.x (rs1 w)) (s.x (rs2 w)) = true ∧ target.toNat % 4 = 2
+  · obtain ⟨hb, h⟩ := htrap
+    obtain ⟨S, hS, hpc⟩ := interpret_try_step_trap_here (fi := fiOf zfree t) (pick := pick) s hr
+      hinv.mtvec ⟨hlo, hhi⟩ hal hrvc _ hdec
+      (interpret_execute_btype_trap _ _ _ _ _ (by rw [ht1x, ht1x, hrs1, hrs2]; exact hb)
+        (by rw [hTpc, htarget]; exact h))
+    obtain ⟨rfl, hst⟩ := step_ok hra (fun h => hecall h.1) hS hstep
+    refine .inr ⟨status_failure hst hpc, halts_of_val htr haddr ?_ (.inl h)⟩
+    rw [hzpc', ite_eq_left hb, htgt,
+      val_natCast_add_intCast _ _ hpos (hlt.trans_le (by exact_mod_cast hp.le))]
+  left
+  have h4 : btaken op.sail (s.x (rs1 w)) (s.x (rs2 w)) = true → target.toNat % 4 = 0 := by
+    intro hb
+    rcases (show target.toNat % 4 = 0 ∨ target.toNat % 4 = 2 by rw [htgt]; omega) with h | h
+    · exact h
+    · exact absurd ⟨hb, h⟩ htrap
+  -- the branch moves the next pc if taken
+  have hexec := interpret_execute_btype (fi := fiOf zfree t) (pick := pick) (sailImmB s.word)
+    (s.word.extractLsb 24 20) (s.word.extractLsb 19 15) op.sail
+    (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4))
+    (by
+      rw [ht1x, ht1x, hrs1, hrs2, hTpc, htarget]
+      intro hb
+      exact access_low_of_mod_four target (h4 hb))
+  rw [ht1x, ht1x, hrs1, hrs2, hTpc, htarget] at hexec
+  -- the next pc: the target if the branch is taken, 4 bytes on otherwise
+  generalize hb : btaken op.sail (s.x (rs1 w)) (s.x (rs2 w)) = b at hexec h4 hzpc'
+  have hS : (if b = true then (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).set
+        .nextPC target else s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)) =
+      s.beginStep.set .nextPC (if b then target else BitVec.addInt (s.regs .PC) 4) := by
+    cases b
+    · rfl
+    · exact RvState.set_set _ _ _ _
+  rw [hS] at hexec
+  generalize hnpc : (if b then target else BitVec.addInt (s.regs .PC) 4) = npc at hexec
+  have hs'' : ∀ (r : Register), r ≠ .nextPC → r ≠ .minstret_increment →
+      (s.beginStep.set .nextPC npc).regs r = s.regs r :=
+    fun r h2 h3 => Eq.trans (RvState.set_regs_ne s.beginStep .nextPC r _ h2)
+      (RvState.beginStep_regs s r h3)
+  have htry := interpret_try_step (fi := fiOf zfree t) (pick := pick) s _ hr ⟨hlo, hhi⟩
+    hal hrvc _ hdec hexec ((hs'' _ (by decide) (by decide)).trans hr.active)
+    ((hs'' _ (by decide) (by decide)).trans hr.triggers)
+  -- our machine's step: Sail's
+  have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
+    unfold ROM_ADDR ROM_SIZE at hhi
+    simp [BitVec.addInt]
+    omega
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
+  subst hs'
+  have hn : (s.beginStep.set .nextPC npc).regs .nextPC = npc :=
+    Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  refine ⟨status_running hst (by
+    rw [RvState.endStep_pc, hn, ← hnpc]
+    unfold ROM_ADDR at hlo
+    cases b
+    · simp only [Bool.false_eq_true, ↓reduceIte]; rw [hpc4]; omega
+    · simp only [↓reduceIte]; rw [htgt]; omega), ?_⟩
   refine ⟨⟨?_, ?_, ?_⟩, ⟨((hr.beginStep).set _ _ (by decide)).endStep, ?_, ?_⟩⟩
   -- the pc: the target if the branch is taken, 4 bytes on otherwise
-  · have hn : (s.beginStep.set .nextPC npc).regs .nextPC = npc :=
-      Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
-    rw [RvState.endStep_pc, hn, hzpc', hzpc, ← hnpc]
+  · rw [RvState.endStep_pc, hn, hzpc', ← hnpc]
     cases b
     · simp only [Bool.false_eq_true, ↓reduceIte]
       rw [hpc4,
@@ -734,16 +809,16 @@ lemma ROp.uwSecond_op {op : ROp} (hop : op ∈ uwOps) (w : ℕ) (j : ℤ) :
     OP_ADD, OP_SH1ADD, OP_SH2ADD, OP_SH3ADD, OP_HALT]
 
 /-- **The simulation of the `.uw` operations**. A step of the machine on a word of `P` that decodes
-to one of them is matched by two steps of ZisK's run on its transpilation: the states stay related,
-and the machine keeps its invariant. -/
+to one of them goes on, and is matched by two steps of ZisK's run on its transpilation: the states
+stay related, and the machine keeps its invariant. -/
 theorem step_related_uw (op : ROp) (hop : op ∈ uwOps) (P : RvProgram) (prog : Program)
     (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.r op))
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 2)) ∧ RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    st = .running ∧ Related s' (State.run (p := p) prog input zfree (t + 2)) ∧ RvInv P s' := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   -- the word at the pc is `P`'s
   have hword := hinv.word hcode
@@ -776,7 +851,7 @@ theorem step_related_uw (op : ROp) (hop : op ∈ uwOps) (P : RvProgram) (prog : 
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
     simp [ECALL, opcode, bits] at h59
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
   -- the state the instruction leaves
   have hrd : (s.word.extractLsb 11 7).toNat = rd w := by rw [extractLsb_toNat, hword]; rfl
   have hrs1 : (s.word.extractLsb 19 15).toNat = rs1 w := by rw [extractLsb_toNat, hword]; rfl
@@ -793,6 +868,8 @@ theorem step_related_uw (op : ROp) (hop : op ∈ uwOps) (P : RvProgram) (prog : 
   have hnpc : s2.regs .nextPC = BitVec.addInt (s.regs .PC) 4 := by
     rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
     exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  refine ⟨status_running hst (by
+    rw [RvState.endStep_pc, hnpc, hpc4]; unfold ROM_ADDR at hlo; omega), ?_⟩
   have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
   have hready : s2.Ready := by
     rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
@@ -994,21 +1071,24 @@ lemma jalr_second_op (w : ℕ) (j : ℤ) :
       ≠ OP_HALT := by
   simp [mk, OP_AND, OP_HALT]
 
-/-- **The simulation of `jalr`**. A step of the machine on a word of `P` that decodes to `jalr`,
-to a target that is a multiple of 4, is matched by the steps of ZisK's run on its transpilation, one
-for an even offset, two for an odd one, when that run jumps from results below `2³²` and lands below
-`2³²`, as an accepted proof's does: the states stay related, and the machine keeps its
-invariant. -/
+/-- **The simulation of `jalr`**. When ZisK's run jumps from results below `2³²` and lands below
+`2³²`, as an accepted proof's does, a step of the machine on a word of `P` that decodes to `jalr`
+goes on, and is matched by the steps of ZisK's run on its transpilation, one for an even offset,
+two for an odd one: the states stay related, and the machine keeps its invariant. Or, its target
+`4k + 2` or `TRAP_ADDR`, it fails, and ZisK's steps land where its program has no instruction, and
+the run halts there. -/
 theorem step_related_jalr (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some .jalr)
-    (halign : jalrTarget (s.x (rs1 w)) w % 4 = 0)
     (hjumps : JumpsUntil (p := p) prog input zfree (t + 2))
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + if immI w % 2 = 0 then 1 else 2)) ∧
-      RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    (st = .running ∧
+        Related s' (State.run (p := p) prog input zfree (t + if immI w % 2 = 0 then 1 else 2)) ∧
+        RvInv P s') ∨
+      (st = .failure ∧ (prog.at (State.run (p := p) prog input zfree
+        (t + if immI w % 2 = 0 then 1 else 2)).pc).halts = true) := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   -- the word at the pc is `P`'s
   have hword := hinv.word hcode
@@ -1016,7 +1096,7 @@ theorem step_related_jalr (P : RvProgram) (prog : Program) (htr : Translates P p
   have hr := hinv.ready
   have hrs1 : (s.word.extractLsb 19 15).toNat = rs1 w := by rw [extractLsb_toNat, hword]; rfl
   have hrd : (s.word.extractLsb 11 7).toNat = rd w := by rw [extractLsb_toNat, hword]; rfl
-  -- the target: `rs1` plus the offset, bit 0 cleared, a multiple of 4
+  -- the target: `rs1` plus the offset, bit 0 cleared
   have hI := sailImmI_toInt s.word
   rw [hword] at hI
   have htgt : (Sail.BitVec.update (s.x (rs1 w) + sign_extend (m := 64) (s.word.extractLsb 31 20))
@@ -1024,8 +1104,7 @@ theorem step_related_jalr (P : RvProgram) (prog : Program) (htr : Translates P p
     rw [update_zero_toNat, add_sign_extend_u64 _ _ (by norm_num), hI]; rfl
   generalize htarget' : Sail.BitVec.update (s.x (rs1 w) +
     sign_extend (m := 64) (s.word.extractLsb 31 20)) 0 0#1 = target at htgt
-  obtain ⟨h0, h1⟩ := access_low_of_mod_four target (by rw [htgt]; exact halign)
-  -- the model's step: the word decodes to `jalr`, which jumps and writes `x rd`
+  -- the model's step: the word decodes to `jalr`
   have hrvc : s.word.extractLsb 1 0 = 0b11#2 := field_eq (by
     rw [hword]; unfold opcode bits at h103; unfold bits; omega)
   have hdec := sail_decode_jalr (fi := fiOf zfree t) (pick := pick) s.word (hword ▸ hdecode)
@@ -1034,50 +1113,13 @@ theorem step_related_jalr (P : RvProgram) (prog : Program) (htr : Translates P p
     intro j
     rw [RvState.x_set _ _ _ (by decide)]
     exact RvState.x_set _ _ _ (by decide) j
-  have hexec := interpret_execute_jalr (fi := fiOf zfree t) (pick := pick)
-    (s.word.extractLsb 31 20) (s.word.extractLsb 19 15) (s.word.extractLsb 11 7)
-    (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4))
-    (by rw [ht1x, hrs1, htarget']; exact h0) (by rw [ht1x, hrs1, htarget']; exact h1)
-  have hTn : (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).regs .nextPC =
-      BitVec.addInt (s.regs .PC) 4 :=
-    Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
-  rw [ht1x, hrs1, htarget', RvState.set_set, hTn] at hexec
-  have hs'' : ∀ (i : ℕ) (v : BitVec 64) (r : Register), ¬ IsXReg r → r ≠ .nextPC →
-      r ≠ .minstret_increment → ((s.beginStep.set .nextPC target).setX i v).regs r = s.regs r :=
-    fun i v r h1 h2 h3 => Eq.trans (RvState.setX_regs _ i v r h1)
-      (Eq.trans (RvState.set_regs_ne s.beginStep .nextPC r _ h2) (RvState.beginStep_regs s r h3))
-  have htry := interpret_try_step (fi := fiOf zfree t) (pick := pick) s _ hr
-    ⟨hlo, hhi⟩
-    hal hrvc _ hdec hexec ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.active)
-    ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.triggers)
   -- our machine's step: not a return to the BIOS, not the exit call
-  have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
-    unfold ROM_ADDR ROM_SIZE at hhi
-    simp [BitVec.addInt]
-    omega
   have hra : s.regs .PC ≠ RA0 := by
     intro h; rw [h] at hlo
     simp [RA0, BIOS_RETURN_ADDR, ENTRY_EXIT_JMP_ADDR, BOOT_ADDR, ROM_ADDR] at hlo
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
     simp [ECALL, opcode, bits] at h103
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
-  -- the state the instruction leaves
-  rw [hrd] at hs'
-  have hnext := hs'' (rd w) (BitVec.addInt (s.regs .PC) 4)
-  generalize hS : (s.beginStep.set .nextPC target).setX (rd w) (BitVec.addInt (s.regs .PC) 4)
-    = s2 at hs' hnext
-  subst hs'
-  have hnpc : s2.regs .nextPC = target := by
-    rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
-    exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
-  have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
-  have hready : s2.Ready := by
-    rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
-  have ht2x : ∀ j, (s.beginStep.set .nextPC target).x j = s.x j := by
-    intro j
-    rw [RvState.x_set _ _ _ (by decide)]
-    exact RvState.x_set _ _ _ (by decide) j
   -- ZisK's side: the target, the same; `rd`, the return address
   have hp' : NeZero p := ⟨by omega⟩
   have hpcp : (s.regs .PC).toNat + 4 < p := by
@@ -1097,129 +1139,188 @@ theorem step_related_jalr (P : RvProgram) (prog : Program) (htr : Translates P p
   simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
   subst htl
   simp only [translate, jalr] at hl
-  -- what both sides leave but the pc and `rd`
-  have hfinal : ∀ z : State p, z.pc.val = jalrTarget (s.x (rs1 w)) w → z.mem =
-      (State.run (p := p) prog input zfree t).mem →
-      (∀ j, 1 ≤ j → j < 32 → z.regs j = if j = rd w then (s.regs .PC).toNat + 4
-        else (State.run (p := p) prog input zfree t).regs j) →
-      Related s2.endStep z ∧ RvInv P s2.endStep := by
-    intro z hzp hzm hzr
-    refine ⟨⟨?_, ?_, ?_⟩, ⟨hready.endStep, ?_, ?_⟩⟩
-    · rw [RvState.endStep_pc, hnpc, htgt, hzp]
-    · intro j hj1 hj32
-      rw [RvState.endStep_x, ← hS, hzr j hj1 hj32]
-      by_cases h0 : rd w = 0
-      · rw [h0, RvState.setX_zero, ite_eq_right (by omega), ht2x]
-        exact hrel.regs j hj1 hj32
-      · rw [RvState.x_setX _ _ _ _ ⟨Nat.one_le_iff_ne_zero.2 h0, hrdl⟩ ⟨hj1, hj32⟩]
-        by_cases hj : j = rd w
-        · rw [ite_eq_left hj, ite_eq_left hj, hpc4]
-        · rw [ite_eq_right hj, ite_eq_right hj, ht2x]
-          exact hrel.regs j hj1 hj32
-    · intro a ha hsys
-      rw [RvState.endStep_mem, hmem, hzm]
-      exact hrel.mem a ha hsys
-    · rw [RvState.endStep_regs _ _ (by decide), hnext _ (by decide) (by decide) (by decide)]
-      exact hinv.mtvec
-    · intro a h1 h2
-      rw [RvState.endStep_mem, hmem]
-      exact hinv.rom a h1 h2
-  -- the registers a step that writes `rd` leaves
-  have hregs : ∀ v : ℕ, ∀ j, 1 ≤ j → j < 32 →
-      (if rd w = 0 then (State.run (p := p) prog input zfree t).regs
-        else Function.update (State.run (p := p) prog input zfree t).regs (rd w) v) j =
-      if j = rd w then v else (State.run (p := p) prog input zfree t).regs j := by
-    intro v j hj1 _
-    split
-    · rw [ite_eq_right (by omega)]
-    · by_cases hj : j = rd w
-      · subst hj; rw [Function.update_self, ite_eq_left rfl]
-      · rw [Function.update_of_ne hj, ite_eq_right hj]
-  by_cases hev : immI w % 2 = 0
-  -- an even offset: one step, the target from `rs1`, cut to 32 bits, plus the offset
-  · rw [ite_eq_left hev] at hl ⊢
-    have hat : prog.at (State.run (p := p) prog input zfree t).pc =
-        mk OP_AND (.imm JALR_MASK) (regB (rs1 w)) (regDst (rd w)) (immI w) 4 (setPc := true)
-          (storePc := true) := by
-      rw [hzpc, prog.at_natCast haddr (by omega)]
-      exact hl _ (List.mem_singleton_self _)
-    obtain ⟨hzpc', hzmem, hzregs, hzc⟩ := State.step_jalrOne prog (zfree t) _ w hat
-    have hrun : State.run (p := p) prog input zfree (t + 1) =
-      State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
-    -- ZisK jumps from a result below `2³²`, and lands below `2³²`
-    obtain ⟨hn, hland⟩ := hjumps t (by omega)
-    have hX := hn (by simp [hat, mk])
-    rw [hrun, hzc, hval _ hrs1l, opResult_and_mask] at hX
-    rw [hrun, hzpc', hval _ hrs1l, opResult_and_mask] at hland
-    rw [hrun]
-    apply hfinal _ _ hzmem
-    · intro j hj1 hj32
-      rw [hzregs, hregs _ j hj1 hj32, hzpc, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega)]
-    · rw [hzpc', hval _ hrs1l, opResult_and_mask]
-      unfold jalrTarget
-      have hd := immI_bounds w
-      generalize (s.x (rs1 w)).toNat = X at hX hland ⊢
-      have hsum : ((X / 2 * 2 % 2 ^ 32 : ℕ) : ZMod p) + (immI w : ZMod p) =
-          ((((X / 2 * 2 : ℕ) : ℤ) + immI w : ℤ) : ZMod p) := by
-        rw [Nat.mod_eq_of_lt hX, Int.cast_add, Int.cast_natCast]
-      rw [hsum] at hland ⊢
-      by_cases hpos : 0 ≤ ((X / 2 * 2 : ℕ) : ℤ) + immI w
-      -- the sum is not below 0: RISC-V's target
-      · have ht := jalr_one_target X (immI w) hd hev hX hpos
-        have hTp : u64 (X + immI w) / 2 * 2 < p := by omega
-        rw [ht, Int.cast_natCast, ZMod.val_natCast, Nat.mod_eq_of_lt hTp]
-      -- below 0: ZisK would land at `p` minus a little, above `2³²`
-      · have hv := val_intCast_of_neg (p := p) (z := ((X / 2 * 2 : ℕ) : ℤ) + immI w)
-          (by omega) (by omega)
-        omega
-  -- an odd offset: two steps, `rs1` plus the offset, then its bit 0 cleared
-  · rw [ite_eq_right hev] at hl ⊢
-    simp only [twoSteps] at hl
-    have hl1 := hl _ (List.mem_cons_self ..)
-    have hl2 := hl _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    dsimp only at hl1 hl2
-    obtain ⟨r, hr', hra'⟩ := prog.atNat_addr (hl2 ▸ jalr_second_op w _)
-    have hia : ia < p := hra' ▸ haddr r hr'
-    have hat1 : prog.at (State.run (p := p) prog input zfree t).pc =
-        mk OP_ADD (.imm (u64 (immI w))) (regB (rs1 w)) .none ((ia : ℤ) - (s.regs .PC).toNat)
-          ((ia : ℤ) - (s.regs .PC).toNat) := by
-      rw [hzpc, prog.at_natCast haddr (by omega)]; exact hl1
-    obtain ⟨hz1pc, hz1mem, hz1regs, hz1c⟩ := State.step_jalrFirst prog (zfree t) _ w _ hat1
-    generalize hz1 : State.step prog (zfree t) (State.run (p := p) prog input zfree t) = z1
-      at hz1pc hz1mem hz1regs hz1c
-    have hz1pc' : z1.pc = (ia : ZMod p) := by rw [hz1pc, hzpc]; push_cast; ring
-    have hat2 : prog.at z1.pc = mk OP_AND (.imm JALR_MASK) .lastC (regDst (rd w)) 0
-        ((s.regs .PC).toNat + 4 - ia) (setPc := true) (storePc := true) := by
-      rw [hz1pc', prog.at_natCast haddr hia]; exact hl2
-    obtain ⟨hz2pc, hz2mem, hz2regs, hz2c⟩ :=
-      State.step_jalrSecond prog (zfree (t + 1)) z1 w _ hat2
-    have hrun : State.run (p := p) prog input zfree (t + 2) =
-        State.step prog (zfree (t + 1)) z1 := by
-      rw [← hz1]; rfl
-    have hrun1 : State.run (p := p) prog input zfree (t + 1) = z1 := by
-      rw [← hz1]; rfl
-    -- ZisK's second step jumps from a result below `2³²`: RISC-V's target
-    have hu : u64 ((s.x (rs1 w)).toNat + immI w) < 2 ^ 64 := by unfold u64; omega
-    have hT : opResult OP_AND JALR_MASK (u64 ((s.x (rs1 w)).toNat + immI w)) =
+  -- what ZisK's steps leave: memory as it was, `rd` the return address, the pc the target
+  obtain ⟨hzm, hzr, hzp⟩ :
+      (State.run (p := p) prog input zfree (t + if immI w % 2 = 0 then 1 else 2)).mem =
+        (State.run (p := p) prog input zfree t).mem ∧
+      (∀ j, 1 ≤ j → j < 32 →
+        (State.run (p := p) prog input zfree (t + if immI w % 2 = 0 then 1 else 2)).regs j =
+          if j = rd w then (s.regs .PC).toNat + 4
+          else (State.run (p := p) prog input zfree t).regs j) ∧
+      (State.run (p := p) prog input zfree (t + if immI w % 2 = 0 then 1 else 2)).pc.val =
         jalrTarget (s.x (rs1 w)) w := by
-      rw [show u64 ((s.x (rs1 w)).toNat + immI w) =
-          (BitVec.ofNat 64 (u64 ((s.x (rs1 w)).toNat + immI w))).toNat by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hu], opResult_and_mask, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt hu]
-      rfl
-    have hlt : jalrTarget (s.x (rs1 w)) w < 2 ^ 32 := by
-      have h : (State.run (p := p) prog input zfree (t + 2)).c < 2 ^ 32 :=
-        (hjumps (t + 1) (by omega)).1 (by simp [hrun1, hat2, mk])
-      rwa [hrun, hz2c, hz1c, hval _ hrs1l, opResult_add_u64, hT] at h
-    have hTp : jalrTarget (s.x (rs1 w)) w < p := by omega
-    rw [hrun]
-    apply hfinal _ _ (hz2mem.trans hz1mem)
-    · intro j hj1 hj32
-      rw [hz2regs, hz1regs, hregs _ j hj1 hj32, hz1pc', ZMod.val_natCast, Nat.mod_eq_of_lt hia]
-      congr 1
-      omega
-    · rw [hz2pc, hz1c, hval _ hrs1l, opResult_add_u64, hT, Nat.mod_eq_of_lt hlt,
-        ZMod.val_natCast, Nat.mod_eq_of_lt hTp]
+    -- the registers a step that writes `rd` leaves
+    have hregs : ∀ v : ℕ, ∀ j, 1 ≤ j → j < 32 →
+        (if rd w = 0 then (State.run (p := p) prog input zfree t).regs
+          else Function.update (State.run (p := p) prog input zfree t).regs (rd w) v) j =
+        if j = rd w then v else (State.run (p := p) prog input zfree t).regs j := by
+      intro v j hj1 _
+      split
+      · rw [ite_eq_right (by omega)]
+      · by_cases hj : j = rd w
+        · subst hj; rw [Function.update_self, ite_eq_left rfl]
+        · rw [Function.update_of_ne hj, ite_eq_right hj]
+    by_cases hev : immI w % 2 = 0
+    -- an even offset: one step, the target from `rs1`, cut to 32 bits, plus the offset
+    · rw [ite_eq_left hev] at hl ⊢
+      have hat : prog.at (State.run (p := p) prog input zfree t).pc =
+          mk OP_AND (.imm JALR_MASK) (regB (rs1 w)) (regDst (rd w)) (immI w) 4 (setPc := true)
+            (storePc := true) := by
+        rw [hzpc, prog.at_natCast haddr (by omega)]
+        exact hl _ (List.mem_singleton_self _)
+      obtain ⟨hzpc', hzmem, hzregs, hzc⟩ := State.step_jalrOne prog (zfree t) _ w hat
+      have hrun : State.run (p := p) prog input zfree (t + 1) =
+        State.step prog (zfree t) (State.run (p := p) prog input zfree t) := rfl
+      -- ZisK jumps from a result below `2³²`, and lands below `2³²`
+      obtain ⟨hn, hland⟩ := hjumps t (by omega)
+      have hX := hn (by simp [hat, mk])
+      rw [hrun, hzc, hval _ hrs1l, opResult_and_mask] at hX
+      rw [hrun, hzpc', hval _ hrs1l, opResult_and_mask] at hland
+      rw [hrun]
+      refine ⟨hzmem, ?_, ?_⟩
+      · intro j hj1 hj32
+        rw [hzregs, hregs _ j hj1 hj32, hzpc, ZMod.val_natCast, Nat.mod_eq_of_lt (by omega)]
+      · rw [hzpc', hval _ hrs1l, opResult_and_mask]
+        unfold jalrTarget
+        have hd := immI_bounds w
+        generalize (s.x (rs1 w)).toNat = X at hX hland ⊢
+        have hsum : ((X / 2 * 2 % 2 ^ 32 : ℕ) : ZMod p) + (immI w : ZMod p) =
+            ((((X / 2 * 2 : ℕ) : ℤ) + immI w : ℤ) : ZMod p) := by
+          rw [Nat.mod_eq_of_lt hX, Int.cast_add, Int.cast_natCast]
+        rw [hsum] at hland ⊢
+        by_cases hpos : 0 ≤ ((X / 2 * 2 : ℕ) : ℤ) + immI w
+        -- the sum is not below 0: RISC-V's target
+        · have ht := jalr_one_target X (immI w) hd hev hX hpos
+          have hTp : u64 (X + immI w) / 2 * 2 < p := by omega
+          rw [ht, Int.cast_natCast, ZMod.val_natCast, Nat.mod_eq_of_lt hTp]
+        -- below 0: ZisK would land at `p` minus a little, above `2³²`
+        · have hv := val_intCast_of_neg (p := p) (z := ((X / 2 * 2 : ℕ) : ℤ) + immI w)
+            (by omega) (by omega)
+          omega
+    -- an odd offset: two steps, `rs1` plus the offset, then its bit 0 cleared
+    · rw [ite_eq_right hev] at hl ⊢
+      simp only [twoSteps] at hl
+      have hl1 := hl _ (List.mem_cons_self ..)
+      have hl2 := hl _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+      dsimp only at hl1 hl2
+      obtain ⟨r, hr', hra'⟩ := prog.atNat_addr (hl2 ▸ jalr_second_op w _)
+      have hia : ia < p := hra' ▸ haddr r hr'
+      have hat1 : prog.at (State.run (p := p) prog input zfree t).pc =
+          mk OP_ADD (.imm (u64 (immI w))) (regB (rs1 w)) .none ((ia : ℤ) - (s.regs .PC).toNat)
+            ((ia : ℤ) - (s.regs .PC).toNat) := by
+        rw [hzpc, prog.at_natCast haddr (by omega)]; exact hl1
+      obtain ⟨hz1pc, hz1mem, hz1regs, hz1c⟩ := State.step_jalrFirst prog (zfree t) _ w _ hat1
+      generalize hz1 : State.step prog (zfree t) (State.run (p := p) prog input zfree t) = z1
+        at hz1pc hz1mem hz1regs hz1c
+      have hz1pc' : z1.pc = (ia : ZMod p) := by rw [hz1pc, hzpc]; push_cast; ring
+      have hat2 : prog.at z1.pc = mk OP_AND (.imm JALR_MASK) .lastC (regDst (rd w)) 0
+          ((s.regs .PC).toNat + 4 - ia) (setPc := true) (storePc := true) := by
+        rw [hz1pc', prog.at_natCast haddr hia]; exact hl2
+      obtain ⟨hz2pc, hz2mem, hz2regs, hz2c⟩ :=
+        State.step_jalrSecond prog (zfree (t + 1)) z1 w _ hat2
+      have hrun : State.run (p := p) prog input zfree (t + 2) =
+          State.step prog (zfree (t + 1)) z1 := by
+        rw [← hz1]; rfl
+      have hrun1 : State.run (p := p) prog input zfree (t + 1) = z1 := by
+        rw [← hz1]; rfl
+      -- ZisK's second step jumps from a result below `2³²`: RISC-V's target
+      have hu : u64 ((s.x (rs1 w)).toNat + immI w) < 2 ^ 64 := by unfold u64; omega
+      have hT : opResult OP_AND JALR_MASK (u64 ((s.x (rs1 w)).toNat + immI w)) =
+          jalrTarget (s.x (rs1 w)) w := by
+        rw [show u64 ((s.x (rs1 w)).toNat + immI w) =
+            (BitVec.ofNat 64 (u64 ((s.x (rs1 w)).toNat + immI w))).toNat by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hu], opResult_and_mask, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hu]
+        rfl
+      have hlt : jalrTarget (s.x (rs1 w)) w < 2 ^ 32 := by
+        have h : (State.run (p := p) prog input zfree (t + 2)).c < 2 ^ 32 :=
+          (hjumps (t + 1) (by omega)).1 (by simp [hrun1, hat2, mk])
+        rwa [hrun, hz2c, hz1c, hval _ hrs1l, opResult_add_u64, hT] at h
+      have hTp : jalrTarget (s.x (rs1 w)) w < p := by omega
+      rw [hrun]
+      refine ⟨hz2mem.trans hz1mem, ?_, ?_⟩
+      · intro j hj1 hj32
+        rw [hz2regs, hz1regs, hregs _ j hj1 hj32, hz1pc', ZMod.val_natCast, Nat.mod_eq_of_lt hia]
+        congr 1
+        omega
+      · rw [hz2pc, hz1c, hval _ hrs1l, opResult_add_u64, hT, Nat.mod_eq_of_lt hlt,
+          ZMod.val_natCast, Nat.mod_eq_of_lt hTp]
+  -- the target is even: a multiple of 4, or `4k + 2`, where `jalr` traps and ZisK halts
+  rcases (show target.toNat % 4 = 0 ∨ target.toNat % 4 = 2 by
+    rw [htgt]; unfold jalrTarget; omega) with h4 | h4
+  swap
+  · obtain ⟨S, hS, hpc⟩ := interpret_try_step_trap_here (fi := fiOf zfree t) (pick := pick) s hr
+      hinv.mtvec ⟨hlo, hhi⟩ hal hrvc _ hdec
+      (interpret_execute_jalr_trap _ _ _ _ (by rw [ht1x, hrs1, htarget']; exact h4))
+    obtain ⟨rfl, hst⟩ := step_ok hra (fun h => hecall h.1) hS hstep
+    exact .inr ⟨status_failure hst hpc, halts_of_val htr haddr (hzp.trans htgt.symm) (.inl h4)⟩
+  obtain ⟨h0, h1⟩ := access_low_of_mod_four target h4
+  -- `jalr` jumps and writes `x rd`
+  have hexec := interpret_execute_jalr (fi := fiOf zfree t) (pick := pick)
+    (s.word.extractLsb 31 20) (s.word.extractLsb 19 15) (s.word.extractLsb 11 7)
+    (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4))
+    (by rw [ht1x, hrs1, htarget']; exact h0) (by rw [ht1x, hrs1, htarget']; exact h1)
+  have hTn : (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).regs .nextPC =
+      BitVec.addInt (s.regs .PC) 4 :=
+    Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  rw [ht1x, hrs1, htarget', RvState.set_set, hTn] at hexec
+  have hs'' : ∀ (i : ℕ) (v : BitVec 64) (r : Register), ¬ IsXReg r → r ≠ .nextPC →
+      r ≠ .minstret_increment → ((s.beginStep.set .nextPC target).setX i v).regs r = s.regs r :=
+    fun i v r h1 h2 h3 => Eq.trans (RvState.setX_regs _ i v r h1)
+      (Eq.trans (RvState.set_regs_ne s.beginStep .nextPC r _ h2) (RvState.beginStep_regs s r h3))
+  have htry := interpret_try_step (fi := fiOf zfree t) (pick := pick) s _ hr
+    ⟨hlo, hhi⟩
+    hal hrvc _ hdec hexec ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.active)
+    ((hs'' _ _ _ (by decide) (by decide) (by decide)).trans hr.triggers)
+  -- our machine's step: Sail's
+  have hpc4 : (BitVec.addInt (s.regs .PC) 4).toNat = (s.regs .PC).toNat + 4 := by
+    unfold ROM_ADDR ROM_SIZE at hhi
+    simp [BitVec.addInt]
+    omega
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
+  -- the state the instruction leaves
+  rw [hrd] at hs'
+  have hnext := hs'' (rd w) (BitVec.addInt (s.regs .PC) 4)
+  generalize hS : (s.beginStep.set .nextPC target).setX (rd w) (BitVec.addInt (s.regs .PC) 4)
+    = s2 at hs' hnext
+  subst hs'
+  have hnpc : s2.regs .nextPC = target := by
+    rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
+    exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
+  have hready : s2.Ready := by
+    rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
+  have ht2x : ∀ j, (s.beginStep.set .nextPC target).x j = s.x j := by
+    intro j
+    rw [RvState.x_set _ _ _ (by decide)]
+    exact RvState.x_set _ _ _ (by decide) j
+  -- a jump to `TRAP_ADDR` fails, and ZisK halts there
+  by_cases htrap : target = TRAP_ADDR
+  · exact .inr ⟨status_failure hst (by rw [RvState.endStep_pc, hnpc]; exact htrap),
+      halts_of_val htr haddr (hzp.trans htgt.symm) (.inr (by rw [htrap]))⟩
+  refine .inl ⟨status_running hst (by
+    rw [RvState.endStep_pc, hnpc]
+    exact fun h => htrap (BitVec.eq_of_toNat_eq (by rw [h]; rfl))), ?_⟩
+  refine ⟨⟨?_, ?_, ?_⟩, ⟨hready.endStep, ?_, ?_⟩⟩
+  · rw [RvState.endStep_pc, hnpc, htgt, hzp]
+  · intro j hj1 hj32
+    rw [RvState.endStep_x, ← hS, hzr j hj1 hj32]
+    by_cases h0 : rd w = 0
+    · rw [h0, RvState.setX_zero, ite_eq_right (by omega), ht2x]
+      exact hrel.regs j hj1 hj32
+    · rw [RvState.x_setX _ _ _ _ ⟨Nat.one_le_iff_ne_zero.2 h0, hrdl⟩ ⟨hj1, hj32⟩]
+      by_cases hj : j = rd w
+      · rw [ite_eq_left hj, ite_eq_left hj, hpc4]
+      · rw [ite_eq_right hj, ite_eq_right hj, ht2x]
+        exact hrel.regs j hj1 hj32
+  · intro a ha hsys
+    rw [RvState.endStep_mem, hmem, hzm]
+    exact hrel.mem a ha hsys
+  · rw [RvState.endStep_regs _ _ (by decide), hnext _ (by decide) (by decide) (by decide)]
+    exact hinv.mtvec
+  · intro a h1 h2
+    rw [RvState.endStep_mem, hmem]
+    exact hinv.rom a h1 h2
 
 /-! ## Loads and Stores
 
@@ -1383,17 +1484,17 @@ lemma zStores_storeOp (z : State p) (f : ℕ × ℕ) (w width : ℕ) :
 lemma LOp.zop_width_eq (op : LOp) : op.zop.2 = op.sail.2 := by
   cases op <;> rfl
 
-/-- **The simulation of the loads**. A step of the machine on a word of `P` that decodes to a load
-is matched by one step of ZisK's run on its transpilation, if that step accesses only ZisK's
-regions: the states stay related, and the machine keeps its invariant. -/
+/-- **The simulation of the loads**. A step of the machine on a word of `P` that decodes to a load,
+if ZisK's step on its transpilation accesses only ZisK's regions, goes on, and is matched by that
+step: the states stay related, and the machine keeps its invariant. -/
 theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.load op))
     (hok : ¬ Breaks P s) (hregions : InRegionsUntil (p := p) prog input zfree (t + 1))
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    st = .running ∧ Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   have hzs := op.zop_width_eq
   have hw := hzs ▸ op.zop_width
@@ -1497,7 +1598,7 @@ theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Tra
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
     simp [ECALL, opcode, bits] at h3
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
   -- the state the load leaves
   have hnext := hs'' (rd w) v
   generalize hS : (s.beginStep.set .nextPC (BitVec.addInt (s.regs .PC) 4)).setX (rd w) v = s2
@@ -1506,6 +1607,8 @@ theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Tra
   have hnpc : s2.regs .nextPC = BitVec.addInt (s.regs .PC) 4 := by
     rw [← hS, RvState.setX_regs _ _ _ _ (by decide)]
     exact Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  refine ⟨status_running hst (by
+    rw [RvState.endStep_pc, hnpc, hpc4]; unfold ROM_ADDR at hlo; omega), ?_⟩
   have hmem : s2.mem = s.mem := by rw [← hS, RvState.setX_mem]; rfl
   have hready : s2.Ready := by
     rw [← hS]; exact ((hr.beginStep).set _ _ (by decide)).setX _ _
@@ -1568,17 +1671,18 @@ lemma writeBytes_of_lt (mem : ℕ → BitVec 8) (A width : ℕ) (v : BitVec (8 *
   unfold writeBytes
   rw [ite_eq_right_iff.mpr (fun h => absurd h (by omega))]
 
-/-- **The simulation of the stores**. A step of the machine on a word of `P` that decodes to a store
-is matched by one step of ZisK's run on its transpilation, if that step accesses only ZisK's
-regions, and writes only its RAM: the states stay related, and the machine keeps its invariant. -/
+/-- **The simulation of the stores**. A step of the machine on a word of `P` that decodes to a
+store, if ZisK's step on its transpilation accesses only ZisK's regions, and writes only its RAM,
+goes on, and is matched by that step: the states stay related, and the machine keeps its
+invariant. -/
 theorem step_related_store (op : SOp) (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState)
     (t : ℕ) (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (w : ℕ) (hcode : P.code (s.regs .PC).toNat = some w) (hdecode : decode w = some (.store op))
     (hregions : InRegionsUntil (p := p) prog input zfree (t + 1))
-    (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
-    Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
+    {st : RvStatus} (hstep : step RA0 (fiOf zfree t) pick s = (st, s')) :
+    st = .running ∧ Related s' (State.run (p := p) prog input zfree (t + 1)) ∧ RvInv P s' := by
   obtain ⟨hlo, hhi, hal⟩ := P.code_in_rom _ _ hcode
   have hw := op.width_mem
   -- the word at the pc is `P`'s
@@ -1672,8 +1776,13 @@ theorem step_related_store (op : SOp) (P : RvProgram) (prog : Program) (htr : Tr
   have hecall : s.word ≠ ECALL := by
     intro h; rw [h] at hword; subst hword
     simp [ECALL, opcode, bits] at h35
-  have hs' := step_running hra (fun h => hecall h.1) htry hstep
+  obtain ⟨hs', hst⟩ := step_ok hra (fun h => hecall h.1) htry hstep
   subst hs'
+  have hTn : T.regs .nextPC = BitVec.addInt (s.regs .PC) 4 :=
+    Function.update_self (f := s.beginStep.regs) (a := Register.nextPC) _
+  refine ⟨status_running hst (by
+    rw [RvState.endStep_pc]; show (T.regs .nextPC).toNat ≠ 4
+    rw [hTn, hpc4]; unfold ROM_ADDR at hlo; omega), ?_⟩
   -- ZisK's step: memory with the store's bytes
   obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_storeOp prog (zfree t) _ w _ hat
   rw [hval1, hAdef, hval2] at hzmem

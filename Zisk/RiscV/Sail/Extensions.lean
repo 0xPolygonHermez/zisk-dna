@@ -78,6 +78,14 @@ lemma currentlyEnabled_ssnpm : currentlyEnabled .Ext_Ssnpm = pure false := by
 lemma currentlyEnabled_ssdbltrp : currentlyEnabled .Ext_Ssdbltrp = pure false := by
   rw [currentlyEnabled]; simp only [hartSupports]; rfl
 
+/-- Smdbltrp (double traps in machine mode) is off. -/
+lemma currentlyEnabled_smdbltrp : currentlyEnabled .Ext_Smdbltrp = pure false := by
+  rw [currentlyEnabled]; simp [hartSupports]
+
+/-- Zca (the compressed instructions) is off. -/
+lemma currentlyEnabled_zca : currentlyEnabled .Ext_Zca = pure false := by
+  rw [currentlyEnabled]; simp [hartSupports, andM]; rfl
+
 /-- Ssqosid (quality-of-service identifiers) is off. -/
 lemma currentlyEnabled_ssqosid : currentlyEnabled .Ext_Ssqosid = pure false := by
   rw [currentlyEnabled]; simp only [hartSupports]; rfl

@@ -54,6 +54,8 @@ structure Translates (P : RvProgram) (prog : Program) : Prop where
   bios : ∀ e ∈ bios P.entry, prog.atNat e.1 = e.2
   /-- Every instruction of `prog` is at an address below `2³²`. -/
   addrs : ∀ r < prog.size, prog.addr r < 2 ^ 32
+  /-- No instruction of `prog` is where a RISC-V jump fails`. -/
+  holes : ∀ r < prog.size, prog.addr r % 4 ≠ 2 ∧ prog.addr r ≠ TRAP_ADDR.toNat
 
 /-! ## The Relation -/
 
@@ -167,6 +169,22 @@ def JumpsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ → 
     (State.run (p := p) prog input free (k + 1)).pc.val < 2 ^ 32
 
 /-! ## The Lemmas -/
+
+/-- Where a RISC-V jump fails, at an address `4k + 2` or at `TRAP_ADDR`, the transpilation of `P`
+has no instruction: ZisK's machine runs the fallback, a `HALT`. -/
+lemma Translates.halts_at {p : ℕ} {P : RvProgram} {prog : Program} (htr : Translates P prog)
+    (haddr : ∀ r < prog.size, prog.addr r < p) {a : ℕ} (ha : a < p)
+    (h : a % 4 = 2 ∨ a = TRAP_ADDR.toNat) : (prog.at (a : ZMod p)).halts = true := by
+  by_contra hh
+  obtain ⟨r, hr, he⟩ := prog.addr_of_halts_false (Bool.eq_false_iff.2 hh)
+  have hp : NeZero p := ⟨by omega⟩
+  have e : prog.addr r = a := by
+    have := congrArg ZMod.val he
+    rwa [ZMod.val_natCast, ZMod.val_natCast, Nat.mod_eq_of_lt (haddr r hr),
+      Nat.mod_eq_of_lt ha] at this
+  have := htr.holes r hr
+  rw [e] at this
+  omega
 
 variable {p : ℕ} [Fact p.Prime]
 

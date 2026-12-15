@@ -105,6 +105,16 @@ lemma run_lift_bind {α ε : Type} (x : SailM α) (f : α → SailME ε ε) :
     funext v
     exact ih v
 
+/-- Running a program with early returns that is the lifted `x`, and no more, runs `x`. -/
+lemma run_lift {ε : Type} (x : SailM ε) : SailME.run (monadLift x : SailME ε ε) = x := by
+  induction x with
+  | pure a => rfl
+  | impure eff cont ih =>
+    show FreeM.impure eff (fun v => SailME.run (monadLift (cont v) : SailME ε ε)) = _
+    congr 1
+    funext v
+    exact ih v
+
 /-- A program with early returns whose first part `x` returns `a` in the state `s'` is the rest on
 `a`, from `s'`. -/
 lemma interpret_run_bind_ok {α ε : Type} (x : SailM α) (f : α → SailME ε ε) (s s' : RvState)

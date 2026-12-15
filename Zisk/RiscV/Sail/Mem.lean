@@ -310,6 +310,17 @@ lemma access_low_of_mod_four (x : BitVec 64) (h : x.toNat % 4 = 0) :
   simp only [BitVec.access, getElem!_def]
   constructor <;> (simp; bv_decide)
 
+/-- An address `4k + 2` has bit 0 clear and bit 1 set. -/
+lemma access_low_of_mod_four_two (x : BitVec 64) (h : x.toNat % 4 = 2) :
+    BitVec.access x 0 = 0#1 ∧ BitVec.access x 1 = 1#1 := by
+  have h' : x &&& 3#64 = 2#64 := by
+    apply BitVec.eq_of_toNat_eq
+    simp [BitVec.toNat_and]
+    rw [show (3 : ℕ) = 2 ^ 2 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod]
+    exact h
+  simp only [BitVec.access, getElem!_def]
+  constructor <;> (simp; bv_decide)
+
 /-- The fetch at a pc of the ROM, a multiple of 4, of a word that is not a compressed instruction
 (its two low bits are 1). -/
 lemma interpret_fetch (s : RvState) (hp : s.regs .cur_privilege = .Machine)
