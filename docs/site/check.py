@@ -31,7 +31,7 @@ GUIDES = ["README.md", "READING.md", "AUDITING.md"]
 # What the guides put in backticks that is not a declaration of this repository.
 NOT_DECLARATIONS = {
     # Lean's
-    "propext", "Classical.choice", "Quot.sound", "sorry",
+    "propext", "Classical.choice", "Quot.sound", "sorry", "bv_decide",
     # PIL's and ZisK's own names
     "airtemplate", "ecall", "fcall", "enable_input_data", "enable_rom_data",
     # variables

@@ -111,7 +111,7 @@ For the ZisK system, the pieces combine as follows:
 - What Main, the ROM's data rows and the relays pull is what the memories and the relays push, up to order, and fewer than `p` messages ([[Zisk.ziskSystem_memMsgPerm]]). The bus carries Main's registers too ([[Zisk.ziskSystem_memBusPerm]]), but apart by their op: the rest of the bus balances without them ([[Zisk.ziskSystem_regPerm]]).
 - Each op of MemAlign and MemAlignByte means what its spec says ([[Zisk.ziskSystem_ops]]).
 - So each access Main or the ROM pulls resolves to a tree whose leaves are the memories' messages, each used once. Their other messages are pulled by ops that only feed each other, and none of them is a write ([[Zisk.ziskSystem_resolve]], by [[PilLean.closed_pulls_no_store]]).
-- Mem's and InputData's messages are word accesses at byte addresses `8n` with `n < 2³⁰` ([[Zisk.ziskSystem_memLeaf]]), and no two writes of the memories share an address and a step ([[Zisk.ziskSystem_memKeys]]): RomData never writes.
+- The memories' loads and stores are word accesses at byte addresses `8n` with `n < 2³⁰`, each the message of one of their accesses: Mem's, InputData's, or a read of RomData ([[Zisk.ziskSystem_memLeaf]]). No two writes of the memories share an address and a step ([[Zisk.ziskSystem_memKeys]]): RomData never writes.
 
 {{decl Zisk.ziskSystem_resolve}}
 

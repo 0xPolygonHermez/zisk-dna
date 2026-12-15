@@ -497,8 +497,7 @@ def ziskSystem (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog : Program)
         InputData.inputStart, RomData.romDataStart, publicOutputTerm, Main.regInit]
 
 /-- **One system for every program.** The system the verifier checks does not depend on the
-program: the program reaches the verifier only through the commitment of its ROM, made once per
-program in preprocessing. -/
+program. -/
 theorem ziskSystem_system (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (prog prog' : Program) (hprog : prog.Valid p)
     (hprog' : prog'.Valid p) :
     (ziskSystem (p := p) N M hN hM prog hprog).system = (ziskSystem N M hN hM prog' hprog').system :=

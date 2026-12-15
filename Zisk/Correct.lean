@@ -1853,6 +1853,45 @@ theorem ziskSystem_accessBounds (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
     simp only [ROM_ADDR, ROM_SIZE] at this
     exact ⟨by omega, by simp only [RomData.read]; exact ZMod.val_lt _⟩
 
+/-- **The memories' loads and stores are word accesses.** Each message of the memories with the
+operation of a load or a store is a leaf message, a word access, and the message of one of their
+accesses: Mem's, InputData's, or a read of RomData, whose initializations have another operation.
+-/
+theorem ziskSystem_memLeaf (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
+    (accepts :
+      (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment) :
+    ∀ ℓ ∈ memMsgs w, (ℓ[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ ℓ[0]! = (MEMORY_STORE_OP : ZMod p)) →
+      LeafMsg ℓ ∧ ∃ x ∈ allAccesses w, ℓ = accessMsg (toBytes x) := by
+  have hAll := ziskSystem_accessBounds hpM accepts
+  intro ℓ hmem hops
+  obtain ⟨x, hx, rfl⟩ : ∃ x ∈ allAccesses w, ℓ = accessMsg (toBytes x) := by
+    rcases List.mem_append.1 hmem with h | h
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+      exact ⟨x, List.mem_append_left _ hx, rfl⟩
+    · -- a message of RomData with the operation of a load or a store: a load, not an
+      -- initialization
+      obtain ⟨inst, hinst, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
+      obtain ⟨hi, hsel⟩ := List.mem_filter.1 hi
+      have hi' := List.mem_range.1 hi
+      have hac := RomData.eval_bool (accepts.1 _ inst hinst) (x := RomData.addrChange)
+        (by simp [romDataAir]) hi'
+      simp only [RomData.addrChange,
+        Air.eval_witness_cur _ _ (show i < (romDataAir M).N from hi')] at hac
+      rcases hac with h0 | h1
+      · refine ⟨RomData.read inst i, List.mem_append_right _ (List.mem_flatMap.2 ⟨inst, hinst,
+          List.mem_map.2 ⟨i, List.mem_filter.2 ⟨hi, by simpa [h0] using hsel⟩, rfl⟩⟩), ?_⟩
+        simp [RomData.rowMsg, RomData.read, accessMsg, toBytes, h0, MEMORY_LOAD_OP, mul_comm]
+      · exfalso
+        simp only [RomData.rowMsg, h1] at hops
+        norm_num at hops
+        rcases hops with h | h
+        · exact small_ne (a := 4) (b := 1) (by norm_num) (by norm_num) (by norm_num)
+            (by simpa [MEMORY_LOAD_OP] using h)
+        · exact small_ne (a := 4) (b := 2) (by norm_num) (by norm_num) (by norm_num)
+            (by simpa [MEMORY_STORE_OP] using h)
+  exact ⟨leafMsg_access (hAll x hx).1, x, hx, rfl⟩
+
 /-- A memory access whose message is a word of the program's data is a write of the program's
 read-write data at its address, at `MEMORY_INIT_STEP`: reads of the ROM's data have another
 operation. -/
@@ -1931,37 +1970,10 @@ theorem ziskSystem_trees (hN : 0 < N) (hN_max : N ≤ MAX_STEPS) (hpM : M * 2 ^ 
   -- the leaves of a tree of loads and stores: the memories' accesses
   have leafOK : ∀ e ∈ T, (e.1[0]! = (MEMORY_LOAD_OP : ZMod p) ∨
       e.1[0]! = (MEMORY_STORE_OP : ZMod p)) → ∀ ℓ ∈ e.2,
-      LeafMsg ℓ ∧ ∃ x ∈ allAccesses w, ℓ = accessMsg (toBytes x) := by
-    intro e he hop ℓ hℓ
-    have hops := Tree.leaf_ops (htree e he) hop ℓ hℓ
-    have hmem : ℓ ∈ memMsgs w :=
-      hMem.symm.subset (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, hℓ⟩))
-    obtain ⟨x, hx, rfl⟩ : ∃ x ∈ allAccesses w, ℓ = accessMsg (toBytes x) := by
-      rcases List.mem_append.1 hmem with h | h
-      · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
-        exact ⟨x, List.mem_append_left _ hx, rfl⟩
-      · -- a message of RomData under a load or a store: a load, not an initialization
-        obtain ⟨inst, hinst, h⟩ := List.mem_flatMap.1 h
-        obtain ⟨i, hi, rfl⟩ := List.mem_map.1 h
-        obtain ⟨hi, hsel⟩ := List.mem_filter.1 hi
-        have hi' := List.mem_range.1 hi
-        have hac := RomData.eval_bool (accepts.1 _ inst hinst) (x := RomData.addrChange)
-          (by simp [romDataAir]) hi'
-        simp only [RomData.addrChange,
-          Air.eval_witness_cur _ _ (show i < (romDataAir M).N from hi')] at hac
-        rcases hac with h0 | h1
-        · refine ⟨RomData.read inst i, List.mem_append_right _ (List.mem_flatMap.2 ⟨inst, hinst,
-            List.mem_map.2 ⟨i, List.mem_filter.2 ⟨hi, by simpa [h0] using hsel⟩, rfl⟩⟩), ?_⟩
-          simp [RomData.rowMsg, RomData.read, accessMsg, toBytes, h0, MEMORY_LOAD_OP, mul_comm]
-        · exfalso
-          simp only [RomData.rowMsg, h1] at hops
-          norm_num at hops
-          rcases hops with h | h
-          · exact small_ne (a := 4) (b := 1) (by norm_num) (by norm_num) (by norm_num)
-              (by simpa [MEMORY_LOAD_OP] using h)
-          · exact small_ne (a := 4) (b := 2) (by norm_num) (by norm_num) (by norm_num)
-              (by simpa [MEMORY_STORE_OP] using h)
-    exact ⟨leafMsg_access (hAll x hx).1, x, hx, rfl⟩
+      LeafMsg ℓ ∧ ∃ x ∈ allAccesses w, ℓ = accessMsg (toBytes x) := fun e he hop ℓ hℓ =>
+    ziskSystem_memLeaf hpM accepts ℓ
+      (hMem.symm.subset (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, hℓ⟩)))
+      (Tree.leaf_ops (htree e he) hop ℓ hℓ)
   have hleafT : ∀ e ∈ Tm, ∀ ℓ ∈ e.2, ∃ x ∈ allAccesses w, ℓ = accessMsg (toBytes x) := by
     intro e he ℓ hℓ
     have hmain : e.1 ∈ mainMsgs w := hTmf.subset (List.mem_map_of_mem he)

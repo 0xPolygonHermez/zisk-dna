@@ -120,8 +120,11 @@ what it can skip.
   MemAlignByte with their tables, and continuations for Main, Mem, InputData and RomData.
 - In progress: the link to RISC-V. `Zisk/RiscV/` covers RV64IM with `fence`, `ecall` and `ebreak`,
   and the bit manipulation of ZisK's default build (Zba, Zbb, Zbs, Zbkb), and agrees with ZisK's
-  transpiler, instruction by instruction, on several thousand words tested against it; the RISC-V
-  machine and the simulation are next.
+  transpiler, instruction by instruction, on several thousand words tested against it. `riscv_run`
+  proves that an accepted proof for the transpilation of a RISC-V program gives a run of it, on
+  sail-riscv's model, that exits with the proof's public outputs, unless it does something ZisK and
+  RISC-V disagree on, which [`Zisk/RiscV/README.md`](Zisk/RiscV/README.md) lists. One hypothesis,
+  that ZisK's memory accesses stay in its regions, is still to be proved from the AIRs.
 - Not modelled yet: Main's lanes, the proof values
   `enable_input_data` and `enable_rom_data`, and the precompiles. The AIRs are copied by hand from their PIL:
   there is no PIL front end. Bus balance is assumed, as LogUp would establish it, so the PIOP,

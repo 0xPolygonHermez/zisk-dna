@@ -577,33 +577,6 @@ theorem ziskSystem_resolve
   exact closed_pulls_no_store MemOp.push MemOp.pulls (fun q => q[0]! = (MEMORY_STORE_OP : ZMod p))
     (fun q => q[2]!) O' hlenO hcl hst g (hG g hg) hs
 
-/-- **The memories' messages are word accesses.** Each is a load or a store of 8 bytes at a byte
-address `8 n` with `n < 2³⁰`. -/
-theorem ziskSystem_memLeaf (hpM : M * 2 ^ 38 + 2 ^ 34 < p)
-    (accepts :
-      (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment) :
-    ∀ ℓ ∈ (memAccesses w).map (fun x => accessMsg (toBytes x)), LeafMsg ℓ ∧
-      ∃ x : MemAccess (ZMod p × ZMod p),
-      x.addr < 2 ^ 30 ∧ ℓ = accessMsg (toBytes x) ∧ x ∈ memAccesses w := by
-  have hb := internal_addrs
-  have hi := input_internal_addrs
-  intro ℓ hℓ
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hℓ
-  have ha : x.addr < 2 ^ 30 := by
-    rcases List.mem_append.1 hx with hx' | hx'
-    · obtain ⟨inst, hinst, hx'⟩ := List.mem_flatMap.1 hx'
-      obtain ⟨i, hi', rfl⟩ := List.mem_map.1 hx'
-      obtain ⟨hi', -⟩ := List.mem_filter.1 hi'
-      obtain ⟨hb', hr, -⟩ := ziskSystem_mem_bounds accepts inst hinst
-      have := Mem.addr_le hpM hM (accepts.1 _ inst hinst) hb' hr i (List.mem_range.1 hi')
-      simp only [Mem.access]; omega
-    · have := ((ziskSystem_inputs N M hN hM prog hprog (by nlinarith) publics w accepts).1 x hx').2.2
-      omega
-  refine ⟨⟨by simp [accessMsg], ?_, by simp [accessMsg], x.addr, ha, by simp [accessMsg, toBytes]⟩,
-    x, ha, rfl, hx⟩
-  simp only [accessMsg]
-  split_ifs <;> simp
-
 /-- **No two writes among the memories' messages share an address and a step**, by the clock of
 Mem's log, with `M · 2³⁹ + 2⁴⁰ < p`. -/
 theorem ziskSystem_memKeys (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
