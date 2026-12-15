@@ -17,21 +17,27 @@ machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK
 
 - **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
   run once ZisK's BIOS has jumped to the program.
-- **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps of
-  its transpilation, and the states stay related. Proved for the 49 register operations of the opcodes `OP` and `OP-32` (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb that take one ZisK step;
-  for `jal` and the branches to aligned targets (`step_related_jal`, `step_related_branch`); and for
-  the loads and the stores (`step_related_load`, `step_related_store`), when ZisK's access is in its
-  regions and its writes in its RAM (`InRegionsUntil`).
+- **Step** (`step_related`): each RISC-V step that goes on is matched by the one or two ZisK steps
+  of its transpilation, and the states stay related. Proved for:
+  - the 49 register operations of the opcodes `OP` and `OP-32` that take one ZisK step
+    (`step_related_reg`): the base ones, M's, and those of Zba, Zbb, Zbs and Zbkb;
+  - the 4 `.uw` operations of Zba, which take two (`step_related_uw`);
+  - `jal`, `jalr` and the branches, to aligned targets (`step_related_jal`, `step_related_jalr`,
+    `step_related_branch`), `jalr` in one ZisK step or two, when ZisK's jumps are from and to
+    addresses below `2³²` (`JumpsUntil`), as an accepted proof's are (`jumpsUntil_of_run`);
+  - the loads and the stores (`step_related_load`, `step_related_store`), when ZisK's access is
+    in its regions and its writes in its RAM (`InRegionsUntil`).
 - **Halt** (`step_halt`): on a word the transpiler makes a halt (`ebreak`, a reserved word), ZisK
   halts, whatever RISC-V does.
 - **Failure** (`step_failure`): a RISC-V step that fails is matched by a ZisK step that halts or
   accesses memory outside ZisK's regions, neither of which ZisK can prove.
 - **Exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK
   publishing the same output words and ending; an exit with another code, by ZisK never ending
-  without halting first.
+  without failing first.
 
 ZisK's run is a function of its input and free values, so the run `ziskSystem_run` gives is the one
-the simulation follows. It ends, so the RISC-V run cannot have failed: it exited with code 0.
+the simulation follows. It ends, and no step of it fails (`NoFail`), so the RISC-V run cannot have
+failed: it exited with code 0.
 
 The start and the exits go through ZisK's BIOS (`Zisk/ISA/Bios.lean`), checked against the ROM rows
 ZisK's `rom_layout.rs` builds: its theorems say what ZisK's run does there (`bios_start`,
@@ -230,7 +236,17 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **Handled by**: the profile makes the RAM and the input not executable, so a jump there faults on
   both sides. Within the ROM region, a precondition: the program jumps only to its code.
 - **In the Lean**: `Breaks` assumes away running a word that is not the program's code
-  (`RvProgram.code`), but returning to the BIOS.
+  (`RvProgram.code`), but returning to the BIOS. ZisK's machine cuts a computed jump's target to
+  its low 32 bits (`nextPc`), and adds `jalr`'s offset in the field. A `jalr` to `2³² + a`, for an
+  address `a` of the program, would run `a` on ZisK's machine but fault on RISC-V, and one below 0
+  would land at `p` minus a little rather than near `2⁶⁴`. Neither has an accepted proof, and this
+  takes no precondition: both are failures of ZisK's machine (`State.Fails`), which no step of the
+  run `ziskSystem_run` gives makes (`NoFail`). A computed jump from a result of `2³²` or more fails,
+  as Main's constraint `set_pc * c[1] = 0` forbids it; and a step where the program has no
+  instruction runs a `HALT` (`Instr.fallback`), as Main looks each row's instruction up in the ROM.
+  The program's addresses are below `2³²` (`Translates.addrs`), so ZisK's jumps are from and to
+  addresses below `2³²` (`jumpsUntil_of_run`), where `jalr` lands where RISC-V does
+  (`step_related_jalr`).
 - **Could ZisK change it?** Partly: the regions are fixed by the profile, not by the program, so
   the ROM's constants stay executable to RISC-V.
 - **Status**: the transpiler's side is verified (`Transpile.lean`); the rest follows from the ROM

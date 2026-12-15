@@ -159,7 +159,7 @@ def Instr.srcB (ins : Instr) (a c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
 /-- The result of the instruction.
 The free-input calls run as `COPYB`: what else they do is choose the free input, which
 the proof leaves free.
-`HALT` stops the run with an error, which no accepted proof shows (`NoHalt`). -/
+`HALT` stops the run with an error, which no accepted proof shows (`NoFail`). -/
 def Instr.result (ins : Instr) (a b : ℕ) : ℕ :=
   if ins.external then opResult ins.op a b else if ins.op = OP_FLAG then 0 else b
 
@@ -201,9 +201,16 @@ def State.run (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ)
   | 0 => State.boot prog input
   | t + 1 => State.step prog (free t) (State.run prog input free t)
 
-/-- The first `n` steps of the run of `prog` on the input `input` run no `HALT`. -/
-def NoHalt (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
-  ∀ k < n, (prog.at (State.run (p := p) prog input free k).pc).halts = false
+/-- The step from `s` fails, which no accepted proof shows: it runs a `HALT`, the instruction a
+program halts with on an error, and the one the machine runs where the program has none
+(`Instr.fallback`); or it makes a computed jump from a result of `2³²` or more, of which ZisK jumps
+from the low 32 bits only (`nextPc`). -/
+def State.Fails (prog : Program) (f : ℕ × ℕ) (s : State p) : Prop :=
+  (prog.at s.pc).halts = true ∨ ((prog.at s.pc).setPc = true ∧ 2 ^ 32 ≤ (State.step prog f s).c)
+
+/-- No step among the first `n` of the run of `prog` on the input `input` fails. -/
+def NoFail (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
+  ∀ k < n, ¬ State.Fails prog (free k) (State.run (p := p) prog input free k)
 
 /-! ## Public Outputs -/
 

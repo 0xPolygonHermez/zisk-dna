@@ -2215,8 +2215,9 @@ ROM (`Program.romCommitment`) accepts the ZisK system,
 with public inputs `publics`, `0 < N ≤ MAX_STEPS` rows per Main instance and `0 < M` per Mem,
 InputData and RomData instance, over a field with `M · 2³⁹ + 2⁴⁰ < p`, then there are an input, in
 bytes, and free values, such that the run of the program on them, from `BOOT_ADDR` with `c = 0`, is
-at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; none of them runs a `HALT`; every `PUBOUT` on the
-way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
+at `END_PC_ADDR` with `c = 0` after `n ≤ MAX_STEPS` steps; none of them fails: it runs no `HALT`, nor
+runs where the program has no instruction, nor makes a computed jump from a result of `2³²` or more;
+every `PUBOUT` on the way writes, to an index below `NUM_PUBLIC_OUTPUTS`, the public output of that index; and every
 public output is written, at some step before `n`. This holds however many segments the prover
 used.
 
@@ -2231,7 +2232,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ free : ℕ → ℕ × ℕ, ∃ n ≤ MAX_STEPS,
       (State.run (p := p) prog input free n).pc = (END_PC_ADDR : ZMod p) ∧
       (State.run (p := p) prog input free n).c = 0 ∧
-      NoHalt (p := p) prog input free n ∧ OutputsAgree prog publics input free n ∧
+      NoFail (p := p) prog input free n ∧ OutputsAgree prog publics input free n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
         WritesOutput (p := p) prog input free k i (publicOutput publics i) := by
   have hp : 2 ^ 40 < p := lt_of_le_of_lt (Nat.le_add_left _ _) hpM
@@ -2327,12 +2328,21 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     obtain ⟨⟨hpc, -, -, hc, -⟩, -⟩ := hrows t ht
     ext <;> simp [hpc, hc]
   refine ⟨input, hin, rowFree N I, m * N, hT, hpc, hc, ?_, ?_, ?_⟩
-  · -- no step runs a `HALT`: no row does
-    intro t ht
-    obtain ⟨⟨hpcσ, -⟩, -⟩ := hrows t ht
-    rw [← hpcσ]
-    exact (rows.spec (t / N) (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht))).noHalt (t % N)
-      (Nat.mod_lt _ hN)
+  · -- no step fails: no row runs a `HALT`, the fallback's too, and a computed jump's `c[1]` is 0
+    intro t ht hfail
+    obtain ⟨hs, hl⟩ := hrows t ht
+    have hspec := rows.spec (t / N) (Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at ht))
+    unfold State.Fails at hfail
+    rw [← hs.1] at hfail
+    rcases hfail with h | ⟨hset, hge⟩
+    · rw [hspec.noHalt (t % N) (Nat.mod_lt _ hN)] at h
+      exact absurd h (by decide)
+    · obtain ⟨c0, -, hrun, -⟩ := rows_step rows hN ht hs hl
+      have h1 := hspec.narrow (t % N) (Nat.mod_lt _ hN) hset
+      change 2 ^ 32 ≤ (State.run (p := p) prog input (rowFree N I) (t + 1)).c at hge
+      rw [hrun] at hge
+      simp only [limbs, h1, ZMod.val_zero, mul_zero, add_zero] at hge
+      omega
   · -- every step writes only the public outputs the public inputs hold
     intro t ht
     obtain ⟨hs, hl⟩ := hrows t ht

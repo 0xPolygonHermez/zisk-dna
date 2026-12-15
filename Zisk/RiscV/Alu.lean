@@ -946,4 +946,34 @@ lemma branch_flag (op : BOp) (x y : BitVec 64) :
       zopz0zI_u, zopz0zKzJ_u, BitVec.toNatInt]
     split_ifs <;> simp_all [BitVec.toNat_inj]
 
+/-! ## The Operations of `jalr` -/
+
+/-- `AND` never sets its flag. -/
+lemma opFlag_and (a b : ℕ) : opFlag OP_AND a b = 0 := by
+  unfold opFlag
+  rw [ite_eq_right (by decide), ite_eq_right (by decide)]
+
+/-- `AND`, by its number, never sets its flag. -/
+lemma opFlag_14 (a b : ℕ) : opFlag 14 a b = 0 := opFlag_and a b
+
+/-- ZisK's `AND` with `JALR_MASK` clears bit 0. -/
+lemma opResult_and_mask (x : BitVec 64) : opResult OP_AND JALR_MASK x.toNat = x.toNat / 2 * 2 := by
+  have := opResult_rtype .AND (BitVec.ofNat 64 JALR_MASK) x
+  simp only [ofRop, ROp.zop] at this
+  rw [show JALR_MASK = (BitVec.ofNat 64 JALR_MASK).toNat from rfl, this, ← update_zero_toNat]
+  congr 1
+  simp only [SailRV64.rtype, JALR_MASK, Sail.BitVec.update, Sail.BitVec.updateSubrange']
+  bv_decide
+
+/-- ZisK's `ADD` of an offset, as a 64-bit immediate: the sum modulo `2⁶⁴`. -/
+lemma opResult_add_u64 (x : BitVec 64) (d : ℤ) :
+    opResult OP_ADD (u64 d) x.toNat = u64 (x.toNat + d) := by
+  have := opResult_rtype .ADD (BitVec.ofNat 64 (u64 d)) x
+  simp only [ofRop, ROp.zop] at this
+  rw [show u64 d = (BitVec.ofNat 64 (u64 d)).toNat by
+    simp only [BitVec.toNat_ofNat]; unfold u64; omega, this]
+  simp only [SailRV64.rtype, BitVec.toNat_add, BitVec.toNat_ofNat]
+  unfold u64
+  omega
+
 end Zisk.RiscV

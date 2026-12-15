@@ -52,6 +52,8 @@ structure Translates (P : RvProgram) (prog : Program) : Prop where
   data : ∀ a, prog.dataByte a = P.data a
   /-- `prog` holds ZisK's BIOS, which calls `P`'s entry. -/
   bios : ∀ e ∈ bios P.entry, prog.atNat e.1 = e.2
+  /-- Every instruction of `prog` is at an address below `2³²`. -/
+  addrs : ∀ r < prog.size, prog.addr r < 2 ^ 32
 
 /-! ## The Relation -/
 
@@ -157,6 +159,13 @@ def InRegionsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ 
     (∀ e ∈ zStores (prog.at (State.run (p := p) prog input free k).pc)
       (State.run (p := p) prog input free k) (free k), ∀ i < e.2, InRam (e.1 + i))
 
+/-- ZisK's run of `prog`, in its first `n` steps, makes its computed jumps from a result below
+`2³²`, and lands below `2³²`. -/
+def JumpsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
+  ∀ k < n, ((prog.at (State.run (p := p) prog input free k).pc).setPc = true →
+      (State.run (p := p) prog input free (k + 1)).c < 2 ^ 32) ∧
+    (State.run (p := p) prog input free (k + 1)).pc.val < 2 ^ 32
+
 /-! ## The Lemmas -/
 
 variable {p : ℕ} [Fact p.Prime]
@@ -197,6 +206,49 @@ lemma Translates.hasBios {P : RvProgram} {prog : Program} (htr : Translates P pr
   intro e he
   rw [prog.at_natCast haddr (by have := bios_addr_lt he; omega)]
   exact htr.bios e he
+
+/-- **ZisK's jumps.** A run of the transpilation of `P` that reaches `END_PC_ADDR` at step `n`
+without failing, as `ziskSystem_run` gives, makes every computed jump from a result below `2³²` and
+lands below `2³²`, at any number of steps: up to `n`, at the program's addresses, as it runs no
+fallback; from `n` on, it stays at `END_PC_ADDR`, whose instruction does not jump. -/
+theorem jumpsUntil_of_run {P : RvProgram} {prog : Program} (htr : Translates P prog)
+    (hp : 2 ^ 36 < p) {input : ℕ → ℕ} {free : ℕ → ℕ × ℕ} {n : ℕ}
+    (hend : (State.run (p := p) prog input free n).pc = (END_PC_ADDR : ZMod p))
+    (hnf : NoFail (p := p) prog input free n) (m : ℕ) : JumpsUntil (p := p) prog input free m := by
+  have haddr : ∀ r < prog.size, prog.addr r < p :=
+    fun r hr => lt_trans (htr.addrs r hr) (by omega)
+  have hat : prog.at (END_PC_ADDR : ZMod p) = mk OP_COPYB (.imm 0) (.imm 0) .none 0 0 := by
+    simpa [bios] using (htr.hasBios hp haddr).at 1 (by simp [bios])
+  -- from `n` on, the run stays at `END_PC_ADDR`
+  have hstay : ∀ j, (State.run (p := p) prog input free (n + j)).pc = (END_PC_ADDR : ZMod p) := by
+    intro j
+    induction j with
+    | zero => exact hend
+    | succ j ih =>
+      rw [← add_assoc, State.run]
+      simp only [State.step, ih, hat]
+      simp [mk, nextPc]
+  have hendv : ((END_PC_ADDR : ℕ) : ZMod p).val < 2 ^ 32 := by
+    rw [ZMod.val_natCast, Nat.mod_eq_of_lt (by unfold END_PC_ADDR; omega)]
+    unfold END_PC_ADDR; norm_num
+  intro k _
+  by_cases hk : k < n
+  -- before `n`: the jumps are from results below `2³²`, to the program's addresses or the end
+  · refine ⟨fun h => Nat.lt_of_not_le fun hge => hnf k hk (.inr ⟨h, hge⟩), ?_⟩
+    by_cases hk1 : k + 1 < n
+    · obtain ⟨r, hr, e⟩ := prog.addr_of_halts_false
+        (Bool.eq_false_iff.2 fun h => hnf (k + 1) hk1 (.inl h))
+      rw [← e, ZMod.val_natCast, Nat.mod_eq_of_lt (haddr r hr)]
+      exact htr.addrs r hr
+    · rw [show k + 1 = n + 0 by omega, hstay]
+      exact hendv
+  -- from `n` on: at the end, which does not jump
+  · obtain ⟨j, rfl⟩ : ∃ j, k = n + j := ⟨k - n, by omega⟩
+    refine ⟨fun h => ?_, ?_⟩
+    · rw [hstay, hat] at h
+      simp [mk] at h
+    · rw [show n + j + 1 = n + (j + 1) by ring, hstay]
+      exact hendv
 
 /-- Returning to the BIOS, ZisK's run publishes the output and ends. -/
 lemma publishesFrom_of_return {prog : Program} {entry : ℕ} (hb : prog.HasBios p entry)

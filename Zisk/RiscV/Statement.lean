@@ -7,10 +7,10 @@ import Zisk.Programs.Run
 
 **Work in progress: every proof here is `sorry`, and this module is not imported by `Zisk`.** The
 definitions it is stated with are in `Zisk/RiscV/Relation.lean`; what is proved so far, the start
-(`start_exists`, `start_related`), the register operations (`step_related_reg`), `jal` and the
-branches to aligned targets (`step_related_jal`, `step_related_branch`), the loads and the stores
-(`step_related_load`, `step_related_store`), and the halts (`step_halt`), is in
-`Zisk/RiscV/Simulation.lean`.
+(`start_exists`, `start_related`), the register operations (`step_related_reg`,
+`step_related_uw`), `jal`, `jalr` and the branches to aligned targets (`step_related_jal`,
+`step_related_jalr`, `step_related_branch`), the loads and the stores (`step_related_load`,
+`step_related_store`), and the halts (`step_halt`), is in `Zisk/RiscV/Simulation.lean`.
 
 The end-to-end theorem (`riscv_run`): if the verifier accepts a proof for the ZisK program the
 transpiler makes of a RISC-V program `P`, then `P`, run as RISC-V (`Zisk.RiscV.run`, the machine of
@@ -31,7 +31,7 @@ a simulation of the RISC-V run by ZisK's:
   ZisK's run that halts, or that accesses memory outside ZisK's regions;
 * **exit** (`step_exit_success`, `step_exit_error`): an exit with code 0 is matched by ZisK's BIOS
   reaching `END_PC_ADDR` having published the words at `OUTPUT_ADDR`; an exit with another code, by
-  ZisK never reaching it without halting first.
+  ZisK never reaching it without failing first.
 
 The start and the exits go through ZisK's BIOS (`Zisk.ISA.Bios`), which the transpilation holds
 (`Translates.bios`): its theorems are what ZisK's run does there. The program returns to the BIOS's
@@ -57,11 +57,14 @@ variable {p : ℕ} [Fact p.Prime]
 
 /-- A step of the machine that goes on is matched by the steps of ZisK's run its transpilation
 takes, one or two, and the states stay related. ZisK's accesses being in its regions is what makes a
-load's or a store's address, a sum of integers for ZisK, RISC-V's, a sum modulo `2⁶⁴`. -/
+load's or a store's address, a sum of integers for ZisK, RISC-V's, a sum modulo `2⁶⁴`. ZisK's jumps
+being from and to addresses below `2³²` is what makes a `jalr`'s target, which ZisK cuts to 32 bits
+and adds to in the field, RISC-V's. -/
 theorem step_related (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s s' : RvState) (t : ℕ)
     (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (hok : ¬ Breaks P s) (hregions : InRegionsUntil (p := p) prog input zfree (t + 2))
+    (hjumps : JumpsUntil (p := p) prog input zfree (t + 2))
     (hstep : step RA0 (fiOf zfree t) pick s = (.running, s')) :
     ∃ k, 1 ≤ k ∧ k ≤ 2 ∧ Related s' (State.run (p := p) prog input zfree (t + k)) ∧
       RvInv P s' := by
@@ -89,14 +92,14 @@ theorem step_exit_success (P : RvProgram) (prog : Program) (htr : Translates P p
   sorry
 
 /-- An exit of the machine with a code other than 0 is matched by ZisK's run never reaching
-`END_PC_ADDR` without halting first. -/
+`END_PC_ADDR` without failing first. -/
 theorem step_exit_error (P : RvProgram) (prog : Program) (htr : Translates P prog)
     (input : ℕ → ℕ) (zfree : ℕ → ℕ × ℕ) (pick : (n : ℕ) → 0 < n → Fin n) (s : RvState) (t : ℕ)
     (code : BitVec 64) (hcode : code ≠ 0)
     (hrel : Related s (State.run (p := p) prog input zfree t)) (hinv : RvInv P s)
     (hstep : step RA0 (fiOf zfree t) pick s = (.exit code, s)) :
     ∀ n, t ≤ n → (State.run (p := p) prog input zfree n).pc = (END_PC_ADDR : ZMod p) →
-      ¬ NoHalt (p := p) prog input zfree n := by
+      ¬ NoFail (p := p) prog input zfree n := by
   sorry
 
 /-! ## The Theorem -/

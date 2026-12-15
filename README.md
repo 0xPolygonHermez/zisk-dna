@@ -26,7 +26,7 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
     ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧ ∃ free : ℕ → ℕ × ℕ, ∃ n ≤ MAX_STEPS,
       (State.run (p := p) prog input free n).pc = (END_PC_ADDR : ZMod p) ∧
       (State.run (p := p) prog input free n).c = 0 ∧
-      NoHalt (p := p) prog input free n ∧ OutputsAgree prog publics input free n ∧
+      NoFail (p := p) prog input free n ∧ OutputsAgree prog publics input free n ∧
       ∀ i < NUM_PUBLIC_OUTPUTS, ∃ k < n,
         WritesOutput (p := p) prog input free k i (publicOutput publics i)
 ```
@@ -34,8 +34,9 @@ theorem ziskSystem_run (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX
 If the verifier holding the commitment of a valid program accepts the ZisK system, with Main
 instances of `N` rows and Mem, InputData and RomData instances of `M` rows, then there are an
 input and free values such that the program, run from its boot address on them and its data,
-stops at `END_PC_ADDR` within `MAX_STEPS` steps, without halting on an error, and the public
-outputs are exactly what it writes on the way. The input and the free values, the results of
+stops at `END_PC_ADDR` within `MAX_STEPS` steps without failing: it never halts on an error, runs
+where the program has no instruction, or makes a computed jump from a result of `2³²` or more; and
+the public outputs are exactly what it writes on the way. The input and the free values, the results of
 `fcall`s, are the prover's, and the verifier never sees them. That holds however many segments the prover splits the run
 into. The system is the same for every program (`ziskSystem_system`): the program reaches the
 verifier only through the commitment of its ROM, made once per program in preprocessing. The field only needs room

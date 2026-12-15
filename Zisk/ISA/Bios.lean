@@ -400,12 +400,12 @@ theorem bios_exit_zero (hb : prog.HasBios p entry) {t : ℕ}
   norm_num
 
 /-- **The exit system call, with another code.** From the handler, with `a7 = 93` and `a0 ≠ 0`, the
-run reaches the BIOS's `HALT` two steps later: no run of more steps is free of halts. -/
+run reaches the BIOS's `HALT` two steps later: no run of more steps is free of failures. -/
 theorem bios_exit_halt (hb : prog.HasBios p entry) {t : ℕ}
     (ht : (State.run prog input free t).pc = (ECALL_HANDLER_ADDR : ZMod p))
     (h17 : (State.run (p := p) prog input free t).regs 17 = CAUSE_EXIT)
     (h10 : (State.run (p := p) prog input free t).regs 10 ≠ 0) :
-    ∀ n, t + 2 < n → ¬ NoHalt (p := p) prog input free n := by
+    ∀ n, t + 2 < n → ¬ NoFail (p := p) prog input free n := by
   have a16 := hb.at 16 (by simp [bios])
   have a18 := hb.at 18 (by simp [bios])
   have a19 := hb.at 19 (by simp [bios])
@@ -429,10 +429,11 @@ theorem bios_exit_halt (hb : prog.HasBios p entry) {t : ℕ}
     simp [h10]
     norm_num
   intro n hn hno
-  have := hno (t + 2) hn
-  rw [e2, a19] at this
-  simp [Instr.halts, mk] at this
-  exact this (by decide)
+  apply hno (t + 2) hn
+  left
+  rw [e2, a19]
+  simp [Instr.halts, mk]
+  decide
 
 /-- **Any other system call.** From the handler, with `a7 ≠ 93`, the run returns to `ra` two steps
 later, with its memory and registers unchanged. -/

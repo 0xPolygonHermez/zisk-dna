@@ -28,11 +28,8 @@ open PilLean.Utils
 
 variable {p : ℕ}
 
-/-- The instruction programs fall back to where there is none: `FLAG` with no jump, which stays
-put. -/
-instance : Inhabited Instr :=
-  ⟨⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8, false,
-    false, false, false, false⟩⟩
+/-- The instruction programs fall back to where there is none, a `HALT`. -/
+instance : Inhabited Instr := ⟨Instr.fallback⟩
 
 /-- A program from its instructions at their addresses, and its data. -/
 def Program.ofList (l : List (ℕ × Instr)) (data : List DataRow := []) : Program where
@@ -45,8 +42,7 @@ def Program.ofList (l : List (ℕ × Instr)) (data : List DataRow := []) : Progr
 def Program.atNat (prog : Program) (pc : ℕ) : Instr :=
   match (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8, false, false, false, false, false⟩
+  | none => Instr.fallback
 
 /-- With addresses below `p`, the instruction at `pc` is the one at the natural number `pc`. -/
 lemma Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)

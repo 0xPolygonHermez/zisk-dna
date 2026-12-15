@@ -1443,6 +1443,51 @@ lemma mainAir_reads (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
   exact ⟨hprog.instr r hr, dE, hop, dAM, dBM, dSM, ha0, hb0, hst, dBI, dSI, hw, hind, dAR, dBR,
     dSR, dSP, dM⟩
 
+open Main in
+/-- On row `i` of an instance, a computed jump has `c[1] = 0`: the constraint `set_pc * c[1] = 0`,
+with `set_pc` the flag of the instruction the row reads from the ROM. -/
+lemma mainAir_narrow (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
+    (h_rom : channels ROM_BUS_ID = (romChannel prog).toRaw) (hprog : prog.Valid p)
+    (publics : ℕ → ZMod p) (inst : Instance (ZMod p))
+    (hc : (mainAir N).ConstraintsHold publics inst)
+    (hg : (mainAir N).Guarantees channels publics inst) {i : ℕ} (hi : i < N) :
+    (prog.at (pcVal inst i)).setPc = true → cVal inst i 1 = 0 := by
+  intro hset
+  have hp := (Fact.out : 2 ^ 36 < p)
+  have hi' : i < (mainAir N).N := hi
+  -- the row reads the ROM row `r`
+  obtain ⟨r, hr, hpc, -, -, -, -, -, -, -, -, -, hfl⟩ := romLookup_guarantees h_rom
+    (Air.guarantees_of_rowTerm hg (t := readRom) (by simp [Air.rowTerms, mainAir, readRom])
+      hi' trivial)
+  simp only [Main.pc, Air.eval_witness_cur _ _ hi'] at hpc
+  have hat : prog.at (pcVal inst i) = prog.instr r := prog.at_eq hprog.addr hr hpc.symm
+  -- its flag `set_pc`, unpacked
+  have bool (x : Expr) (hx : boolean x ∈ (mainAir N).constraints) :
+      x.eval ((mainAir N).env publics inst) i *
+        (1 - x.eval ((mainAir N).env publics inst) i) = 0 := by
+    have e := hc _ hx i hi'
+    simpa only [boolean, Expr.eval_sub', Expr.eval_mul', Expr.eval_const, Int.cast_one, Int.cast_zero,
+      sub_zero] using e
+  simp only [romFlags, Expr.eval_add', Expr.eval_mul', Expr.eval_const, Int.cast_one,
+    Int.cast_ofNat] at hfl
+  obtain ⟨-, -, -, -, -, -, dS, -⟩ :=
+    (prog.instr r).flags_decode (by omega)
+    (bool aSrcImm (by simp [mainAir])) (bool aSrcMem (by simp [mainAir]))
+    (bool bSrcImm (by simp [mainAir])) (bool bSrcMem (by simp [mainAir]))
+    (bool isExternalOp (by simp [mainAir])) (bool storeMem (by simp [mainAir]))
+    (bool setPc (by simp [mainAir])) (bool storeInd (by simp [mainAir]))
+    (bool bSrcInd (by simp [mainAir])) (bool aSrcReg (by simp [mainAir]))
+    (bool bSrcReg (by simp [mainAir])) (bool storeReg (by simp [mainAir]))
+    (bool storePc (by simp [mainAir])) (bool m32 (by simp [mainAir]))
+    (bool isPrecompiled (by simp [mainAir])) hfl
+  rw [← hat, hset, Bool.toNat_true, Nat.cast_one] at dS
+  -- `set_pc * c[1] = 0`
+  have e := hc setPcC1 (by simp [mainAir]) i hi'
+  simp only [setPcC1, setPc, Main.c, Expr.eval_sub', Expr.eval_mul', Expr.eval_const,
+    Int.cast_zero, sub_zero, Air.eval_witness_cur _ _ hi'] at e dS
+  rw [dS, one_mul] at e
+  exact e
+
 /-- A row that runs `PUBOUT` is not a 32-bit one. -/
 lemma Main.m32_of_pubout {prog : Program} {inst : Instance (ZMod p)} {i : ℕ}
     (hr : Main.RowReads prog inst i) (hop : Main.opVal inst i = (OP_PUBOUT : ZMod p)) :
@@ -1513,6 +1558,8 @@ structure MainSpec (N : ℕ) (prog : Program) (publics : ℕ → ZMod p) (inst :
   /-- The last access to each register in the segment, `last_reg_mem_step`, is strictly before
   the flush, by less than `2²⁴`. -/
   flushBefore : ∀ r < 39, Before (flushStepVal N inst : ZMod p) (inst.airval (10 + 3 * r))
+  /-- A row that makes a computed jump has `c[1] = 0`: it jumps from a result below `2³²`. -/
+  narrow : ∀ i < N, (prog.at (pcVal inst i)).setPc = true → cVal inst i 1 = 0
 
 open Main in
 /-- The rows of an instance, from its constraints and its guarantees on the operation bus, the
@@ -1628,6 +1675,9 @@ lemma mainSpec_of (N : ℕ) (prog : Program) (channels : Channels (ZMod p))
       Int.cast_one]
     simp only [lastRegStep, Expr.eval_airval, Air.env_airval]
     ring
+  · -- every computed jump: `c[1] = 0`
+    intro i hi
+    exact mainAir_narrow N prog channels h_rom hprog publics inst hc hg hi
 
 /-! ## Bounds -/
 

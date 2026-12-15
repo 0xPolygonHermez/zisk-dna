@@ -193,12 +193,17 @@ def Program.dataByte (prog : Program) (a : ℕ) : ℕ :=
 def Instr.accessesMemory (ins : Instr) : Bool :=
   ins.aSrcMem || ins.bSrcMem || ins.bSrcInd || ins.storeMem || ins.storeInd
 
-/-- The instruction at `pc`. -/
+/-- The instruction the machine runs where the program has none: a `HALT`, so that a run that
+gets there fails. -/
+def Instr.fallback : Instr :=
+  ⟨OP_HALT, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8,
+    false, false, false, false, false⟩
+
+/-- The instruction at `pc`: the program's there, or the fallback. -/
 def Program.at {p : ℕ} (prog : Program) (pc : ZMod p) : Instr :=
   match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8, false, false, false, false, false⟩
+  | none => Instr.fallback
 
 /-- A valid program: one the machine can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
@@ -240,5 +245,15 @@ lemma Program.at_eq (prog : Program)
     simp only [decide_eq_true_eq] at hs
     simp only
     rw [haddr s hmem r hr (hs.trans h.symm)]
+
+/-- Where the instruction does not halt, it is the program's: `pc` is the address of one, as the
+fallback halts. -/
+lemma Program.addr_of_halts_false (prog : Program) {pc : ZMod p}
+    (h : (prog.at pc).halts = false) : ∃ r < prog.size, (prog.addr r : ZMod p) = pc := by
+  unfold Program.at at h
+  split at h
+  · rename_i r hr
+    exact ⟨r, List.mem_range.1 (List.mem_of_find?_eq_some hr), by simpa using List.find?_some hr⟩
+  · simp [Instr.fallback, Instr.halts] at h
 
 end Zisk

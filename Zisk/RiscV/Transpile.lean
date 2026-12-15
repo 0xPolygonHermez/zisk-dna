@@ -12,7 +12,7 @@ addresses, which no RISC-V instruction has. In the Rust they come from a counter
 here a translation takes the first one it may use, `ia`, as a parameter.
 
 Not here, and not in the instructions: the instruction's `is_end` flag, which only the halts
-set (the machine has no `HALT` run, `NoHalt`); and the ROM optimizer, a pass over the whole ROM
+set (the machine has no `HALT` run, `NoFail`); and the ROM optimizer, a pass over the whole ROM
 after the translation, which merges an `auipc` with the `jalr` or the `addi` after it, folds
 constants and threads jumps. This is the ROM before it.
 

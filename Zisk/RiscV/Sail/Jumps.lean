@@ -4,17 +4,18 @@ import Zisk.RiscV.Sail.Decode
 /-!
 # The Model on the Jumps
 
-What Sail's RISC-V model does on `jal` and the branches: how its decoder reads them
-(`sail_decode_jal`, `sail_decode_branch`), and how it executes them (`interpret_execute_jal`,
-`interpret_execute_btype`).
+What Sail's RISC-V model does on `jal`, `jalr` and the branches: how its decoder reads them
+(`sail_decode_jal`, `sail_decode_jalr`, `sail_decode_branch`), and how it executes them
+(`interpret_execute_jal`, `interpret_execute_jalr`, `interpret_execute_btype`).
 
 The decoder assembles the offset from the word's bits (`sailImmJ`, `sailImmB`); as a signed
 integer, it is our decoder's (`sailImmJ_toInt`, `sailImmB_toInt`).
 
 A jump goes through `jump_to`: with C off, as on ZisK, a target with bit 1 set traps, and any other
-target becomes the next pc. The lemmas here are for targets that are multiples of 4
-(`access_low_of_mod_four`), the jumps that retire. A branch not taken retires without a jump, wherever
-its target is.
+target becomes the next pc. `jalr` clears bit 0 of its target first (`update_zero_toNat`), and
+expects no landing pad, as Zicfilp is off. The lemmas here are for targets that are multiples of 4
+(`access_low_of_mod_four`), the jumps that retire. A branch not taken retires without a jump,
+wherever its target is.
 -/
 
 namespace Zisk.RiscV
@@ -157,6 +158,40 @@ theorem sail_decode_branch (op : BOp) (w : BitVec 32) (h : decode w.toNat = some
   exact sail_decode_btype s w op.sail (field_eq h1)
     (by rw [field_eq (hi := 14) (lo := 12) h2]; simp)
 
+set_option maxRecDepth 1000000 in
+/-- A word with opcode `JALR` and `funct3` 0 decodes to `jalr`, on the word's offset and
+registers. -/
+lemma sail_decode_jalr_fields (s : RvState) (w : BitVec 32) (hop : w.extractLsb 6 0 = 0x67#7)
+    (hf3 : w.extractLsb 14 12 = 0#3) :
+    interpret fi pick (encdec_backwards w) s =
+      .ok (.Make_instruction_J (.JALR (w.extractLsb 31 20, .Regidx (w.extractLsb 19 15),
+        .Regidx (w.extractLsb 11 7)))) s := by
+  delta encdec_backwards
+  sail_walk
+  refine take_ite _ _ _ _ ?_ _ ?_ ?_ ?_
+  rotate_left
+  · take_guard
+  · body_prep
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    refine (interpret_bind_of_ok _ _ _ _ (interpret_encdec_reg _ _)).trans ?_
+    rfl
+  · rfl
+
+/-- A word our decoder reads as `jalr` has the opcode `JALR` and `funct3` 0. -/
+lemma decode_eq_jalr {w : ℕ} (h : decode w = some .jalr) : opcode w = 103 ∧ funct3 w = 0 := by
+  unfold decode at h
+  split at h <;> repeat' (first | split at h | simp_all)
+
+/-- **The model's decoder on `jalr`.** A word our decoder reads as `jalr` is one the model decodes
+to it, on the word's offset and registers. -/
+theorem sail_decode_jalr (w : BitVec 32) (h : decode w.toNat = some .jalr) (s : RvState) :
+    interpret fi pick (ext_decode w) s =
+      .ok (.Make_instruction_J (.JALR (w.extractLsb 31 20, .Regidx (w.extractLsb 19 15),
+        .Regidx (w.extractLsb 11 7)))) s := by
+  obtain ⟨h1, h2⟩ := decode_eq_jalr h
+  exact sail_decode_jalr_fields s w (field_eq h1)
+    (by rw [field_eq (hi := 14) (lo := 12) h2])
+
 /-! ## The Execution -/
 
 /-- A multiple of 4, as an integer, is one as a natural number. -/
@@ -234,5 +269,38 @@ lemma interpret_execute_btype (imm : BitVec 13) (rs2 rs1 : BitVec 5) (op : bop) 
       exact interpret_jump_to _ h0 h1 s
     · simp only [h, ↓reduceIte, Bool.false_eq_true]
       rfl
+
+/-- `jalr` to a target with bit 1 clear: the target, its bit 0 cleared, is the next pc, and `x rd`
+the return address, the next pc it found. -/
+lemma interpret_execute_jalr (imm : BitVec 12) (rs1 rd : BitVec 5) (s : RvState)
+    (h0 : BitVec.access (Sail.BitVec.update (s.x rs1.toNat + sign_extend (m := 64) imm) 0 0#1) 0
+      = 0#1)
+    (h1 : BitVec.access (Sail.BitVec.update (s.x rs1.toNat + sign_extend (m := 64) imm) 0 0#1) 1
+      = 0#1) :
+    interpret fi pick (execute (.Make_instruction_J (.JALR (imm, .Regidx rs1, .Regidx rd)))) s =
+      .ok (.Retire_Success ())
+        ((s.set .nextPC (Sail.BitVec.update (s.x rs1.toNat + sign_extend (m := 64) imm) 0 0#1)).setX
+          rd.toNat (s.regs .nextPC)) := by
+  show interpret fi pick (execute_Make_instruction_J (.JALR (imm, .Regidx rs1, .Regidx rd))) s = _
+  unfold execute_Make_instruction_J
+  sail_rfl
+  sail_step interpret_rX_bits rs1 s
+  sail_rfl
+  sail_step interpret_jump_to _ h0 h1 s
+  simp only [update_elp_state, currentlyEnabled_zicfilp]
+  sail_rfl
+  sail_step interpret_wX_bits rd _ _
+  rfl
+
+/-- Clearing bit 0 of a value: the value less its parity. -/
+lemma update_zero_toNat (x : BitVec 64) :
+    (Sail.BitVec.update x 0 0#1).toNat = x.toNat / 2 * 2 := by
+  have h : Sail.BitVec.update x 0 0#1 = (x >>> 1) <<< 1 := by
+    simp only [Sail.BitVec.update, Sail.BitVec.updateSubrange']
+    bv_decide
+  rw [h, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq,
+    Nat.shiftRight_eq_div_pow]
+  have := x.isLt
+  rw [Nat.mod_eq_of_lt (by omega)]
 
 end Zisk.RiscV
