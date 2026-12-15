@@ -83,6 +83,23 @@ lemma rangeCheck_requirements_sel {min max : ℕ} {channels : Channels (ZMod p)}
       (channels (rangeCheck e min max sel).busId) publics :=
   BusTerm.assumes_requirements h_channel rfl (by simpa using hsel)
 
+/-- What a range check sent once per instance lets its AIR assume. -/
+lemma rangeCheckOnce_guarantees {min max : ℕ} {channels : Channels (ZMod p)}
+    (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
+    {e : Expr} {env : Env (ZMod p)} {i : ℕ} {publics : ℕ → ZMod p}
+    (g : ((rangeCheckOnce e min max).eval env i).Guarantees
+      (channels (rangeCheckOnce e min max).busId) publics) :
+    min ≤ (e.eval env i).val ∧ (e.eval env i).val ≤ max := by
+  simpa [rangeChannel] using BusTerm.assumes_guarantees h_channel rfl (by simp) rfl g
+
+/-- A range check sent once per instance is a pull. -/
+lemma rangeCheckOnce_requirements {min max : ℕ} {channels : Channels (ZMod p)}
+    (h_channel : channels (rangeBusId min max) = (rangeChannel min max).toRaw)
+    (e : Expr) (env : Env (ZMod p)) (i : ℕ) {publics : ℕ → ZMod p} :
+    ((rangeCheckOnce e min max).eval env i).Requirements
+      (channels (rangeCheckOnce e min max).busId) publics :=
+  BusTerm.assumes_requirements h_channel rfl (by simp)
+
 /-- The value of `RANGE` on row `i`: `min, …, max`, then `max` on every remaining row. -/
 def rangeValue (min max i : ℕ) : ℕ := min + Min.min i (max - min)
 

@@ -1,4 +1,5 @@
-// BinaryAdd: BinaryAdd(N: 2**22, RC: 2, lanes_x_row: 1, sh3add_x_row: 0)
+// BinaryAdd: BinaryAdd(N: 2**22, RC: 2, lanes_x_row: 1, sh3add_x_row: 0), a variant: ZisK's
+// BinaryAdd(N: 2**22) leaves sh3add_x_row at -1, which gives its lane SH3ADD too.
 airtemplate BinaryAdd(const int N = 2**22, const int RC = 2, const int lanes_x_row = 1,
                       int sh3add_x_row = 0) {
     col witness bits(32) a[RC];
