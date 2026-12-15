@@ -26,7 +26,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 const DB = { decls: [], modules: [], byName: new Map(), usedBy: new Map(), byModule: new Map(), modByName: new Map() };
 
+// A declaration's name without the library's namespace; a tactic's, the atom it is written with.
 function shortName(n) {
+  const d = DB.byName.get(n);
+  if (d && d.label) return d.label;
   return n.replace(/^(PilLean|Zisk)\./, '');
 }
 
@@ -529,8 +532,9 @@ function renderLongest(el, args) {
   const lines = (t) => t.split('\n').length;
   const thms = DB.decls.filter((d) => d.kind === 'theorem');
   const proof = (d) => lines(d.source) - lines(d.header);
-  const proofLines = thms.reduce((k, d) => k + proof(d), 0);
-  const specLines = DB.decls.filter((d) => d.kind !== 'field' && d.kind !== 'constructor')
+  const tactics = DB.decls.filter((d) => category(d) === 'tactic');
+  const proofLines = thms.reduce((k, d) => k + proof(d), 0) + tactics.reduce((k, d) => k + lines(d.source), 0);
+  const specLines = DB.decls.filter((d) => d.kind !== 'field' && d.kind !== 'constructor' && category(d) !== 'tactic')
     .reduce((k, d) => k + lines(d.kind === 'theorem' ? d.header : d.source), 0);
   const top = thms.slice().sort((a, b) => proof(b) - proof(a)).slice(0, n);
   el.innerHTML = `<div class="stat-row">
@@ -575,8 +579,17 @@ async function pageText(id) {
   return pageCache.get(id);
 }
 
+// The headings of the page shown, which its entry in the page list links to.
+let navHeadings = [];
+
+// The page list. On the Explorer, the list folds away above the file tree, which takes the
+// sidebar.
 function renderNav(active, headings = []) {
   const nav = $('#nav');
+  const ide = active === 'explorer';
+  navHeadings = headings;
+  $('.layout').classList.toggle('ide', ide);
+  nav.classList.toggle('ide', ide);
   let html = '';
   let group = '';
   for (const p of PAGES) {
@@ -586,12 +599,37 @@ function renderNav(active, headings = []) {
       html += `<div class="toc">${headings.map((h, i) => `<a data-scroll="${i}">${esc(h.textContent)}</a>`).join('')}</div>`;
     }
   }
-  nav.innerHTML = html;
+  if (!ide) { nav.innerHTML = html; return; }
+  nav.innerHTML = `
+    <details class="nav-pages" ${explorer.pagesOpen ? 'open' : ''}><summary>Pages</summary>${html}</details>
+    <div class="ft-head">
+      <span class="ft-title">Files</span>
+      <button type="button" class="ft-btn" data-ft="collapse" title="Collapse all folders" aria-label="Collapse all folders">${ICON.collapse}</button>
+    </div>
+    <input type="search" class="ft-filter" id="ft-filter" placeholder="Go to file" autocomplete="off" aria-label="Go to file" value="${esc(explorer.fileQuery)}">
+    <div class="ftree" id="ftree" role="tree" aria-label="Files"></div>`;
+  $('details.nav-pages', nav).addEventListener('toggle', (e) => { explorer.pagesOpen = e.target.open; });
+  const filter = $('#ft-filter');
+  filter.addEventListener('input', () => { explorer.fileQuery = filter.value; renderTree(); });
+  filter.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const first = $('#ftree .ft-file');
+      if (first) { explorer.fileQuery = ''; first.click(); }
+      e.preventDefault();
+    }
+    if (e.key === 'ArrowDown') { $('#ftree .ft-row')?.focus(); e.preventDefault(); }
+    if (e.key === 'Escape' && filter.value) { filter.value = ''; explorer.fileQuery = ''; renderTree(true); e.stopPropagation(); }
+  });
+  $('#ftree').addEventListener('keydown', treeKeys);
 }
 
 async function showPage(id) {
   const main = $('#main');
-  if (id === 'explorer') { renderNav(id); showExplorer(); return; }
+  if (id === 'explorer') {
+    if (!$('#ftree')) renderNav(id);
+    showExplorer();
+    return;
+  }
   const text = await pageText(id);
   const wrap = document.createElement('div');
   wrap.className = 'prose';
@@ -600,29 +638,58 @@ async function showPage(id) {
   if (first) first.classList.add('lede');
   renderDirectives(wrap);
   main.replaceChildren(wrap);
-  const headings = [...wrap.querySelectorAll('h2')];
-  renderNav(id, headings);
-  $('#nav').addEventListener('click', (e) => {
-    const a = e.target.closest('[data-scroll]');
-    if (a) headings[+a.dataset.scroll].scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
+  renderNav(id, [...wrap.querySelectorAll('h2')]);
   window.scrollTo(0, 0);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Explorer
+//
+// The repository as an editor shows it: a tree of folders and `.lean` files in the sidebar, the
+// open file's outline under it (the sections of its docstrings and its declarations), and the file
+// itself in the middle, its declarations between the module's own explanation. The address names
+// what is open, so the browser's Back works and a link can be shared: `#explorer/Zisk/Correct.lean`
+// a file, `#explorer/Zisk/Correct.lean:Zisk.split` a declaration in it, `#explorer/Zisk/Airs` a
+// folder, `#explorer/` the whole repository, and `#explorer` the file open last.
 
-const explorer = { module: 'Zisk.Correct', query: '', kinds: new Set(['theorem', 'lemma', 'def']), spec: true };
+function localGet(key) {
+  try { return localStorage.getItem(key); } catch (e) { return null; }
+}
 
-// What the Explorer's filter calls a declaration: a theorem, a lemma or a definition.
+function localSet(key, value) {
+  try { localStorage.setItem(key, value); } catch (e) { /* not kept: private window */ }
+}
+
+const explorer = {
+  module: 'Zisk.Correct', // the file open, or open last
+  folder: null, // the folder open instead of a file: its path, '' for the root
+  target: null, // a declaration of the file to scroll to
+  query: '', // the filter on declarations, across all files
+  fileQuery: '', // the filter on the names of files, in the tree
+  kinds: new Set(['theorem', 'lemma', 'def', 'tactic']),
+  spec: true,
+  outline: true,
+  pagesOpen: false,
+  open: new Set(JSON.parse(localGet('ex-open') || '["PilLean","Zisk"]')),
+};
+
+const ICON = {
+  chev: '<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+  folder: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 3.25h4.5l1.5 1.5h6.5v8.5H1.75z"/></svg>',
+  file: '<svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.25 1.75h6l3.5 3.5v9H3.25z"/><path d="M9.25 1.75v3.5h3.5"/></svg>',
+  collapse: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><path d="M5 8h6"/></svg>',
+};
+
+// What the Explorer's filter calls a declaration: a theorem, a lemma, a definition or a tactic.
 function category(d) {
   if (d.kind === 'theorem') return d.lemma ? 'lemma' : 'theorem';
+  if (d.kind === 'tactic' || d.kind === 'syntax') return 'tactic';
   return 'def';
 }
 
 function rowDecl(d) {
   const firstPara = (d.doc || '').split(/\n\n/)[0];
-  return `<div class="row-decl">
+  return `<div class="row-decl" data-anchor="${esc(d.name)}">
     ${kindBadge(d)}
     <a class="rd-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a>
     <div class="rd-doc">${firstPara ? docMd(firstPara, d.module, d.name) : '<p>No docstring.</p>'}</div>
@@ -632,7 +699,7 @@ function rowDecl(d) {
 // A declaration as the spec shows it: its docstring and its code, a theorem without its proof.
 function specDecl(d) {
   const code = d.kind === 'theorem' ? d.header : d.source;
-  return `<div class="spec-decl">
+  return `<div class="spec-decl" data-anchor="${esc(d.name)}">
     <div class="sd-head">${kindBadge(d)}
       <a class="rd-name" data-decl="${esc(d.name)}">${esc(shortName(d.name))}</a></div>
     ${d.doc ? `<div class="sd-doc">${docMd(d.doc, d.module, d.name)}</div>` : ''}
@@ -640,113 +707,431 @@ function specDecl(d) {
   </div>`;
 }
 
-// The counts of the module tree, after the filter changes.
-function showExplorerCounts() {
-  for (const a of document.querySelectorAll('.mod-tree a[data-module]')) {
-    const n = a.querySelector('.n');
-    if (n) n.textContent = (DB.byModule.get(a.dataset.module) || []).filter(visibleDecl).length;
-  }
-}
-
 function visibleDecl(d) {
   if (d.kind === 'field' || d.kind === 'constructor') return false;
   return explorer.kinds.has(category(d));
 }
 
+// A declaration the filter on declarations lets through: by its name or its docstring.
+function matchesQuery(d) {
+  const q = explorer.query.trim().toLowerCase();
+  return !q || d.name.toLowerCase().includes(q) || d.doc.toLowerCase().includes(q);
+}
+
 // A module with declarations. The others only import the rest (`PilLean.lean`, `Zisk.lean`) or
-// check axioms (`Axioms.lean`), which the explorer cannot show.
+// check axioms (`Axioms.lean`).
 function hasDecls(m) {
   return (DB.byModule.get(m.name) || []).length > 0;
 }
 
+// The declarations of a module the Explorer shows, under both filters.
+function shownDecls(module) {
+  return (DB.byModule.get(module) || []).filter((d) => visibleDecl(d) && matchesQuery(d));
+}
+
+// The tree of folders and files, built once. A module with neither declarations nor a docstring
+// has nothing to show, and is left out.
+let TREE = null;
+
+function buildTree() {
+  const root = { name: '', path: '', dirs: new Map(), files: [] };
+  for (const m of DB.modules) {
+    if (!hasDecls(m) && !m.docs.length) continue;
+    const parts = m.name.split('.');
+    let node = root;
+    for (let k = 0; k < parts.length - 1; k++) {
+      if (!node.dirs.has(parts[k])) {
+        node.dirs.set(parts[k], { name: parts[k], path: parts.slice(0, k + 1).join('/'), dirs: new Map(), files: [] });
+      }
+      node = node.dirs.get(parts[k]);
+    }
+    node.files.push({ name: `${parts[parts.length - 1]}.lean`, path: moduleFile(m.name), module: m.name });
+  }
+  return root;
+}
+
+function tree() {
+  if (!TREE) TREE = buildTree();
+  return TREE;
+}
+
+// The entries of a folder: folders, then files, by name.
+function entries(node) {
+  const dirs = [...node.dirs.values()];
+  const files = node.files.slice();
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  return [...dirs.sort(byName), ...files.sort(byName)];
+}
+
+function findFolder(path) {
+  let node = tree();
+  for (const part of path.split('/').filter(Boolean)) {
+    node = node.dirs.get(part);
+    if (!node) return null;
+  }
+  return node;
+}
+
+// Every file under a folder, in the order of the tree.
+function filesUnder(node) {
+  return entries(node).flatMap((e) => (e.dirs ? filesUnder(e) : [e]));
+}
+
+const filePath = (path) => `#explorer/${path}`;
+
+function fileHit(f) {
+  const q = explorer.fileQuery.trim().toLowerCase();
+  return !q || f.path.toLowerCase().includes(q);
+}
+
+// The folders that hold the open file, so that the tree shows it.
+function revealModule(name) {
+  const parts = name.split('.');
+  for (let k = 1; k < parts.length; k++) explorer.open.add(parts.slice(0, k).join('/'));
+  localSet('ex-open', JSON.stringify([...explorer.open]));
+}
+
+// The outline of the open file: the sections of its docstrings and its declarations, in the order
+// of the file, as the body shows them.
+function outlineRows(depth) {
+  const body = $('#ex-body');
+  if (!body) return '';
+  let html = '';
+  let inner = depth;
+  for (const el of body.querySelectorAll('[data-anchor]')) {
+    const key = el.dataset.anchor;
+    if (key.startsWith('sec-')) {
+      const level = el.tagName === 'H3' ? 1 : 0;
+      html += `<a class="ft-row ft-sec" role="treeitem" tabindex="-1" data-goto="${esc(key)}" style="--d:${depth + level}"><span class="k">#</span><span class="nm">${esc(el.textContent)}</span></a>`;
+      inner = depth + level + 1;
+    } else {
+      const d = DB.byName.get(key);
+      if (!d) continue;
+      const c = category(d);
+      html += `<a class="ft-row ft-decl" role="treeitem" tabindex="-1" data-goto="${esc(key)}" style="--d:${inner}" title="${esc(d.name)}"><span class="k k-${c}">${c === 'tactic' ? '⊢' : c[0].toUpperCase()}</span><span class="nm">${esc(shortName(d.name).split('.').pop())}</span></a>`;
+    }
+  }
+  return html;
+}
+
+// A file's name in the tree. A name too long for the sidebar is cut in its middle, keeping its
+// end, which tells apart files like `BinaryExtension.lean` and `BinaryExtensionTable.lean`.
+function fileName(name) {
+  const base = name.replace(/\.lean$/, '');
+  if (base.length <= 10) return `<span class="nm">${esc(name)}</span>`;
+  return `<span class="nm cut"><span class="head">${esc(base.slice(0, -6))}</span><span class="tail">${esc(base.slice(-6))}.lean</span></span>`;
+}
+
+function treeHtml(node, depth) {
+  const searching = explorer.fileQuery.trim() !== '';
+  let html = '';
+  for (const e of entries(node)) {
+    if (e.dirs) {
+      const files = filesUnder(e).filter(fileHit);
+      if (!files.length) continue;
+      const count = files.reduce((k, f) => k + shownDecls(f.module).length, 0);
+      const open = searching || explorer.open.has(e.path);
+      const dim = explorer.query.trim() && !count ? ' dim' : '';
+      html += `<div class="ft-row ft-dir${dim}" role="treeitem" tabindex="-1" aria-expanded="${open}" data-folder="${esc(e.path)}" style="--d:${depth}" title="${esc(e.path)}">${ICON.chev}${ICON.folder}<span class="nm">${esc(e.name)}</span><span class="n">${count || ''}</span></div>`;
+      if (open) html += `<div role="group">${treeHtml(e, depth + 1)}</div>`;
+      continue;
+    }
+    if (!fileHit(e)) continue;
+    const count = shownDecls(e.module).length;
+    const active = explorer.folder === null && e.module === explorer.module;
+    const outline = active && !explorer.query.trim();
+    const dim = explorer.query.trim() && !count;
+    html += `<a class="ft-row ft-file${active ? ' active' : ''}${dim ? ' dim' : ''}" role="treeitem" tabindex="-1" href="${filePath(e.path)}" style="--d:${depth}" title="${esc(e.path)}"${outline ? ` aria-expanded="${explorer.outline}"` : ''}${active ? ' aria-current="page"' : ''}>${outline ? ICON.chev : '<span class="chev"></span>'}${ICON.file}${fileName(e.name)}<span class="n">${count || ''}</span></a>`;
+    if (outline && explorer.outline) html += `<div class="ft-outline" role="group" style="--d-line:${depth}">${outlineRows(depth + 1)}</div>`;
+  }
+  return html;
+}
+
+// Draws the tree again, keeping where it is scrolled; with `reveal`, scrolls to the open file.
+function renderTree(reveal = false) {
+  const el = $('#ftree');
+  if (!el) return;
+  const top = el.scrollTop;
+  const filter = $('#ft-filter');
+  if (filter && filter.value !== explorer.fileQuery) filter.value = explorer.fileQuery;
+  el.innerHTML = treeHtml(tree(), 0) || '<p class="empty">No file matches.</p>';
+  el.scrollTop = top;
+  const active = el.querySelector('.ft-file.active');
+  (active || el.querySelector('.ft-row'))?.setAttribute('tabindex', '0');
+  if (reveal && active) {
+    const r = active.offsetTop;
+    if (r < el.scrollTop || r > el.scrollTop + el.clientHeight - 40) el.scrollTop = r - el.clientHeight / 4;
+  }
+  spyOutline();
+}
+
+// The keys of the tree, as a file tree takes them: up and down move, right opens a folder and left
+// closes it or moves to its parent, Enter opens what is focused.
+function treeKeys(e) {
+  const el = $('#ftree');
+  const rows = [...el.querySelectorAll('.ft-row')];
+  const i = rows.indexOf(document.activeElement);
+  if (i < 0) return;
+  const row = rows[i];
+  const focus = (r) => { if (r) { rows.forEach((x) => x.setAttribute('tabindex', '-1')); r.setAttribute('tabindex', '0'); r.focus(); } };
+  const expanded = row.getAttribute('aria-expanded');
+  if (e.key === 'ArrowDown') focus(rows[i + 1]);
+  else if (e.key === 'ArrowUp') { if (i === 0) $('#ft-filter')?.focus(); else focus(rows[i - 1]); }
+  else if (e.key === 'Home') focus(rows[0]);
+  else if (e.key === 'End') focus(rows[rows.length - 1]);
+  else if (e.key === 'ArrowRight') {
+    if (expanded === 'false') toggleRow(row);
+    else if (expanded === 'true') focus(rows[i + 1]);
+  } else if (e.key === 'ArrowLeft') {
+    if (expanded === 'true') toggleRow(row);
+    else focus(row.closest('[role="group"]')?.previousElementSibling);
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    if (row.dataset.folder !== undefined) toggleRow(row); else row.click();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+// Opens or closes a folder, or the outline of the open file.
+function toggleRow(row) {
+  const path = row.dataset.folder;
+  if (path !== undefined) {
+    if (explorer.open.has(path)) explorer.open.delete(path); else explorer.open.add(path);
+    localSet('ex-open', JSON.stringify([...explorer.open]));
+  } else explorer.outline = !explorer.outline;
+  renderTree();
+  const again = path !== undefined
+    ? $(`#ftree [data-folder="${CSS.escape(path)}"]`) : $('#ftree .ft-file.active');
+  if (again) { $('#ftree').querySelectorAll('.ft-row').forEach((x) => x.setAttribute('tabindex', '-1')); again.setAttribute('tabindex', '0'); again.focus(); }
+}
+
+// What `#explorer/…` asks to open.
+function parseExplorerRoute(rest) {
+  explorer.target = null;
+  if (rest === null) { explorer.folder = null; return; }
+  const colon = rest.indexOf(':');
+  const path = decodeURIComponent(colon < 0 ? rest : rest.slice(0, colon)).replace(/\/+$/, '');
+  const target = colon < 0 ? null : decodeURIComponent(rest.slice(colon + 1));
+  explorer.query = '';
+  if (path.endsWith('.lean')) {
+    const m = path.slice(0, -5).replace(/\//g, '.');
+    if (DB.modByName.has(m)) {
+      explorer.module = m;
+      explorer.folder = null;
+      if (target && DB.byName.has(target)) {
+        explorer.target = target;
+        explorer.kinds.add(category(DB.byName.get(target)));
+      }
+      revealModule(m);
+      if (!fileHit({ path })) explorer.fileQuery = '';
+      return;
+    }
+  }
+  explorer.folder = findFolder(path) ? path : null;
+}
+
+// The path to what is open, each folder a link to it.
+function crumbsHtml() {
+  if (explorer.query.trim()) return '<span class="crumb-here">Matches in every file</span>';
+  const path = explorer.folder ?? moduleFile(explorer.module);
+  const parts = path.split('/').filter(Boolean);
+  const links = parts.map((p, k) => (k === parts.length - 1
+    ? `<span class="crumb-here">${esc(p)}</span>`
+    : `<a href="${filePath(parts.slice(0, k + 1).join('/'))}">${esc(p)}</a>`));
+  const root = parts.length ? `<a href="${filePath('')}">pil-lean</a>` : '<span class="crumb-here">pil-lean</span>';
+  return [root, ...links].join('<span class="sep">/</span>');
+}
+
+// The opening paragraph of a module's docstring, after its title.
+function moduleSummary(m) {
+  const doc = m.docs[0]?.doc || '';
+  const para = doc.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !p.startsWith('#'));
+  return para || '';
+}
+
+function countsHtml(ds) {
+  const n = { theorem: 0, lemma: 0, def: 0, tactic: 0 };
+  for (const d of ds) if (d.kind !== 'field' && d.kind !== 'constructor') n[category(d)]++;
+  const label = { theorem: ['theorem', 'theorems'], lemma: ['lemma', 'lemmas'], def: ['definition', 'definitions'], tactic: ['tactic', 'tactics'] };
+  return Object.entries(n).filter(([, k]) => k)
+    .map(([c, k]) => `<span class="cnt ${c}">${k} ${label[c][k === 1 ? 0 : 1]}</span>`).join('');
+}
+
+// A folder: what it holds, each file with the start of its docstring.
+function folderBody(path) {
+  const node = findFolder(path);
+  const intro = path ? '' : `<p class="lede">Every theorem and definition of <code>PilLean</code>, <code>Zisk</code> and <code>Examples</code>, file by file, with each module's own explanation between them. Open a file in the tree; select a declaration to see its statement, its proof and what it relies on.</p>`;
+  const rows = entries(node).map((e) => {
+    if (e.dirs) {
+      const files = filesUnder(e);
+      return `<a class="fv-row fv-dir" href="${filePath(e.path)}">${ICON.folder}<span class="fv-name">${esc(e.name)}/</span>
+        <span class="fv-counts"><span class="cnt">${files.length} file${files.length === 1 ? '' : 's'}</span>${countsHtml(files.flatMap((f) => DB.byModule.get(f.module) || []))}</span></a>`;
+    }
+    const m = DB.modByName.get(e.module);
+    const summary = moduleSummary(m);
+    return `<a class="fv-row" href="${filePath(e.path)}">${ICON.file}<span class="fv-name">${esc(e.name)}</span>
+      <span class="fv-counts">${countsHtml(DB.byModule.get(e.module) || [])}</span>
+      ${summary ? `<span class="fv-doc">${esc(summary.replace(/`/g, ''))}</span>` : ''}</a>`;
+  }).join('');
+  return `<h1>${path ? esc(path) : 'Explorer'}</h1>${intro}<div class="fv">${rows}</div>`;
+}
+
+// What matches the filter on declarations, file by file.
+function resultsBody() {
+  const LIMIT = 300;
+  let total = 0;
+  let html = '';
+  for (const f of filesUnder(tree())) {
+    const hits = shownDecls(f.module);
+    if (!hits.length || total >= LIMIT) continue;
+    const shown = hits.slice(0, LIMIT - total);
+    total += shown.length;
+    html += `<div class="ex-group"><a class="ex-group-head" href="${filePath(f.path)}">${ICON.file}<span>${esc(f.path)}</span><span class="n">${hits.length}</span></a>${shown.map(rowDecl).join('')}</div>`;
+  }
+  if (!html) return '<p class="empty">Nothing matches.</p>';
+  return `<p class="muted">${total >= LIMIT ? `The first ${LIMIT}` : total} matches.</p>${html}`;
+}
+
+// A file: its docstrings and declarations in the order of the source, then the files around it.
+function moduleBody(m) {
+  const items = [];
+  for (const b of m.docs) items.push({ line: b.line, html: `<div class="mod-doc">${docMd(b.doc, m.name)}</div>` });
+  for (const d of shownDecls(m.name)) items.push({ line: d.line, html: explorer.spec ? specDecl(d) : rowDecl(d) });
+  items.sort((a, b) => a.line - b.line);
+  const src = SOURCE_URL ? ` · <a href="${esc(`${SOURCE_URL}/${moduleFile(m.name)}`)}" target="_blank" rel="noopener">Source ↗</a>` : '';
+  const imports = m.imports.length ? `Imports ${m.imports.map((i) => `<a data-module="${esc(i)}">${esc(i)}</a>`).join(', ')}` : 'Imports nothing of this repository';
+  const files = filesUnder(tree());
+  const k = files.findIndex((f) => f.module === m.name);
+  const prev = files[k - 1];
+  const next = files[k + 1];
+  const pager = `<nav class="pager" aria-label="Files around this one">
+    ${prev ? `<a class="prev" href="${filePath(prev.path)}"><span>Previous</span>${esc(prev.path)}</a>` : '<span></span>'}
+    ${next ? `<a class="next" href="${filePath(next.path)}"><span>Next</span>${esc(next.path)}</a>` : '<span></span>'}</nav>`;
+  return `<p class="ex-meta muted">${imports}.${src}</p>${items.map((i) => i.html).join('') || '<p class="empty">The filter hides every declaration of this file.</p>'}${pager}`;
+}
+
 function showExplorer() {
   const main = $('#main');
-  const wrap = document.createElement('div');
-  wrap.className = 'prose wide';
-  const dirs = new Map();
-  for (const m of DB.modules.filter(hasDecls)) {
-    const dir = m.name.includes('.') ? m.name.split('.').slice(0, -1).join('/') : m.name;
-    if (!dirs.has(dir)) dirs.set(dir, []);
-    dirs.get(dir).push(m);
-  }
-  const tree = [...dirs.entries()].map(([dir, ms]) => `<div class="dir">${esc(dir)}</div>${ms.map((m) =>
-    `<a data-module="${esc(m.name)}" class="${m.name === explorer.module ? 'active' : ''}">${esc(m.name.split('.').pop())}<span class="n">${(DB.byModule.get(m.name) || []).filter(visibleDecl).length}</span></a>`).join('')}`).join('');
-  wrap.innerHTML = `
-    <h1>Explorer</h1>
-    <p class="lede">Every theorem and definition of <code>PilLean</code> and <code>Zisk</code>, module by module, with the module's own explanation between them. Select one to see its statement, its source and what it relies on.</p>
-    <div class="explorer">
-      <div class="mod-tree">${tree}</div>
-      <div>
+  let shell = $('.explorer-main', main);
+  if (!shell) {
+    shell = document.createElement('div');
+    shell.className = 'prose explorer-main';
+    shell.innerHTML = `
+      <div class="ex-bar">
+        <div class="crumbs" id="ex-crumbs"></div>
         <div class="filters">
-          <input type="search" id="ex-q" placeholder="Filter by name or docstring, across all modules" value="${esc(explorer.query)}" aria-label="Filter declarations">
-          <div class="kind-filter" role="group" aria-label="Show">${[['theorem', 'Theorems'], ['lemma', 'Lemmas'], ['def', 'Definitions']].map(([k, l]) =>
+          <input type="search" id="ex-q" placeholder="Filter declarations in every file" aria-label="Filter declarations by name or docstring">
+          <div class="kind-filter" role="group" aria-label="Show">${[['theorem', 'Theorems'], ['lemma', 'Lemmas'], ['def', 'Definitions'], ['tactic', 'Tactics']].map(([k, l]) =>
             `<button type="button" class="chip ${k}" data-kind="${k}" aria-pressed="${explorer.kinds.has(k)}">${l}</button>`).join('')}</div>
-          <label title="Show each declaration in one line, the start of its docstring, instead of its code"><input type="checkbox" id="ex-spec" ${explorer.spec ? '' : 'checked'}> Hide code</label>
+          <label title="Show each declaration in one line, the start of its docstring, instead of its code"><input type="checkbox" id="ex-spec"> Hide code</label>
         </div>
-        <div id="ex-body"></div>
       </div>
-    </div>`;
-  main.replaceChildren(wrap);
-  renderExplorerBody();
-  $('#ex-q').addEventListener('input', (e) => { explorer.query = e.target.value; renderExplorerBody(); });
-  for (const b of document.querySelectorAll('.kind-filter [data-kind]')) {
-    b.addEventListener('click', () => {
-      const k = b.dataset.kind;
-      if (explorer.kinds.has(k)) explorer.kinds.delete(k); else explorer.kinds.add(k);
-      b.setAttribute('aria-pressed', String(explorer.kinds.has(k)));
-      showExplorerCounts();
-      renderExplorerBody();
+      <div id="ex-body"></div>`;
+    main.replaceChildren(shell);
+    $('#ex-q').addEventListener('input', (e) => { explorer.query = e.target.value; renderExplorerBody(); renderTree(); });
+    $('#ex-q').addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && e.target.value) { e.target.value = ''; explorer.query = ''; renderExplorerBody(); renderTree(true); e.stopPropagation(); }
     });
+    for (const b of shell.querySelectorAll('.kind-filter [data-kind]')) {
+      b.addEventListener('click', () => {
+        const k = b.dataset.kind;
+        if (explorer.kinds.has(k)) explorer.kinds.delete(k); else explorer.kinds.add(k);
+        renderExplorerBody();
+        renderTree();
+      });
+    }
+    $('#ex-spec').addEventListener('change', (e) => { explorer.spec = !e.target.checked; renderExplorerBody(); renderTree(); });
   }
-  $('#ex-spec').addEventListener('change', (e) => { explorer.spec = !e.target.checked; renderExplorerBody(); });
+  renderExplorerBody();
+  renderTree(true);
+  const target = explorer.target && $(`#ex-body [data-anchor="${CSS.escape(explorer.target)}"]`);
+  if (target) { target.scrollIntoView({ block: 'start' }); flash(target); pinOutline(explorer.target); } else { spyPin.key = null; window.scrollTo(0, 0); }
+  spyOutline();
 }
 
 function renderExplorerBody() {
   const body = $('#ex-body');
-  const q = explorer.query.trim().toLowerCase();
-  if (q) {
-    $('.mod-tree .mod-toc')?.remove();
-    const hits = DB.decls.filter((d) => visibleDecl(d) && (d.name.toLowerCase().includes(q) || d.doc.toLowerCase().includes(q))).slice(0, 300);
-    body.innerHTML = hits.length ? `<p class="muted">${hits.length === 300 ? 'The first 300' : hits.length} matches.</p>${hits.map(rowDecl).join('')}` : '<p class="empty">Nothing matches.</p>';
-    return;
-  }
-  const m = DB.modByName.get(explorer.module) || DB.modules[0];
-  const items = [];
-  for (const b of m.docs) items.push({ line: b.line, html: `<div class="mod-doc">${docMd(b.doc, m.name)}</div>` });
-  const decls = (DB.byModule.get(m.name) || []).filter(visibleDecl);
-  for (const d of decls) items.push({ line: d.line, html: explorer.spec ? specDecl(d) : rowDecl(d) });
-  items.sort((a, b) => a.line - b.line);
-  const href = SOURCE_URL ? `<a href="${esc(`${SOURCE_URL}/${moduleFile(m.name)}`)}" target="_blank" rel="noopener">Source ↗</a>` : '';
-  const imports = m.imports.length ? `<p class="muted">Imports ${m.imports.map((i) => `<a data-module="${esc(i)}">${esc(i)}</a>`).join(', ')}.</p>` : '';
-  body.innerHTML = `<h2 style="margin-top:0"><span class="mono" style="font-size:0.8em">${esc(moduleFile(m.name))}</span></h2>${imports}${href}${items.map((i) => i.html).join('')}`;
-  renderModuleToc(body);
+  $('#ex-crumbs').innerHTML = crumbsHtml();
+  $('#ex-q').value = explorer.query;
+  $('#ex-spec').checked = !explorer.spec;
+  for (const b of document.querySelectorAll('.kind-filter [data-kind]')) b.setAttribute('aria-pressed', String(explorer.kinds.has(b.dataset.kind)));
+  if (explorer.query.trim()) body.innerHTML = resultsBody();
+  else if (explorer.folder !== null) body.innerHTML = folderBody(explorer.folder);
+  else body.innerHTML = moduleBody(DB.modByName.get(explorer.module) || DB.modules[0]);
+  // the sections of the module, for its outline; its first heading is its title, and is left out
+  [...body.querySelectorAll('.mod-doc :is(h1, h2, h3)')].slice(1).forEach((h, n) => { h.dataset.anchor = `sec-${n}`; });
+  const bar = $('.ex-bar');
+  if (bar) $('.explorer-main').style.setProperty('--bar-h', `${bar.offsetHeight}px`);
 }
 
-// The sections of the open module, from the headings of its docstrings, listed under it in the
-// module tree. The first heading is the module's title, and is left out.
-function renderModuleToc(body) {
-  const tree = $('.mod-tree');
-  if (!tree) return;
-  tree.querySelector('.mod-toc')?.remove();
-  const heads = [...body.querySelectorAll('.mod-doc h1, .mod-doc h2, .mod-doc h3')].slice(1);
-  if (!heads.length) return;
-  const toc = document.createElement('div');
-  toc.className = 'mod-toc';
-  toc.innerHTML = heads.map((h, n) => {
-    h.id = `sec-${n}`;
-    return `<a data-sec="${h.id}" class="l${h.tagName[1]}">${esc(h.textContent)}</a>`;
-  }).join('');
-  tree.querySelector('a.active')?.after(toc);
-}
-
-function openModule(name, spec) {
-  explorer.module = name;
-  explorer.query = '';
+// Opens a module in the Explorer, proofs hidden if `spec`, at the declaration `target` if given.
+function openModule(name, spec, target) {
   if (spec !== undefined) explorer.spec = spec;
-  if (location.hash !== '#explorer') location.hash = 'explorer';
-  else showExplorer();
-  window.scrollTo(0, 0);
+  const hash = `#explorer/${moduleFile(name)}${target ? `:${encodeURIComponent(target)}` : ''}`;
+  if (location.hash !== hash) location.hash = hash;
+  else route();
 }
+
+function flash(el) {
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+
+// Scrolls to a section or declaration of the open file, from its entry in the outline.
+function goTo(key) {
+  const el = $(`#ex-body [data-anchor="${CSS.escape(key)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  flash(el);
+  pinOutline(key);
+  spyOutline();
+  if (!key.startsWith('sec-')) history.replaceState(null, '', `#explorer/${moduleFile(explorer.module)}:${encodeURIComponent(key)}`);
+}
+
+// The declaration just opened or gone to, which the outline marks until the reader scrolls away
+// from it: at the end of a file, the page cannot scroll it up to the top.
+const spyPin = { key: null, y: 0, at: 0 };
+
+function pinOutline(key) {
+  Object.assign(spyPin, { key, y: window.scrollY, at: performance.now() });
+}
+
+// Marks in the outline the section or declaration the reader is at, and keeps it in view.
+function spyOutline() {
+  const tr = $('#ftree');
+  const body = $('#ex-body');
+  if (!tr || !body || !tr.querySelector('.ft-outline')) return;
+  let here = null;
+  if (spyPin.key) {
+    // a smooth scroll to it is still under way, or the reader has not moved since
+    if (performance.now() - spyPin.at < 1000) spyPin.y = window.scrollY;
+    else if (Math.abs(window.scrollY - spyPin.y) > 4) spyPin.key = null;
+    here = spyPin.key;
+  }
+  const line = $('.ex-bar').getBoundingClientRect().bottom + 24;
+  if (!here) {
+    for (const el of body.querySelectorAll('[data-anchor]')) {
+      if (el.getBoundingClientRect().top > line) break;
+      here = el.dataset.anchor;
+    }
+  }
+  for (const r of tr.querySelectorAll('.ft-outline .here')) r.classList.remove('here');
+  if (!here) return;
+  const row = tr.querySelector(`.ft-outline [data-goto="${CSS.escape(here)}"]`);
+  if (!row) return;
+  row.classList.add('here');
+  if (row.offsetTop < tr.scrollTop + 24 || row.offsetTop > tr.scrollTop + tr.clientHeight - 48) {
+    tr.scrollTop = row.offsetTop - tr.clientHeight / 3;
+  }
+}
+
+let spyQueued = false;
+window.addEventListener('scroll', () => {
+  if (spyQueued) return;
+  spyQueued = true;
+  requestAnimationFrame(() => { spyQueued = false; spyOutline(); });
+}, { passive: true });
 
 // ---------------------------------------------------------------------------------------------
 // Search
@@ -801,8 +1186,12 @@ function setupSearch() {
 const MOVED = { deviations: 'scope', missing: 'scope' };
 
 function route() {
-  const id = MOVED[location.hash.slice(1)] || location.hash.slice(1);
+  const hash = location.hash.slice(1);
+  const slash = hash.indexOf('/');
+  const head = slash < 0 ? hash : hash.slice(0, slash);
+  const id = MOVED[head] || head;
   const page = PAGES.find((p) => p.id === id) ? id : 'overview';
+  if (page === 'explorer') parseExplorerRoute(slash < 0 ? null : hash.slice(slash + 1));
   $('#nav').dataset.open = 'false';
   showPage(page);
 }
@@ -816,12 +1205,25 @@ document.addEventListener('click', (e) => {
     else if (act.dataset.act === 'module') {
       const d = DB.byName.get(drawer.dataset.current);
       closeDrawer();
-      if (d) openModule(d.module);
+      if (d) openModule(d.module, undefined, d.name);
     }
     return;
   }
-  const sec = e.target.closest('[data-sec]');
-  if (sec) { e.preventDefault(); document.getElementById(sec.dataset.sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  // the page list's headings, and the file tree: folders, the outline, and its button
+  const toc = e.target.closest('[data-scroll]');
+  if (toc) { navHeadings[+toc.dataset.scroll]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  const folder = e.target.closest('#ftree [data-folder]');
+  if (folder) { toggleRow(folder); return; }
+  const chev = e.target.closest('#ftree .ft-file.active > .chev');
+  if (chev) { e.preventDefault(); toggleRow(chev.parentElement); return; }
+  const go = e.target.closest('[data-goto]');
+  if (go) { e.preventDefault(); goTo(go.dataset.goto); $('#nav').dataset.open = 'false'; return; }
+  if (e.target.closest('[data-ft="collapse"]')) {
+    explorer.open.clear();
+    localSet('ex-open', '[]');
+    renderTree();
+    return;
+  }
   const mod = e.target.closest('[data-module]');
   if (mod) { e.preventDefault(); openModule(mod.dataset.module, mod.dataset.spec ? true : undefined); return; }
   const ref = e.target.closest('[data-decl]');

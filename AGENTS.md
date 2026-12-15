@@ -12,14 +12,15 @@ lake build --wfail   # warnings fail, including `sorry`
 ```
 
 - `PilLean/Axioms.lean` and `Zisk/Axioms.lean` pin the axioms of the main theorems with
-  `#guard_msgs`: the framework's, and ZisK's final theorem with the example programs. If a theorem
+  `#guard_msgs`: the framework's, and ZisK's final theorem. If a theorem
   there starts to depend on `sorryAx` or a new axiom, the build fails: fix the proof, never the
   expected message. The rest relies on `--wfail` to catch a `sorry`.
 - A statement may be left as `sorry` while work is in progress, but not on `main`.
 - CI also extracts the declarations for the website and runs `docs/site/check.py`, which fails if
-  a page of `docs/site/pages/` cites a declaration that no longer exists. When you rename or delete
-  a declaration, fix the pages that cite it (see `docs/site/README.md`), and the reading guide in
-  `README.md`, which `check.py` does not check.
+  a page of `docs/site/pages/` cites a declaration that no longer exists, or if a name in backticks
+  in `README.md`, `READING.md` or `AUDITING.md` names none, or a relative link there leads nowhere.
+  When you rename or delete a declaration, fix the pages and the guides that cite it (see
+  `docs/site/README.md`).
 - To try a statement without touching the repo, write a scratch file outside it and run
   `lake env lean <file>`.
 
@@ -46,6 +47,8 @@ quoted in each file's docstring, and may deviate from it where a variant is more
 easier to verify: say so in the docstring, and why. `Zisk/ISA/` is the machine the proof is about:
 op codes, what operations compute, programs, and the machine's step. It knows nothing of AIRs or
 channels; whatever is about the machine goes there, whatever is about an AIR stays with the AIR.
+`Zisk/RiscV/` is RISC-V, and ZisK's transpiler from it to `Zisk/ISA/`'s instructions; it knows
+nothing of AIRs either.
 
 `Examples/` are small and self-contained, one feature of the framework each (namespace
 `Examples.<Name>`). They double as tests of the framework.
@@ -100,7 +103,7 @@ Use these words consistently, in code and docstrings.
   chunks`). Match the comment density of the surrounding code.
 - `theorem` is for the results a reader should know: the soundness of each AIR (`…_soundness`),
   the framework's main theorems, the arguments on lists, the system-level results, and anything
-  the website or the README cites. Everything else, helpers and intermediate steps, is a `lemma`.
+  the website, the README or the guides (`READING.md`, `AUDITING.md`) cite. Everything else, helpers and intermediate steps, is a `lemma`.
   When a page starts citing a lemma, make it a theorem.
 - Use `omit [Fact p.Prime] … in` for instance variables a declaration does not use.
 - `autoImplicit` is off: declare every variable.

@@ -20,7 +20,7 @@ pushes (`Tree`). This file says what such a tree means.
   them write a common word at the same step, which Mem cannot hold twice.
 
 Addresses and steps are field elements here. The leaves, Mem's messages, are at word addresses
-`8 n` with `n < 2²⁹`, so the field is large enough that address arithmetic near them is integer
+`8 n` with `n < 2³⁰`, so the field is large enough that address arithmetic near them is integer
 arithmetic.
 -/
 
@@ -109,10 +109,10 @@ def byteAt (m : Array (ZMod p)) (i : ℕ) : ℕ := msgNum m / 256 ^ i % 256
 /-- A message whose limbs are 32-bit. -/
 def Canon (m : Array (ZMod p)) : Prop := m[4]!.val < 2 ^ 32 ∧ m[5]!.val < 2 ^ 32
 
-/-- A message Mem may push: a word access at a byte address `8 n`, with `n < 2²⁹`. -/
+/-- A message Mem may push: a word access at a byte address `8 n`, with `n < 2³⁰`. -/
 def LeafMsg (m : Array (ZMod p)) : Prop :=
   m.size = 6 ∧ (m[0]! = (MEMORY_LOAD_OP : ZMod p) ∨ m[0]! = (MEMORY_STORE_OP : ZMod p)) ∧
-    m[3]! = 8 ∧ ∃ n : ℕ, n < 2 ^ 29 ∧ m[1]! = 8 * (n : ZMod p)
+    m[3]! = 8 ∧ ∃ n : ℕ, n < 2 ^ 30 ∧ m[1]! = 8 * (n : ZMod p)
 
 /-- An op of MemAlign or of MemAlignByte. -/
 inductive MemOp (p : ℕ) where
@@ -469,7 +469,7 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
     exact absurd (List.length_eq_zero_iff.1 (by omega)) this
   | succ n ih =>
     intro q1 q2 L1 L2 hn h1 h2 e10 e20 e13 e23 ea es hleaf hnd
-    -- a node's two words are leaves, at an address `8 m`, `m < 2²⁹`
+    -- a node's two words are leaves, at an address `8 m`, `m < 2³⁰`
     have pairLeaves (op : AlignOp p) (Lr1 Lw1 Lw2 Lr2 : List (Array (ZMod p)))
         (hsub : (Lr1 ++ Lw1 ++ Lw2 ++ Lr2).length ≤ (L1 ++ L2).length)
         (hsl : (Lw1 ++ Lw2).Sublist (L1 ++ L2)) (hr1 : Lr1 ≠ [])
@@ -477,7 +477,7 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
         (t2 : Tree (AlignOp.wordMsg true (op.addr + 1) (op.step + 1) (op.after / 2 ^ 64)) Lw2) :
         Lw1 = [AlignOp.wordMsg true op.addr (op.step + 1) (op.after % 2 ^ 64)] ∧
         Lw2 = [AlignOp.wordMsg true (op.addr + 1) (op.step + 1) (op.after / 2 ^ 64)] ∧
-        ∃ m : ℕ, m < 2 ^ 29 ∧ op.addr * 8 = 8 * (m : ZMod p) := by
+        ∃ m : ℕ, m < 2 ^ 30 ∧ op.addr * 8 = 8 * (m : ZMod p) := by
       have hlen : (Lw1 ++ Lw2).length ≤ n := by
         have := List.length_pos_of_ne_nil hr1
         simp only [List.length_append] at hsub hn ⊢; omega
@@ -489,7 +489,7 @@ theorem pair_absurd (hp : 2 ^ 40 < p) : ∀ n : ℕ, ∀ (q1 q2 : Array (ZMod p)
           simp))
       exact ⟨rfl, rfl, m, hm, by rw [← e]; simp⟩
     -- address arithmetic near the leaves is integer arithmetic
-    have cast_eq (a b : ℕ) (ha : a < 2 ^ 33) (hb : b < 2 ^ 33) (h : (a : ZMod p) = b) : a = b :=
+    have cast_eq (a b : ℕ) (ha : a < 2 ^ 34) (hb : b < 2 ^ 34) (h : (a : ZMod p) = b) : a = b :=
       natCast_inj (p := p) (by omega) (by omega) h
     have hnd' : ((L1.filter fun ℓ => ℓ[0]! = (MEMORY_STORE_OP : ZMod p)).map leafKey ++
         (L2.filter fun ℓ => ℓ[0]! = (MEMORY_STORE_OP : ZMod p)).map leafKey).Nodup := by
@@ -1215,12 +1215,12 @@ lemma Tree.eq_leaf {q : Array (ZMod p)} {L : List (Array (ZMod p))} (h : Tree q 
 
 variable [Fact p.Prime] in
 /-- **An aligned word is written by itself.** A store of 8 bytes at the byte address of a word
-`8 k`, `k < 2²⁹`, resolved by a tree whose leaves are messages Mem may push, no two writes at the
+`8 k`, `k < 2³⁰`, resolved by a tree whose leaves are messages Mem may push, no two writes at the
 same key, is a leaf: a MemAlign op would write it at a byte address `8 n + offset`, with the offset
 between 1 and 7. -/
 lemma aligned_store_leaf (hp : 2 ^ 40 < p) {q : Array (ZMod p)} {L : List (Array (ZMod p))}
     (h : Tree q L) (h0 : q[0]! = (MEMORY_STORE_OP : ZMod p)) (h3 : q[3]! = 8)
-    (hleaf : ∀ ℓ ∈ L, LeafMsg ℓ) (hnd : WriteKeys L) {k : ℕ} (hk : k < 2 ^ 29)
+    (hleaf : ∀ ℓ ∈ L, LeafMsg ℓ) (hnd : WriteKeys L) {k : ℕ} (hk : k < 2 ^ 30)
     (h1 : q[1]! = 8 * (k : ZMod p)) : L = [q] := by
   rcases store8_cases hp h h0 h3 with hL | ⟨op, -, -, -, ho0, ho8, rfl, Lr1, Lw1, Lw2, Lr2, rfl,
     -, t2, t3, -⟩

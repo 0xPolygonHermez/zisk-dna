@@ -1,0 +1,162 @@
+import Zisk.ISA.Program
+
+/-!
+# The Instruction Builder
+
+ZisK's instruction builder: an instruction from where its operands come from, where its value goes,
+and its jumps.
+
+What it builds is valid (`mk_valid`) when its operands and destination are, and an indirect access
+has a width of 1, 2, 4 or 8 bytes.
+-/
+
+namespace Zisk
+
+/-- Where operand `a` comes from. -/
+inductive SrcA
+  /-- The immediate `v`, a 64-bit value. -/
+  | imm (v : ℕ)
+  /-- The register `r`, one of `r1` to `r39`. -/
+  | reg (r : ℕ)
+  /-- The 8 bytes at the address `addr`. -/
+  | mem (addr : ℕ)
+  /-- The result `c` of the last instruction. -/
+  | lastC
+
+/-- Where operand `b` comes from. -/
+inductive SrcB
+  /-- The immediate `v`, a 64-bit value. -/
+  | imm (v : ℕ)
+  /-- The register `r`, one of `r1` to `r39`. -/
+  | reg (r : ℕ)
+  /-- The 8 bytes at the address `addr`. -/
+  | mem (addr : ℕ)
+  /-- The bytes at `a + off`, as many as the instruction's width. -/
+  | ind (off : ℤ)
+  /-- The result `c` of the last instruction. -/
+  | lastC
+
+/-- Where the value stored goes. -/
+inductive Dst
+  /-- No store. -/
+  | none
+  /-- The register `r`, one of `r1` to `r39`. -/
+  | reg (r : ℕ)
+  /-- The 8 bytes at the address `addr`. -/
+  | mem (addr : ℕ)
+  /-- The low bytes of the value at `a + off`, as many as the instruction's width. -/
+  | ind (off : ℤ)
+
+/-- The ZisK instruction from its components. -/
+def mk (op : ℕ) (a : SrcA) (b : SrcB) (dst : Dst) (jmp1 jmp2 : ℤ) (setPc : Bool := false)
+    (storePc : Bool := false) (width : ℕ := 0) : Instr where
+  op := op
+  external := decide (op ∉ mainOps)
+  aSrcImm := match a with | .imm _ => true | _ => false
+  aSrcMem := match a with | .mem _ => true | _ => false
+  aImm := match a with | .imm v => v | .reg r => r | .mem addr => addr | .lastC => 0
+  bSrcImm := match b with | .imm _ => true | _ => false
+  bSrcMem := match b with | .mem _ => true | _ => false
+  bImm := match b with | .imm v => v | .reg r => r | .mem addr => addr | _ => 0
+  storeMem := match dst with | .mem _ => true | _ => false
+  storeOffset := match dst with | .reg r => r | .mem addr => addr | _ => 0
+  jmp1 := jmp1
+  jmp2 := jmp2
+  setPc := setPc
+  bSrcInd := match b with | .ind _ => true | _ => false
+  bIndOffset := match b with | .ind off => off | _ => 0
+  storeInd := match dst with | .ind _ => true | _ => false
+  storeIndOffset := match dst with | .ind off => off | _ => 0
+  indWidth := width
+  aSrcReg := match a with | .reg _ => true | _ => false
+  bSrcReg := match b with | .reg _ => true | _ => false
+  storeReg := match dst with | .reg _ => true | _ => false
+  storePc := storePc && match dst with | .reg _ => true | _ => false
+  m32 := decide (op ∈ m32Ops)
+
+/-! ## Validity -/
+
+/-- An operand `a` a valid instruction may have. -/
+def SrcA.Valid : SrcA → Prop
+  | .imm v => v < 2 ^ 64
+  | .reg r => 1 ≤ r ∧ r ≤ 39
+  | .mem addr => addr < 2 ^ 33
+  | .lastC => True
+
+/-- An operand `b` a valid instruction may have. -/
+def SrcB.Valid : SrcB → Prop
+  | .imm v => v < 2 ^ 64
+  | .reg r => 1 ≤ r ∧ r ≤ 39
+  | .mem addr => addr < 2 ^ 33
+  | .ind off => off.natAbs < 2 ^ 32
+  | .lastC => True
+
+/-- A destination a valid instruction may have. -/
+def Dst.Valid : Dst → Prop
+  | .none => True
+  | .reg r => 1 ≤ r ∧ r ≤ 39
+  | .mem addr => addr < 2 ^ 33
+  | .ind off => off.natAbs < 2 ^ 32
+
+instance (a : SrcA) : Decidable a.Valid := by cases a <;> unfold SrcA.Valid <;> infer_instance
+
+instance (b : SrcB) : Decidable b.Valid := by cases b <;> unfold SrcB.Valid <;> infer_instance
+
+instance (d : Dst) : Decidable d.Valid := by cases d <;> unfold Dst.Valid <;> infer_instance
+
+/-- An immediate `a` below `2⁶⁴` is valid. -/
+lemma SrcA.valid_imm {v : ℕ} (h : v < 2 ^ 64) : (SrcA.imm v).Valid := h
+
+/-- An immediate `b` below `2⁶⁴` is valid. -/
+lemma SrcB.valid_imm {v : ℕ} (h : v < 2 ^ 64) : (SrcB.imm v).Valid := h
+
+/-- Whether operand `b` is read indirectly, from memory at `a + off`. -/
+def SrcB.IsInd : SrcB → Prop
+  | .imm _ => False
+  | .reg _ => False
+  | .mem _ => False
+  | .ind _ => True
+  | .lastC => False
+
+attribute [simp] SrcB.IsInd.eq_1 SrcB.IsInd.eq_2 SrcB.IsInd.eq_3 SrcB.IsInd.eq_4 SrcB.IsInd.eq_5
+
+/-- Whether the value is stored indirectly, to memory at `a + off`. -/
+def Dst.IsInd : Dst → Prop
+  | .none => False
+  | .reg _ => False
+  | .mem _ => False
+  | .ind _ => True
+
+attribute [simp] Dst.IsInd.eq_1 Dst.IsInd.eq_2 Dst.IsInd.eq_3 Dst.IsInd.eq_4
+
+/-- The builder makes a valid instruction of an operation the machine runs, valid operands and
+destination, and, if it makes an indirect access, a width of 1, 2, 4 or 8 bytes. -/
+lemma mk_valid {op : ℕ} {a : SrcA} {b : SrcB} {d : Dst} {jmp1 jmp2 : ℤ} {setPc storePc : Bool}
+    {width : ℕ} (hop : op ∈ mainOps ∨ op ∈ instructionOps) (ha : a.Valid) (hb : b.Valid)
+    (hd : d.Valid) (hw : b.IsInd ∨ d.IsInd → width = 1 ∨ width = 2 ∨ width = 4 ∨ width = 8) :
+    (mk op a b d jmp1 jmp2 setPc storePc width).Valid := by
+  have hm : op ∈ m32Ops → op ∉ mainOps := (by decide : ∀ x ∈ m32Ops, x ∉ mainOps) op
+  constructor
+  -- the operation
+  · intro h; simp only [mk, decide_eq_true_eq] at h; exact hop.resolve_left h
+  · intro h; simpa [mk] using h
+  -- the operands and the destination, one at a time
+  · cases a <;> simp [mk, SrcA.Valid] at ha ⊢ <;> omega
+  · cases b <;> simp [mk, SrcB.Valid] at hb ⊢ <;> omega
+  · cases d <;> simp [mk, Dst.Valid] at hd ⊢ <;> omega
+  · cases a <;> simp [mk, SrcA.Valid] at ha ⊢; exact ha
+  · cases b <;> simp [mk, SrcB.Valid] at hb ⊢; exact hb
+  · cases a <;> simp [mk]
+  · cases b <;> simp [mk]
+  · cases b <;> simp [mk]
+  · cases d <;> simp [mk]
+  · intro h; exact hw (by cases b <;> cases d <;> simp_all [mk])
+  · cases b <;> simp [mk, SrcB.Valid] at hb ⊢; exact hb
+  · cases d <;> simp [mk, Dst.Valid] at hd ⊢; exact hd
+  · cases a <;> simp [mk, SrcA.Valid] at ha ⊢; exact ha
+  · cases b <;> simp [mk, SrcB.Valid] at hb ⊢; exact hb
+  · cases d <;> simp [mk, Dst.Valid] at hd ⊢; exact hd
+  -- a 32-bit operation is external
+  · intro h; simp only [mk, decide_eq_true_eq] at h ⊢; exact ⟨hm h, h⟩
+
+end Zisk

@@ -18,10 +18,10 @@ airtemplate Rom(const int N = 2**22, int stack_enabled = 0) {
                                        // CODE (is_data = 0)          DATA (is_data = 1)
     col cached is_data;
     col cached line;                   // the address of the instruction
-    col cached a_offset_imm0, a_imm1;  // the immediate `a`, in two 32-bit limbs; the low one is also
-                                       // byte address `a` is read from
+    col cached a_offset_imm0, a_imm1;  // the immediate `a`, in two 32-bit limbs; or the byte address
+                                       // `a` is read from, whole (33 bits), and 0
     col cached b_offset_imm0, b_imm1;  // the same for `b`; on an indirect load of `b`, its signed
-                                       // offset from `a`
+                                       // offset from `a`, and 0
     col cached ind_width;              // the bytes of an indirect load or store: 1, 2, 4 or 8
     col cached op;                     // the operation of the instruction
     col cached store_offset;           // the byte address the result is stored to, or, on an indirect
@@ -62,7 +62,7 @@ and Main's constraints admit no row of it.
 
 * ZisK declares the ROM's columns as custom-commit columns (`commit stage(0) public(rom_root) rom;
   col rom …`); we write them `col cached`, as the model calls them.
-* The ROM has no `stack_enabled` columns, and its rows past the program repeat the first row.
+* The ROM has no `stack_enabled` columns.
 -/
 
 namespace Zisk
@@ -75,9 +75,21 @@ open PilLean.Std
 
 /-! ## Instructions in the ROM -/
 
-/-- The low limb of the immediate `b`, or its signed offset on an indirect load. -/
+/-- `a_offset_imm0`: the low limb of the immediate `a`, or else the whole of `aImm`: the address
+`a` is read from, or its register. -/
+def Instr.aOffset0 (ins : Instr) : ℕ := if ins.aSrcImm then ins.aImm % 2 ^ 32 else ins.aImm
+
+/-- `a_imm1`: the high limb of the immediate `a`, or else 0. -/
+def Instr.aImm1 (ins : Instr) : ℕ := if ins.aSrcImm then ins.aImm / 2 ^ 32 else 0
+
+/-- `b_offset_imm0`: the signed offset of an indirect load, the low limb of the immediate `b`, or
+else the whole of `bImm`: the address `b` is read from, or its register. -/
 def Instr.bOffset0 (ins : Instr) : ℤ :=
-  if ins.bSrcInd then ins.bIndOffset else ((ins.bImm % 2 ^ 32 : ℕ) : ℤ)
+  if ins.bSrcInd then ins.bIndOffset
+  else if ins.bSrcImm then ((ins.bImm % 2 ^ 32 : ℕ) : ℤ) else (ins.bImm : ℤ)
+
+/-- `b_imm1`: the high limb of the immediate `b`, or else 0. -/
+def Instr.bImm1 (ins : Instr) : ℕ := if ins.bSrcImm then ins.bImm / 2 ^ 32 else 0
 
 /-- The byte address the result is stored to, or its signed offset on an indirect store. -/
 def Instr.storeOffset0 (ins : Instr) : ℤ :=
@@ -85,9 +97,11 @@ def Instr.storeOffset0 (ins : Instr) : ℤ :=
 
 /-- The packed instruction's flags. -/
 def Instr.flags (ins : Instr) : ℕ :=
-  1 + 2 * ins.aSrcImm.toNat + 2 ^ 2 * ins.aSrcMem.toNat + 2 ^ 3 * ins.bSrcImm.toNat +
-    2 ^ 4 * ins.bSrcMem.toNat + 2 ^ 5 * ins.external.toNat + 2 ^ 6 * ins.storeMem.toNat +
-    2 ^ 7 * ins.setPc.toNat + 2 ^ 8 * ins.storeInd.toNat + 2 ^ 9 * ins.bSrcInd.toNat
+  1 + 2 * ins.aSrcImm.toNat + 2 ^ 2 * ins.aSrcMem.toNat + 2 ^ 4 * ins.bSrcImm.toNat +
+    2 ^ 5 * ins.bSrcMem.toNat + 2 ^ 6 * ins.external.toNat + 2 ^ 7 * ins.storePc.toNat +
+    2 ^ 8 * ins.storeMem.toNat + 2 ^ 9 * ins.storeInd.toNat + 2 ^ 10 * ins.setPc.toNat +
+    2 ^ 11 * ins.m32.toNat + 2 ^ 12 * ins.bSrcInd.toNat + 2 ^ 13 * ins.aSrcReg.toNat +
+    2 ^ 14 * ins.bSrcReg.toNat + 2 ^ 15 * ins.storeReg.toNat
 
 variable {p : ℕ}
 
@@ -117,10 +131,8 @@ def romChannel (prog : Program) : Channel (ZMod p) where
   name := "rom"
   arity := 11
   Predicate _ v := ∃ r < prog.size, v[0] = (prog.addr r : ZMod p) ∧
-    v[1] = (((prog.instr r).aImm % 2 ^ 32 : ℕ) : ZMod p) ∧
-    v[2] = (((prog.instr r).aImm / 2 ^ 32 : ℕ) : ZMod p) ∧
-    v[3] = ((prog.instr r).bOffset0 : ZMod p) ∧
-    v[4] = (((prog.instr r).bImm / 2 ^ 32 : ℕ) : ZMod p) ∧
+    v[1] = ((prog.instr r).aOffset0 : ZMod p) ∧ v[2] = ((prog.instr r).aImm1 : ZMod p) ∧
+    v[3] = ((prog.instr r).bOffset0 : ZMod p) ∧ v[4] = ((prog.instr r).bImm1 : ZMod p) ∧
     v[5] = ((prog.instr r).indWidth : ZMod p) ∧
     v[6] = ((prog.instr r).romOp : ZMod p) ∧ v[7] = ((prog.instr r).storeOffset0 : ZMod p) ∧
     v[8] = ((prog.instr r).jmp1 : ZMod p) ∧ v[9] = ((prog.instr r).jmp2 : ZMod p) ∧
@@ -135,19 +147,33 @@ lemma limbs_split [NeZero p] (hp : 2 ^ 32 < p) {n : ℕ} (hn : n < 2 ^ 64) :
   rw [limbs, val_natCast_of_lt (by omega), val_natCast_of_lt (by omega)]
   exact ⟨Nat.mod_add_div n (2 ^ 32), hlo, hhi⟩
 
-/-- Unpacking `rom_flags`: boolean flags packed one per bit are the instruction's flags. -/
-lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
-    {x1 x2 x3 x4 x5 x6 x7 x8 x9 : ZMod p}
+/-- Unpacking `rom_flags`: boolean flags packed one per bit are the instruction's flags, and
+`is_precompiled` (`x15`) is 0. -/
+lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 16 < p) (ins : Instr)
+    {x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 : ZMod p}
     (h1 : x1 * (1 - x1) = 0) (h2 : x2 * (1 - x2) = 0) (h3 : x3 * (1 - x3) = 0)
     (h4 : x4 * (1 - x4) = 0) (h5 : x5 * (1 - x5) = 0) (h6 : x6 * (1 - x6) = 0)
     (h7 : x7 * (1 - x7) = 0) (h8 : x8 * (1 - x8) = 0) (h9 : x9 * (1 - x9) = 0)
-    (h : 1 + 2 * x1 + 4 * x2 + 8 * x3 + 16 * x4 + 32 * x5 + 64 * x6 + 128 * x7 + 256 * x8 +
-      512 * x9 = (ins.flags : ZMod p)) :
-    x1 = (ins.aSrcImm.toNat : ZMod p) ∧ x2 = (ins.aSrcMem.toNat : ZMod p) ∧
-      x3 = (ins.bSrcImm.toNat : ZMod p) ∧ x4 = (ins.bSrcMem.toNat : ZMod p) ∧
-      x5 = (ins.external.toNat : ZMod p) ∧ x6 = (ins.storeMem.toNat : ZMod p) ∧
-      x7 = (ins.setPc.toNat : ZMod p) ∧ x8 = (ins.storeInd.toNat : ZMod p) ∧
-      x9 = (ins.bSrcInd.toNat : ZMod p) := by
+    (h10 : x10 * (1 - x10) = 0) (h11 : x11 * (1 - x11) = 0) (h12 : x12 * (1 - x12) = 0)
+    (h13 : x13 * (1 - x13) = 0) (h14 : x14 * (1 - x14) = 0) (h15 : x15 * (1 - x15) = 0)
+    (h : 1 + 2 * x1 + 4 * x2 + 8 * x15 + 16 * x3 + 32 * x4 + 64 * x5 + 128 * x13 + 256 * x6 +
+      512 * x8 + 1024 * x7 + 2048 * x14 + 4096 * x9 + 8192 * x10 + 16384 * x11 + 32768 * x12 =
+        (ins.flags : ZMod p)) :
+    x1 = (ins.aSrcImm.toNat : ZMod p) ∧
+      x2 = (ins.aSrcMem.toNat : ZMod p) ∧
+      x3 = (ins.bSrcImm.toNat : ZMod p) ∧
+      x4 = (ins.bSrcMem.toNat : ZMod p) ∧
+      x5 = (ins.external.toNat : ZMod p) ∧
+      x6 = (ins.storeMem.toNat : ZMod p) ∧
+      x7 = (ins.setPc.toNat : ZMod p) ∧
+      x8 = (ins.storeInd.toNat : ZMod p) ∧
+      x9 = (ins.bSrcInd.toNat : ZMod p) ∧
+      x10 = (ins.aSrcReg.toNat : ZMod p) ∧
+      x11 = (ins.bSrcReg.toNat : ZMod p) ∧
+      x12 = (ins.storeReg.toNat : ZMod p) ∧
+      x13 = (ins.storePc.toNat : ZMod p) ∧
+      x14 = (ins.m32.toNat : ZMod p) ∧
+      x15 = 0 := by
   have b1 := val_le_one_of_bool h1
   have b2 := val_le_one_of_bool h2
   have b3 := val_le_one_of_bool h3
@@ -157,6 +183,12 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
   have b7 := val_le_one_of_bool h7
   have b8 := val_le_one_of_bool h8
   have b9 := val_le_one_of_bool h9
+  have b10 := val_le_one_of_bool h10
+  have b11 := val_le_one_of_bool h11
+  have b12 := val_le_one_of_bool h12
+  have b13 := val_le_one_of_bool h13
+  have b14 := val_le_one_of_bool h14
+  have b15 := val_le_one_of_bool h15
   have t1 := Bool.toNat_le ins.aSrcImm
   have t2 := Bool.toNat_le ins.aSrcMem
   have t3 := Bool.toNat_le ins.bSrcImm
@@ -166,19 +198,26 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
   have t7 := Bool.toNat_le ins.setPc
   have t8 := Bool.toNat_le ins.storeInd
   have t9 := Bool.toNat_le ins.bSrcInd
-  -- as numbers, both sides are below `2¹⁰`
-  have hm : 1 + 2 * x1.val + 4 * x2.val + 8 * x3.val + 16 * x4.val + 32 * x5.val + 64 * x6.val +
-      128 * x7.val + 256 * x8.val + 512 * x9.val < p := by omega
+  have t10 := Bool.toNat_le ins.aSrcReg
+  have t11 := Bool.toNat_le ins.bSrcReg
+  have t12 := Bool.toNat_le ins.storeReg
+  have t13 := Bool.toNat_le ins.storePc
+  have t14 := Bool.toNat_le ins.m32
+  -- as numbers, both sides are below `2¹⁶`
+  have hm : 1 + 2 * x1.val + 4 * x2.val + 8 * x15.val + 16 * x3.val + 32 * x4.val + 64 * x5.val +
+      128 * x13.val + 256 * x6.val + 512 * x8.val + 1024 * x7.val + 2048 * x14.val +
+      4096 * x9.val + 8192 * x10.val + 16384 * x11.val + 32768 * x12.val < p := by omega
   have hn : ins.flags < p := by unfold Instr.flags; omega
-  have e : 1 + 2 * x1.val + 4 * x2.val + 8 * x3.val + 16 * x4.val + 32 * x5.val + 64 * x6.val +
-      128 * x7.val + 256 * x8.val + 512 * x9.val = ins.flags := by
+  have e : 1 + 2 * x1.val + 4 * x2.val + 8 * x15.val + 16 * x3.val + 32 * x4.val + 64 * x5.val +
+      128 * x13.val + 256 * x6.val + 512 * x8.val + 1024 * x7.val + 2048 * x14.val +
+      4096 * x9.val + 8192 * x10.val + 16384 * x11.val + 32768 * x12.val = ins.flags := by
     refine natCast_inj hm hn ?_
     push_cast
     simp only [ZMod.natCast_zmod_val]
     exact h
   -- and a number has only one binary representation
   unfold Instr.flags at e
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← ZMod.natCast_zmod_val x1, show x1.val = ins.aSrcImm.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x2, show x2.val = ins.aSrcMem.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x3, show x3.val = ins.bSrcImm.toNat by omega]
@@ -188,6 +227,12 @@ lemma Instr.flags_decode [Fact p.Prime] (hp : 2 ^ 10 < p) (ins : Instr)
   · rw [← ZMod.natCast_zmod_val x7, show x7.val = ins.setPc.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x8, show x8.val = ins.storeInd.toNat by omega]
   · rw [← ZMod.natCast_zmod_val x9, show x9.val = ins.bSrcInd.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x10, show x10.val = ins.aSrcReg.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x11, show x11.val = ins.bSrcReg.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x12, show x12.val = ins.storeReg.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x13, show x13.val = ins.storePc.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x14, show x14.val = ins.m32.toNat by omega]
+  · rw [← ZMod.natCast_zmod_val x15, show x15.val = 0 by omega, Nat.cast_zero]
 
 /-! ## Looking Up the ROM -/
 
@@ -205,10 +250,10 @@ lemma romLookup_guarantees {prog : Program} {channels : Channels (ZMod p)}
     (g : ((romLookup pc aImm0 aImm1 bImm0 bImm1 width op store jmp1 jmp2 flags).eval env i).Guarantees
       (channels ROM_BUS_ID) publics) :
     ∃ r < prog.size, pc.eval env i = (prog.addr r : ZMod p) ∧
-      aImm0.eval env i = (((prog.instr r).aImm % 2 ^ 32 : ℕ) : ZMod p) ∧
-      aImm1.eval env i = (((prog.instr r).aImm / 2 ^ 32 : ℕ) : ZMod p) ∧
+      aImm0.eval env i = ((prog.instr r).aOffset0 : ZMod p) ∧
+      aImm1.eval env i = ((prog.instr r).aImm1 : ZMod p) ∧
       bImm0.eval env i = ((prog.instr r).bOffset0 : ZMod p) ∧
-      bImm1.eval env i = (((prog.instr r).bImm / 2 ^ 32 : ℕ) : ZMod p) ∧
+      bImm1.eval env i = ((prog.instr r).bImm1 : ZMod p) ∧
       width.eval env i = ((prog.instr r).indWidth : ZMod p) ∧
       op.eval env i = ((prog.instr r).romOp : ZMod p) ∧
       store.eval env i = ((prog.instr r).storeOffset0 : ZMod p) ∧
@@ -237,10 +282,10 @@ operation, the store offset, the two jump offsets and the flags. -/
 def Instr.romValue (ins : Instr) (addr j : ℕ) : ℤ :=
   match j with
   | 0 => addr
-  | 1 => (ins.aImm % 2 ^ 32 : ℕ)
-  | 2 => (ins.aImm / 2 ^ 32 : ℕ)
+  | 1 => ins.aOffset0
+  | 2 => ins.aImm1
   | 3 => ins.bOffset0
-  | 4 => (ins.bImm / 2 ^ 32 : ℕ)
+  | 4 => ins.bImm1
   | 5 => ins.indWidth
   | 6 => ins.romOp
   | 7 => ins.storeOffset0
