@@ -1,61 +1,20 @@
-import Zisk.ISA.Bios
-import Zisk.RiscV.Transpile
+import Zisk.RiscV.Transpiler.Program
 import Zisk.RiscV.Sail.Exec
 import Zisk.RiscV.Sail.Decode
-import Zisk.Programs.Run
 
 /-!
-# RISC-V Programs and ZisK's Runs of Them
+# The Relation of a RISC-V Run to ZisK's
 
-The definitions the end-to-end theorem is stated with, and the facts
-about them that are proved: what a RISC-V program is (`RvProgram`), what it means for a ZisK program
-to be its transpilation (`Translates`), how a state of the RISC-V machine and one of ZisK's run are
-related (`Related`), what the machine keeps along a run (`RvInv`), and what the theorem assumes a
-program does not do (`Breaks`).
+How a state of the RISC-V machine and one of ZisK's run are related (`Related`), what the machine
+keeps along a run (`RvInv`), what the theorem assumes a program does not do (`Breaks`), and what it
+assumes of ZisK's run (`InRegionsUntil`), with the facts about them that are proved. What a RISC-V
+program is, and what it means for a ZisK program to be its transpilation, is in
+`Zisk/RiscV/Transpiler/Program.lean`.
 -/
 
 open PilLean
 
 namespace Zisk.RiscV
-
-/-! ## The RISC-V Program -/
-
-/-- A RISC-V program as ZisK loads it. -/
-structure RvProgram where
-  /-- The instruction word at each address of the code, none elsewhere. -/
-  code : ℕ → Option ℕ
-  /-- Where the program starts. -/
-  entry : ℕ
-  /-- The byte at each address. -/
-  data : ℕ → ℕ
-  /-- The code is in memory. -/
-  code_in_data : ∀ a w, code a = some w → loadN data a 4 = w
-  /-- The code is in the ROM, at 4-aligned addresses. -/
-  code_in_rom : ∀ a w, code a = some w → ROM_ADDR ≤ a ∧ a + 4 ≤ ROM_ADDR + ROM_SIZE ∧ a % 4 = 0
-  /-- The program starts at an instruction. -/
-  entry_code : ∃ w, code entry = some w
-
-/-- The return address the BIOS gives the program. -/
-def RA0 : BitVec 64 := BitVec.ofNat 64 BIOS_RETURN_ADDR
-
-/-- The memory `P` starts with on the input `input`. -/
-def RvProgram.mem0 (P : RvProgram) (input : ℕ → ℕ) : ℕ → BitVec 8 := fun a =>
-  BitVec.ofNat 8
-    (if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE then input a else P.data a)
-
-/-- The ZisK program `prog` is the transpilation of `P`. -/
-structure Translates (P : RvProgram) (prog : Program) : Prop where
-  /-- Each instruction of `P` is translated in `prog`. -/
-  code : ∀ a w, P.code a = some w →
-    ∃ ia l, transpile w a ia = some l ∧ ∀ e ∈ l, prog.atNat e.1 = e.2
-  /-- `prog` starts its memory with `P`'s bytes. -/
-  data : ∀ a, prog.dataByte a = P.data a
-  /-- `prog` holds ZisK's BIOS, which calls `P`'s entry. -/
-  bios : ∀ e ∈ bios P.entry, prog.atNat e.1 = e.2
-  /-- Every instruction of `prog` is at an address below `2³²`. -/
-  addrs : ∀ r < prog.size, prog.addr r < 2 ^ 32
-  /-- No instruction of `prog` is where a RISC-V jump fails`. -/
-  holes : ∀ r < prog.size, prog.addr r % 4 ≠ 2 ∧ prog.addr r ≠ TRAP_ADDR.toNat
 
 /-! ## The Relation -/
 
@@ -170,22 +129,6 @@ def JumpsUntil {p : ℕ} (prog : Program) (input : ℕ → ℕ) (free : ℕ → 
 
 /-! ## The Lemmas -/
 
-/-- Where a RISC-V jump fails, at an address `4k + 2` or at `TRAP_ADDR`, the transpilation of `P`
-has no instruction: ZisK's machine runs the fallback, a `HALT`. -/
-lemma Translates.halts_at {p : ℕ} {P : RvProgram} {prog : Program} (htr : Translates P prog)
-    (haddr : ∀ r < prog.size, prog.addr r < p) {a : ℕ} (ha : a < p)
-    (h : a % 4 = 2 ∨ a = TRAP_ADDR.toNat) : (prog.at (a : ZMod p)).halts = true := by
-  by_contra hh
-  obtain ⟨r, hr, he⟩ := prog.addr_of_halts_false (Bool.eq_false_iff.2 hh)
-  have hp : NeZero p := ⟨by omega⟩
-  have e : prog.addr r = a := by
-    have := congrArg ZMod.val he
-    rwa [ZMod.val_natCast, ZMod.val_natCast, Nat.mod_eq_of_lt (haddr r hr),
-      Nat.mod_eq_of_lt ha] at this
-  have := htr.holes r hr
-  rw [e] at this
-  omega
-
 variable {p : ℕ} [Fact p.Prime]
 
 /-- Along a run of `P`, the word at the pc is `P`'s instruction there. -/
@@ -209,21 +152,6 @@ lemma RvInv.word {P : RvProgram} {s : RvState} (hinv : RvInv P s) {w : ℕ}
   simp only [Finset.sum_range_succ, Finset.sum_range_zero, BitVec.toNat_ofNat, b0, b1, b2, b3]
   -- four bytes fit in 32 bits
   exact Nat.mod_eq_of_lt (by omega)
-
-/-- The BIOS's addresses are below `2³⁶`. -/
-lemma bios_addr_lt {entry : ℕ} {e : ℕ × Instr} (he : e ∈ bios entry) : e.1 < 2 ^ 36 := by
-  simp only [bios, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl <;>
-  simp [BOOT_ADDR, END_PC_ADDR, ENTRY_EXIT_JMP_ADDR, BIOS_RETURN_ADDR, ECALL_HANDLER_ADDR]
-
-omit [Fact p.Prime] in
-/-- The transpilation of `P` holds the BIOS, on ZisK's machine over `ZMod p`. -/
-lemma Translates.hasBios {P : RvProgram} {prog : Program} (htr : Translates P prog)
-    (hp : 2 ^ 36 < p) (haddr : ∀ r < prog.size, prog.addr r < p) : prog.HasBios p P.entry := by
-  intro e he
-  rw [prog.at_natCast haddr (by have := bios_addr_lt he; omega)]
-  exact htr.bios e he
 
 /-- **ZisK's jumps.** A run of the transpilation of `P` that reaches `END_PC_ADDR` at step `n`
 without failing, as `ziskSystem_run` gives, makes every computed jump from a result below `2³²` and

@@ -1,5 +1,5 @@
-import Zisk.RiscV.Simulation
-import Zisk.RiscV.AluImm
+import Zisk.RiscV.Simulation.Basic
+import Zisk.RiscV.Alu.Imm
 import Zisk.RiscV.Sail.DecodeImm
 
 /-!
@@ -136,9 +136,7 @@ lemma at_pc_of_translate {P : RvProgram} {prog : Program} (htr : Translates P pr
   obtain ⟨hlo, hhi, -⟩ := P.code_in_rom _ _ hcode
   have hp' : NeZero p := ⟨by omega⟩
   have hzpc : z.pc = ((s.regs .PC).toNat : ZMod p) := by rw [hrel.pc, ZMod.natCast_zmod_val]
-  obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-  simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-  subst htl
+  obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
   rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
   exact hl _ (hmem ia)
 

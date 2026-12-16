@@ -8,12 +8,13 @@ ZisK's transpiler as a function: the ZisK instructions it emits for a RISC-V ins
 their ROM addresses.
 
 A translation of more than one ZisK instruction continues at *internal addresses*: odd ROM
-addresses, which no RISC-V instruction has. In the Rust they come from a counter over the whole ROM;
-here a translation takes the first one it may use, `ia`, as a parameter.
+addresses, which no RISC-V instruction has. A counter over the whole ROM hands them out; a
+translation takes the first one it may use, `ia`, as a parameter, and the transpiler of a whole
+program (`transpileCode`, in `Elf.lean`) runs the counter.
 
-Not here, and not in the instructions: the instruction's `is_end` flag, which only the halts
-set (the machine has no `HALT` run, `NoFail`); and the ROM optimizer, a pass over the whole ROM
-after the translation, which merges an `auipc` with the `jalr` or the `addi` after it, folds
+Not here, and not in the instructions: the flag that marks an instruction as an end, which only the
+halts set (the machine has no `HALT` run, `NoFail`); and the ROM optimizer, a pass over the whole
+ROM after the translation, which merges an `auipc` with the `jalr` or the `addi` after it, folds
 constants and threads jumps. This is the ROM before it.
 
 What it emits is valid (`translate_valid`): the machine can run it.

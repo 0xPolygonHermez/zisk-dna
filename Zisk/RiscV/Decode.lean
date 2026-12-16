@@ -9,7 +9,7 @@ integers, as the decoder sign-extends them.
 
 So far: RV64I but the CSR instructions, with `fence` and `fence.i` (Zifencei), M, and the bit
 manipulation of ZisK's default build: Zba, Zbb, Zbs and Zbkb. A word of another instruction decodes
-to `none` here, though the transpiler may translate it (A, the CSRs; with features off by default,
+to `none` here, though the transpiler may translate it (A, the CSRs; outside ZisK's default build,
 Zbc, Zbkc, Zbkx, Zicond, the floats and the compressed instructions).
 -/
 
@@ -196,8 +196,8 @@ def decodeOp32 : ℕ → ℕ → Option ROp
   | 6, 16 => some .sh3addUw
   | _, _ => none
 
-/-- The register-register operations of `OP` that ZisK translates only with features off by
-default. -/
+/-- The register-register operations of `OP` that ZisK translates only outside its default build.
+-/
 def opGated (f3 f7 : ℕ) : Bool :=
   (f7 = 5 ∧ (f3 = 1 ∨ f3 = 2 ∨ f3 = 3)) ∨ (f7 = 20 ∧ (f3 = 2 ∨ f3 = 4)) ∨
     (f7 = 7 ∧ (f3 = 5 ∨ f3 = 7))

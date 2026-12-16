@@ -1,5 +1,5 @@
 import Zisk.RiscV.Sail.Jumps
-import Zisk.RiscV.Transpile
+import Zisk.RiscV.Transpiler.Translate
 import Mathlib.Algebra.BigOperators.Ring.Finset
 
 /-!

@@ -1,5 +1,5 @@
-import Zisk.RiscV.Relation
-import Zisk.RiscV.Alu
+import Zisk.RiscV.Simulation.Relation
+import Zisk.RiscV.Alu.Basic
 import Zisk.RiscV.Sail.DecodeReg
 import Zisk.RiscV.Sail.Start
 import Zisk.RiscV.Sail.Access
@@ -318,9 +318,7 @@ theorem step_related_reg (op : ROp) (hop : op ∈ regOps) (P : RvProgram) (prog 
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
     rw [hrel.pc, ZMod.natCast_zmod_val]
   have hat : prog.at (State.run (p := p) prog input zfree t).pc = registerOp w op.zop := by
-    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-    subst htl
+    obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
     rw [hzpc, prog.at_natCast haddr (by omega)]
     exact hl ((s.regs .PC).toNat, registerOp w op.zop)
       (by cases op <;> simp [regOps, opRegOps, opRegWOps] at hop <;> simp [translate])
@@ -442,9 +440,7 @@ theorem step_related_jal (P : RvProgram) (prog : Program) (htr : Translates P pr
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
     rw [hrel.pc, ZMod.natCast_zmod_val]
   have hat : prog.at (State.run (p := p) prog input zfree t).pc = jal w := by
-    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-    subst htl
+    obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
     rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
     exact hl ((s.regs .PC).toNat, jal w) (by simp [translate])
   obtain ⟨hzpc', hzmem, hzregs⟩ := State.step_jal prog (zfree t) _ w hat
@@ -591,9 +587,7 @@ theorem step_related_branch (op : BOp) (P : RvProgram) (prog : Program)
     rw [hrel.pc, ZMod.natCast_zmod_val]
   have hat : prog.at (State.run (p := p) prog input zfree t).pc =
       branchOp w op.zop.1 op.zop.2 := by
-    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-    subst htl
+    obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
     rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
     exact hl ((s.regs .PC).toNat, branchOp w op.zop.1 op.zop.2) (by simp [translate])
   have hext : op.zop.1 ∉ mainOps := by cases op <;> decide
@@ -880,9 +874,7 @@ theorem step_related_uw (op : ROp) (hop : op ∈ uwOps) (P : RvProgram) (prog : 
     unfold ROM_ADDR ROM_SIZE at hhi; omega
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
     rw [hrel.pc, ZMod.natCast_zmod_val]
-  obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-  simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-  subst htl
+  obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
   rw [translate_uw hop] at hl
   have hl1 := hl _ (List.mem_cons_self ..)
   have hl2 := hl _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
@@ -1135,9 +1127,7 @@ theorem step_related_jalr (P : RvProgram) (prog : Program) (htr : Translates P p
     · exact (hrel.regs r (by omega) hr32).symm
   have hrs1l : rs1 w < 32 := Nat.mod_lt _ (by decide)
   have hrdl : rd w < 32 := Nat.mod_lt _ (by decide)
-  obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-  simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-  subst htl
+  obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
   simp only [translate, jalr] at hl
   -- what ZisK's steps leave: memory as it was, `rd` the return address, the pc the target
   obtain ⟨hzm, hzr, hzp⟩ :
@@ -1509,9 +1499,7 @@ theorem step_related_load (op : LOp) (P : RvProgram) (prog : Program) (htr : Tra
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
     rw [hrel.pc, ZMod.natCast_zmod_val]
   have hat : prog.at (State.run (p := p) prog input zfree t).pc = loadOp w op.zop.1 op.zop.2 := by
-    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-    subst htl
+    obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
     rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
     exact hl ((s.regs .PC).toNat, loadOp w op.zop.1 op.zop.2) (by simp [translate])
   -- the operands: ZisK's registers are the machine's, and `x0` is 0
@@ -1696,9 +1684,7 @@ theorem step_related_store (op : SOp) (P : RvProgram) (prog : Program) (htr : Tr
   have hzpc : (State.run (p := p) prog input zfree t).pc = ((s.regs .PC).toNat : ZMod p) := by
     rw [hrel.pc, ZMod.natCast_zmod_val]
   have hat : prog.at (State.run (p := p) prog input zfree t).pc = storeOp w op.width := by
-    obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-    simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-    subst htl
+    obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
     rw [hzpc, prog.at_natCast haddr (by unfold ROM_ADDR ROM_SIZE at hhi; omega)]
     exact hl ((s.regs .PC).toNat, storeOp w op.width) (by simp [translate])
   -- the operands: ZisK's registers are the machine's, and `x0` is 0
@@ -1848,9 +1834,7 @@ theorem step_halt [Fact p.Prime] (P : RvProgram) (prog : Program) (htr : Transla
     rw [hrel.pc, ZMod.natCast_zmod_val]
   rw [hzpc, prog.at_natCast haddr hpcp]
   -- the transpilation of the word: one halt
-  obtain ⟨ia, l, htl, hl⟩ := htr.code _ _ hcode
-  simp only [transpile, hdecode, Option.map_some, Option.some.injEq] at htl
-  subst htl
+  obtain ⟨ia, hl⟩ := htr.code _ _ _ hcode hdecode
   cases i <;> simp only [Inst.halts, Bool.false_eq_true] at hi <;>
     simp only [translate, List.mem_singleton, forall_eq] at hl <;> rw [hl] <;> decide
 

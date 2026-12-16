@@ -379,14 +379,14 @@ lemma line_owner_unique : ∀ v < MEM_ALIGN_ROM_SIZE, ∀ d ∈ [1, 2, 3, 4],
     ∀ δ ∈ progOffs v, ∀ δ' ∈ progOffs (v + d), (v : ℤ) + δ ≠ ((v + d : ℕ) : ℤ) + δ' := by
   decide +kernel
 
-/-! ## The Layout, as ZisK's Witness Computes It
+/-! ## The Layout
 
-ZisK's witness generator (`mem_align_rom_sm.rs`) finds the first line of the program for an access
-by counting the lines before it: `memAlignFirstLine` transcribes it. The ROM agrees: that line
-starts a program, and its value line serves the access (`memAlignLine_layout`).
+The first line of the program for an access is found by counting the lines before it
+(`memAlignFirstLine`). The ROM agrees: that line starts a program, and its value line serves the
+access (`memAlignLine_layout`).
 -/
 
-/-- `calculate_possible_widths`: the widths a program serves at an offset, one word or two. -/
+/-- The widths a program serves at an offset, one word or two. -/
 def possibleWidths (oneWord : Bool) (off : ℕ) : List ℕ :=
   if oneWord then
     if off ≤ 4 then [1, 2, 4] else if off ≤ 6 then [1, 2] else if off = 7 then [1] else []
@@ -394,7 +394,7 @@ def possibleWidths (oneWord : Bool) (off : ℕ) : List ℕ :=
     if off = 0 then [] else if off ≤ 4 then [8] else if off ≤ 6 then [4, 8]
     else if off = 7 then [2, 4, 8] else []
 
-/-- `get_first_row_idx`: the first line of program `k` (`RV`, `RWV`, `RVR`, `RWVWR`) for the access
+/-- The first line of program `k` (`RV`, `RWV`, `RVR`, `RWVWR`) for the access
 of width `w` at offset `off`: the lines of the programs before it, then those of the offsets and
 widths before it. -/
 def memAlignFirstLine (k off w : ℕ) : ℕ :=

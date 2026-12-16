@@ -7,11 +7,10 @@ ZisK's memory has three regions: the input data, which the program only reads; t
 holds its instructions and its read-only data; and the RAM, which it reads and writes. Each is held
 by a memory machine of its own, and an access outside them has no machine to prove it.
 
-The regions are ZisK's (`core/src/mem.rs`): addresses have 33 bits, and the RAM ends past `2³²`.
-The sizes of the input data and of the RAM are their windows (`INPUT_WINDOW_SIZE`,
-`RAM_WINDOW_SIZE`), the address ranges of their memory machines, which is what a proof can use.
-ZisK's `MAX_INPUT_SIZE` and `RAM_SIZE` are the parts of them its executors reserve: less, unless
-built with the features `input_2gb` and `ram_2gb`.
+The regions are ZisK's: addresses have 33 bits, and the RAM ends past `2³²`. The sizes of the input
+data and of the RAM are their windows (`INPUT_WINDOW_SIZE`, `RAM_WINDOW_SIZE`), the address ranges
+of their memory machines, which is what a proof can use. ZisK reserves less of them by default
+(for the RAM, `RAM_SIZE`).
 -/
 
 namespace Zisk
@@ -36,6 +35,9 @@ def RAM_ADDR : ℕ := 0xC000_0000
 
 /-- The bytes of the RAM: 2 GB. -/
 def RAM_WINDOW_SIZE : ℕ := 0x8000_0000
+
+/-- The bytes of the RAM ZisK reserves: 512 MB -/
+def RAM_SIZE : ℕ := 0x2000_0000
 
 /-- The bytes of the stack, the first part of the RAM: 4 MB. -/
 def STACK_SIZE : ℕ := 0x40_0000

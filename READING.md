@@ -132,8 +132,10 @@ ZisK's ISA specification.
 
 Not in the statement yet, but meant for it: [`Zisk/RiscV/`](Zisk/RiscV) decodes a RISC-V word
 (`decode`) and gives the ZisK instructions ZisK's transpiler emits for it (`translate`), each of
-them valid (`translate_valid`). Its [README](Zisk/RiscV/README.md) explains the end-to-end
-theorem it is for, and where ZisK and RISC-V differ.
+them valid (`translate_valid`), and the ZisK program it builds of the bytes of an ELF file
+(`elf2rom`).
+Its [README](Zisk/RiscV/README.md) explains the end-to-end theorem it is for, and where ZisK and
+RISC-V differ.
 
 **5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
 only its `.system`: the list of AIRs, built from the program, and the global terms. At this point

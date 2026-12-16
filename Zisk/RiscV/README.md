@@ -12,7 +12,9 @@ it. It is as much a part of the statement as the Lean code is.
 
 ## The Shape of the Proof
 
-`riscv_run` composes ZisK's own theorem, `ziskSystem_run` (an accepted proof gives a run of ZisK's
+`riscv_run` is stated for the ZisK program ZisK's transpiler builds of the bytes of an ELF file
+(below). It
+composes ZisK's own theorem, `ziskSystem_run` (an accepted proof gives a run of ZisK's
 machine that reaches `END_PC_ADDR`), with a simulation of the RISC-V run by ZisK's:
 
 - **Start** (`start_exists`, `start_related`): the machine has a start, and it is related to ZisK's
@@ -62,6 +64,47 @@ The start and the exits go through ZisK's BIOS (`Zisk/ISA/Bios.lean`), checked a
 ZisK's `rom_layout.rs` builds: its theorems say what ZisK's run does there (`bios_start`,
 `bios_output`, `bios_exit_zero`, `bios_exit_halt`, `bios_ecall_return`).
 
+## The Transpiler of an ELF File
+
+The simulation holds for any ZisK program that is the transpilation of the RISC-V program
+(`Translates`) and valid (`Program.Valid`): `riscv_run_of_translates`, which will apply to ZisK's
+own ROM once its optimizer is verified. `Transpiler/Elf.lean` builds one the way ZisK's transpiler
+(`elf2rom`) does, from what it takes of an ELF file (`ElfPayload`: the entry, and the executable,
+read-only and writable segments): `transpileElf`. It puts the BIOS, the translation of each word of
+the code, with the internal addresses ZisK's counter hands out, and the data rows of the read-only
+segments, merged and padded as `merge_ro_sections` does, and of the others, trimmed, merged and cut
+as `normalize_rw_data_sections` does. The same payload is a RISC-V program (`ElfPayload.toRv`).
+
+`Transpiler/ElfValid.lean` proves that, for every payload ZisK's transpiler accepts
+(`ElfPayload.WellFormed`) whose program fits in the ROM (`ElfPayload.Fits`), `transpileElf` is the
+transpilation of the payload's RISC-V program (`transpileElf_translates`), and valid
+(`transpileElf_valid`): such a program exists (`exists_translation`).
+
+`Transpiler/ElfFile.lean` reads the payload of the file's bytes as ZisK does
+(`collect_elf_payload_from_bytes`, with the `elf` crate's parsing): `collectElfPayload`. With
+`elf2rom`'s own checks of it (the entry, where the read-only segments are, the alignment of the
+merged ones) and `transpileElf`, it is the whole transpiler: `elf2rom`. What it accepts is a payload
+the proof covers, whose program fits in the ROM (`elf2rom_ok`). `riscv_run` assumes only that
+`elf2rom` accepts the file, and is `riscv_run_of_translates` for its program.
+
+It is ZisK's transpiler in its default build, for a program that makes no zkvmcall (no ZisK library
+is merged), with these differences:
+
+- **Before the ROM optimizer.** ZisK runs `optimize_rom` on the ROM it builds (simplification, jump
+  threading, constant and address folding, constant indirect jumps). `transpileElf` is the ROM
+  before it, which ZisK builds with `RomOptPasses::NONE`. The passes are to be verified on their
+  own.
+- **Readable code, whole instructions.** `elf2rom` rejects an executable segment that is not
+  readable (see [12](#12-execute-only-code-is-not-readable)), which ZisK accepts with a warning. An
+  executable segment must also hold whole instructions, a multiple of 4 bytes, which ZisK now
+  checks too (it asked only for an even length).
+- **Fitting in the ROM.** `elf2rom` rejects a program whose instructions and data rows do not fit
+  in the ROM (`ElfPayload.Fits`), which ZisK leaves to the prover.
+- **Words our decoder does not read.** An atomic, a CSR instruction or an illegal word gets no
+  instruction, where ZisK translates the atomics and the CSR instructions, and counts their internal
+  steps. A run reaches none of them without breaking (`Breaks`), and `Translates` asks nothing of
+  them, so ZisK's own ROM is a transpilation too.
+
 One hypothesis of `riscv_run` stands for work not done yet:
 
 - **`InRegionsUntil`**: ZisK's run accesses no memory outside its regions, and writes none outside
@@ -98,7 +141,7 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 | [9](#9-the-free-input) | The free input | Machine | `interpret`, `Breaks` | Not needed: an input device |
 | [10](#10-lrsc-keep-no-reservation) | `lr`/`sc` keep no reservation | Out of scope | `Breaks` | **Yes**: one reservation register |
 | [11](#11-code-runs-only-from-what-was-transpiled) | Code runs only from what was transpiled | Precondition | `Breaks` | Partly |
-| [12](#12-execute-only-code-is-not-readable) | Execute-only code is not readable | Precondition | `Translates` | **Yes**: copy code into the ROM data |
+| [12](#12-execute-only-code-is-not-readable) | Execute-only code is not readable | Precondition | `Translates`, `WellFormed.readable` | **Yes**: copy code into the ROM data |
 
 ### 1. Extensions ZisK does not implement
 
@@ -147,8 +190,8 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
 - **Could ZisK change it?** **Yes**: store the return address where RISC-V does (`mepc`, a CSR
   cell), or in one of ZisK's own registers (`r32`–`r39`), and leave `ra` alone. Then every `ecall`
   is RISC-V's, and the precondition goes.
-- **Status**: verified (`riscv2zisk_context.rs`, `ecall`; `Transpile.lean`, `ecall`, checked
-  against the Rust).
+- **Status**: verified (`riscv2zisk_context.rs`, `ecall`; `Transpiler/Translate.lean`, `ecall`,
+  checked against the Rust).
 
 ### 4. Where a run starts and how it ends
 
@@ -270,16 +313,23 @@ whether we checked ZisK's side against its source, and where (paths in ZisK's re
   (`step_related_jalr`).
 - **Could ZisK change it?** Partly: the regions are fixed by the profile, not by the program, so
   the ROM's constants stay executable to RISC-V.
-- **Status**: the transpiler's side is verified (`Transpile.lean`); the rest follows from the ROM
-  machine (`Zisk/Airs/Rom.lean`), which holds only the program's instructions.
+- **Status**: the transpiler's side is verified (`Transpiler/Translate.lean`); the rest follows from
+  the ROM machine (`Zisk/Airs/Rom.lean`), which holds only the program's instructions.
 
 ### 12. Execute-only code is not readable
 
 - **RISC-V**: a load from the code reads its bytes, if the region is readable (the ROM is).
 - **ZisK**: the transpiler copies a code segment's bytes into the ROM's data only when the segment
   is readable; an execute-only one reads as nothing.
-- **Handled by**: a precondition: the program reads none of its code.
+- **Handled by**: a precondition: the program's code segments are readable.
 - **In the Lean**: not in `Breaks`: `Translates` asks that ZisK's ROM data hold every byte of the
-  program, its code included, which a program with an execute-only segment does not meet.
-- **Could ZisK change it?** **Yes**: copy every code segment's bytes into the ROM's data.
-- **Status**: to verify (`transpilers/riscv/src/elf_extraction.rs`).
+  program, its code included, which a program with an execute-only segment does not meet. For an
+  ELF file, `ElfPayload.WellFormed.readable` asks that its executable segments be readable too,
+  and `elf2rom` rejects a file whose executable segments are not.
+  ZisK prefers them execute-only, which saves the data rows of the code (it warns about the others),
+  so its usual programs are not covered yet.
+- **Could ZisK change it?** **Yes**: copy every code segment's bytes into the ROM's data, at the
+  cost of those rows; or the theorem could assume a program reads none of its code, which `Breaks`
+  would have to say.
+- **Status**: verified (`transpilers/riscv/src/elf_extraction.rs`: a segment `PF_X | PF_R` goes into
+  `exec` and `ro`, one `PF_X` alone into `exec` only).

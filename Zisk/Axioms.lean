@@ -64,3 +64,6 @@ elab "#trust_base " id:ident : command => do
 info: 'Zisk.RiscV.riscv_run' depends on axioms: [propext, Classical.choice, Quot.sound]; on 73 functions sail-riscv's model leaves undefined; and on bv_decide's native computations
 -/
 #guard_msgs in #trust_base Zisk.RiscV.riscv_run
+
+/-- info: 'Zisk.RiscV.exists_translation' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Zisk.RiscV.exists_translation

@@ -1,4 +1,4 @@
-import Zisk.RiscV.AluUnary
+import Zisk.RiscV.Alu.Unary
 import Zisk.RiscV.Sail.ExecImm
 import Zisk.RiscV.Sail.Access
 

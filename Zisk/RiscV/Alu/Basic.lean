@@ -1,6 +1,6 @@
 import Zisk.RiscV.Sail.Exec
 import Zisk.RiscV.Sail.Jumps
-import Zisk.RiscV.Transpile
+import Zisk.RiscV.Transpiler.Translate
 import Zisk.ISA.Operations
 
 /-!

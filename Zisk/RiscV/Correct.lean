@@ -1,16 +1,18 @@
-import Zisk.RiscV.SimulationImm
+import Zisk.RiscV.Simulation.Imm
+import Zisk.RiscV.Transpiler.ElfFile
 import Zisk.Correct
 import Zisk.Programs.Run
 
 /-!
 # From an Accepted Proof to a RISC-V Run
 
-The end-to-end theorem (`riscv_run`): if the verifier accepts a proof for the ZisK program the
-transpiler makes of a RISC-V program `P`, then `P`, run as RISC-V (`Zisk.RiscV.run`, the machine of
+The end-to-end theorem (`riscv_run`): if ZisK's transpiler accepts the bytes of an ELF file
+(`elf2rom`) and the verifier accepts a proof for the ZisK program it builds of them, then the file's
+RISC-V program `P`, run as RISC-V (`Zisk.RiscV.run`, the machine of
 `Zisk/RiscV/Machine.lean`) from a start on the same input, exits successfully with the outputs the
 proof publishes; unless, at some step before, it does something ZisK and RISC-V disagree on, which
 the theorem assumes away (`Breaks`). The definitions it is stated with are in
-`Zisk/RiscV/Relation.lean`.
+`Zisk/RiscV/Simulation/Relation.lean`.
 
 It composes `ziskSystem_run`, which gives a run of ZisK's machine that reaches `END_PC_ADDR`, with
 a simulation of the RISC-V run by ZisK's:
@@ -28,11 +30,11 @@ a simulation of the RISC-V run by ZisK's:
   reaching `END_PC_ADDR` having published the words at `OUTPUT_ADDR`; an exit with another code, by
   ZisK never reaching it without failing first.
 
-The start and the simulation of each kind of instruction are in `Zisk/RiscV/Simulation.lean` (the
-register operations, `jal`, `jalr`, the branches, the loads, the stores and the halts) and
-`Zisk/RiscV/SimulationImm.lean` (the operations with an immediate, the shifts by an immediate, the
-operations on one register, `lui`, `auipc` and the fences). Here they are put together into
-`step_related` and `step_failure`, by the instruction our decoder reads.
+The start and the simulation of each kind of instruction are in
+`Zisk/RiscV/Simulation/Basic.lean` (the register operations, `jal`, `jalr`, the branches, the loads,
+the stores and the halts) and `Zisk/RiscV/Simulation/Imm.lean` (the operations with an immediate,
+the shifts by an immediate, the operations on one register, `lui`, `auipc` and the fences). Here
+they are put together into `step_related` and `step_failure`, by the instruction our decoder reads.
 
 The start and the exits go through ZisK's BIOS (`Zisk.ISA.Bios`), which the transpilation holds
 (`Translates.bios`): its theorems are what ZisK's run does there. The program returns to the BIOS's
@@ -45,12 +47,18 @@ at each step ZisK's free value at the step it is matched with (`simFree`). ZisK'
 breaking. No step of ZisK's run fails, so the RISC-V run cannot have failed, nor exited with another
 code: it exited with code 0.
 
+The simulation holds for any ZisK program that is the transpilation of `P` (`Translates`) and valid
+(`riscv_run_of_translates`); `transpileElf` is both (`Zisk/RiscV/Transpiler/ElfValid.lean`). What
+`elf2rom` accepts is a payload `transpileElf` covers (`Zisk/RiscV/Transpiler/ElfFile.lean`), so
+`riscv_run` assumes nothing of the file but that ZisK's transpiler accepts it.
+
 What is not proved yet:
 
 * **That ZisK's accesses stay in its regions, and its writes in its RAM.** `step_failure` matches a
   RISC-V access fault with a ZisK access outside the regions, or a write outside the RAM, which
   ZisK's AIRs make unprovable (the ROM's and the input's are read-only), but `ziskSystem_run` does
   not say so yet: it is the hypothesis `InRegionsUntil` of `riscv_run`, to be proved from the AIRs.
+* **ZisK's ROM optimizer.** `transpileElf` is ZisK's ROM before it: its passes are to be verified.
 -/
 
 open PilLean
@@ -589,15 +597,15 @@ theorem simulate_spec (P : RvProgram) (prog : Program) (htr : Translates P prog)
           exact step_exit_error P prog htr hp input zfree pick _ _ c hc hrel hinv hbr hst n
             (by omega) hend hnf
 
-/-! ## The Theorem -/
+/-! ## A Run of a Transpilation -/
 
-/-- **From an accepted proof to a RISC-V run.** If the verifier accepts a proof for `prog`, the
-transpilation of the RISC-V program `P` (with ZisK's BIOS), then on some
-input, `P`, run as RISC-V from a start with some free input, exits successfully, its output the
+/-- **From an accepted proof to a RISC-V run, for any transpilation.** If the verifier accepts a
+proof for `prog`, a valid transpilation of the RISC-V program `P`, then on some
+input, `P`, run as RISC-V from a start, exits successfully, its output the
 proof's public outputs; or it breaks, before, one of the theorem's assumptions on programs. -/
-theorem riscv_run [Fact (2 ^ 36 < p)] (P : RvProgram) (prog : Program) (htr : Translates P prog)
-    (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS) (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
-    (hprog : prog.Valid p) (publics : ℕ → ZMod p)
+theorem riscv_run_of_translates [Fact (2 ^ 36 < p)] (P : RvProgram) (prog : Program)
+    (htr : Translates P prog) (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
+    (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hN hM prog hprog).system.Witness (ZMod p))
     (accepts :
       (ziskSystem (p := p) N M hN hM prog hprog).system.Accepts publics w prog.romCommitment)
@@ -635,5 +643,40 @@ theorem riscv_run [Fact (2 ^ 36 < p)] (P : RvProgram) (prog : Program) (htr : Tr
     rw [show n + ((simulate (p := p) prog input zfree pick s0 t0 (n + 1)).2 - n) =
       (simulate (p := p) prog input zfree pick s0 t0 (n + 1)).2 by omega] at this
     exact breaks_of_end hp hrel this
+
+/-! ## The Theorem -/
+
+omit [Fact p.Prime] in
+/-- The bound on the field the transpilation's validity needs, from the theorem's. -/
+lemma two_pow_32_lt [Fact (2 ^ 36 < p)] : 2 ^ 32 < p :=
+  lt_of_le_of_lt (by norm_num) (Fact.out : 2 ^ 36 < p)
+
+/-- **From an accepted proof to a RISC-V run.** If ZisK's transpiler accepts the bytes of an ELF
+file (`elf2rom`) and the verifier accepts a proof for the ZisK program it builds of them, then the
+payload it reads of the file is one the proof covers, and on some input the file's RISC-V program
+(`ElfPayload.toRv`), run as RISC-V from a start, exits successfully, its output the proof's public
+outputs; or it breaks, before, one of the theorem's assumptions on programs. -/
+theorem riscv_run [Fact (2 ^ 36 < p)] (file : List (Fin 256)) (prog : Program)
+    (h : elf2rom file = .ok prog)
+    (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS) (hpM : M * 2 ^ 39 + 2 ^ 40 < p)
+    (publics : ℕ → ZMod p)
+    (w : (ziskSystem (p := p) N M hN hM prog (elf2rom_valid two_pow_32_lt h)).system.Witness
+      (ZMod p))
+    (accepts : (ziskSystem (p := p) N M hN hM prog (elf2rom_valid two_pow_32_lt h)).system.Accepts
+      publics w prog.romCommitment)
+    (hregions : ∀ input free, InRegionsUntil (p := p) prog input free MAX_STEPS) :
+    ∃ E : ElfPayload, collectElfPayload file = .ok E ∧ ∃ hE : E.WellFormed,
+    ∃ input : ℕ → ℕ, (∀ a, input a < 256) ∧
+      ∃ (free : ℕ → BitVec 64) (pick : (n : ℕ) → 0 < n → Fin n) (s0 : RvState) (n : ℕ),
+        IsStart (BitVec.ofNat 64 E.entry) RA0 ((E.toRv hE).mem0 input) s0 ∧
+        (((run RA0 free pick n s0).1 = .exit 0 ∧
+          ∀ i < NUM_PUBLIC_OUTPUTS,
+            (readBytes (run RA0 free pick n s0).2.mem (OUTPUT_ADDR + 8 * i) 8).toNat =
+              publicOutput publics i) ∨
+        ∃ k < n, Breaks (E.toRv hE) (run RA0 free pick k s0).2) := by
+  -- the program is the transpilation of the payload the transpiler reads
+  obtain ⟨E, hE_read, hE, hfit, rfl⟩ := elf2rom_ok h
+  exact ⟨E, hE_read, hE, riscv_run_of_translates (E.toRv hE) (transpileElf E)
+    (transpileElf_translates hE hfit) N M hN hM hN_max hpM _ publics w accepts hregions⟩
 
 end Zisk.RiscV

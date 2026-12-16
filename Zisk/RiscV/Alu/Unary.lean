@@ -1,4 +1,4 @@
-import Zisk.RiscV.Alu
+import Zisk.RiscV.Alu.Basic
 
 /-!
 # ZisK's Operations on One Register and RISC-V's
