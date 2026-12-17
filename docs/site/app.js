@@ -4,9 +4,8 @@
 // inserts a component: `decl`, `list`, `graph`, `trust`, `differences`, `stats` or `longest`.
 'use strict';
 
-// Where the source is browsable. While it is empty, the site shows the source itself and
-// links nowhere else.
-const SOURCE_URL = '';
+// Where the source is browsable.
+const SOURCE_URL = 'https://github.com/0xPolygonHermez/zisk-dna/blob/main';
 const MATHLIB_DOCS = 'https://leanprover-community.github.io/mathlib4_docs/find/?pattern=';
 
 const PAGES = [
@@ -551,6 +550,11 @@ function renderList(el, args) {
 }
 
 function renderDirectives(root) {
+  // the planned results go to the map of the same page, which draws them
+  const plans = [...root.querySelectorAll('.dir[data-dir="plan"]')].map((el) => {
+    el.remove();
+    return parsePlan(el.dataset.arg || '');
+  });
   for (const el of root.querySelectorAll('.dir')) {
     const dir = el.dataset.dir;
     const args = (el.dataset.arg || '').split(/\s+/).filter(Boolean);
@@ -563,7 +567,223 @@ function renderDirectives(root) {
     else if (dir === 'stats') renderStats(el);
     else if (dir === 'longest') renderLongest(el, args);
     else if (dir === 'list') renderList(el, args);
+    else if (dir === 'map') renderMap(el, args, plans);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The map of the theorems
+//
+// Its nodes are the declarations stated with `theorem`: the results a reader should know, as
+// `AGENTS.md` reserves the keyword for them. Lemmas are not drawn: an edge from `b` to `a` says that
+// the proof of `a` relies on `b`, directly or through lemmas (`graphEdges`). The map opens on the
+// page's headline results; each node's `+n` adds the theorems its proof relies on, and its `−` folds
+// them back. Results still to prove are drawn dashed, from the page's `{{plan …}}` lines.
+
+// The layers of the proof, bottom up, by module.
+const LAYERS = [
+  ['framework', 'Framework', (m) => m.startsWith('PilLean.') && !m.startsWith('PilLean.Arguments')],
+  ['arguments', 'Arguments on lists', (m) => m.startsWith('PilLean.Arguments')],
+  ['airs', 'AIRs', (m) => m.startsWith('Zisk.Airs.')],
+  ['system', 'ZisK system', (m) => m.startsWith('Zisk.') && !m.startsWith('Zisk.RiscV.')],
+  ['riscv', 'RISC-V', (m) => m.startsWith('Zisk.RiscV.')],
+  ['plan', 'To prove', () => false],
+];
+
+function layerOf(d) {
+  return (LAYERS.find(([, , test]) => test(d.module)) || LAYERS[0])[0];
+}
+
+// A `{{plan id | what it states | after: a b | before: c}}` line: a result still to prove, the
+// results it will rely on (`after`) and those that will rely on it (`before`). Names are
+// declarations, or the ids of other plans.
+function parsePlan(arg) {
+  const [id, label, ...rest] = arg.split('|').map((x) => x.trim());
+  const plan = { id: `plan:${id}`, label: label || id, after: [], before: [] };
+  for (const part of rest) {
+    const m = part.match(/^(after|before):\s*(.*)$/);
+    if (m) plan[m[1]] = m[2].split(/\s+/).filter(Boolean);
+  }
+  return plan;
+}
+
+// What the map shows: the headline results, and what each theorem the reader expanded relies on,
+// down from the headline results through expanded theorems only, so folding one back leaves no
+// orphans. **Show all** starts from the tops of the whole graph too (`roots`), the theorems no
+// other relies on. `pos` keeps where each node was drawn, so the next drawing can move it from
+// there.
+const MAP = { all: null, deps: null, roots: null, everything: false, expanded: new Set(), off: new Set(), pos: new Map() };
+
+// The theorems of the map, and what each one's proof relies on among them.
+function mapGraph() {
+  if (MAP.all) return;
+  MAP.all = DB.decls
+    .filter((d) => d.kind === 'theorem' && !d.lemma && !d.module.startsWith('Examples.') &&
+      /^(@\[[^\]]*\]\s*)*((private|protected)\s+)*theorem\b/.test(d.header))
+    .map((d) => d.name);
+  MAP.deps = new Map(MAP.all.map((n) => [n, []]));
+  for (const [b, a] of graphEdges(MAP.all)) MAP.deps.get(a).push(b);
+  const used = new Set([...MAP.deps.values()].flat());
+  MAP.roots = MAP.all.filter((n) => !used.has(n));
+}
+
+function mapShown(heads) {
+  const seeds = MAP.everything ? [...heads, ...MAP.roots] : heads;
+  const shown = new Set(seeds);
+  const stack = [...seeds];
+  while (stack.length) {
+    const n = stack.pop();
+    if (!MAP.expanded.has(n)) continue;
+    for (const b of MAP.deps.get(n) || []) if (!shown.has(b)) { shown.add(b); stack.push(b); }
+  }
+  return shown;
+}
+
+function firstSentence(doc) {
+  const t = (doc || '').replace(/`/g, '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^.*?[.:](\s|$)/);
+  return m ? m[0].trim() : t;
+}
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function renderMap(el, args, plans) {
+  if (!window.dagre) { el.innerHTML = '<p class="muted">The map needs the dagre library, which did not load.</p>'; return; }
+  mapGraph();
+  const heads = args.map(resolveRef).filter(Boolean);
+  const ids = new Map(plans.map((p) => [p.id.slice(5), p.id]));
+  const ref = (n) => ids.get(n) || resolveRef(n);
+  MAP.pos.clear();
+  el.className = 'map';
+  el.innerHTML = `
+    <div class="map-bar">
+      <div class="map-layers">${LAYERS.map(([id, label]) =>
+        `<button type="button" class="chip layer-${id}" data-layer="${id}" aria-pressed="${!MAP.off.has(id)}">${esc(label)}</button>`).join('')}</div>
+      <span class="map-count"></span>
+      <button type="button" data-map="all">Show all</button>
+      <button type="button" data-map="reset">Reset</button>
+    </div>
+    <div class="map-view"></div>`;
+  const view = $('.map-view', el);
+
+  // `focus` is the theorem just expanded or folded: the drawing moves from the last one, grows the
+  // new nodes out of it, and marks them
+  const draw = (focus) => {
+    const shown = mapShown(heads);
+    const visible = MAP.all.filter((n) => shown.has(n) && !MAP.off.has(layerOf(DB.byName.get(n))));
+    const vis = new Set(visible);
+    const shownPlans = MAP.off.has('plan') ? [] : plans;
+    const g = new dagre.graphlib.Graph();
+    g.setGraph({ rankdir: 'BT', nodesep: 16, ranksep: 40, marginx: 14, marginy: 14 });
+    g.setDefaultEdgeLabel(() => ({}));
+    const hidden = (n) => MAP.deps.get(n).filter((b) => !shown.has(b)).length;
+    const badge = (n) => MAP.expanded.has(n) && MAP.deps.get(n).length ? '−' : hidden(n) ? `+${hidden(n)}` : '';
+    for (const n of visible) g.setNode(n, { width: shortName(n).length * 7.3 + 22 + (badge(n) ? 30 : 0), height: 28 });
+    for (const p of shownPlans) g.setNode(p.id, { width: Math.min(p.label.length, 46) * 6.9 + 24, height: 28 });
+    for (const [b, a] of graphEdges(visible)) g.setEdge(b, a);
+    const known = (n) => vis.has(n) || shownPlans.some((p) => p.id === n);
+    for (const p of shownPlans) {
+      for (const n of p.after.map(ref)) if (n && known(n)) g.setEdge(n, p.id, { plan: true });
+      for (const n of p.before.map(ref)) if (n && known(n)) g.setEdge(p.id, n, { plan: true });
+    }
+    dagre.layout(g);
+
+    const animate = MAP.pos.size > 0 && !reducedMotion.matches;
+    const origin = focus && MAP.pos.get(focus);
+    const fresh = new Set(focus && MAP.expanded.has(focus) ? MAP.deps.get(focus).filter((b) => vis.has(b) && !MAP.pos.has(b)) : []);
+    // a node starts where it was, or, if new, where the theorem it came out of was
+    const start = (n, v) => {
+      const c = MAP.pos.get(n) || origin;
+      return animate && c ? [c.x - v.width / 2, c.y - v.height / 2] : [v.x - v.width / 2, v.y - v.height / 2];
+    };
+    const at = ([x, y]) => `transform: translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    const moves = [];
+
+    const W = Math.ceil(g.graph().width), H = Math.ceil(g.graph().height);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="The theorems of the proof, and which each one's proof relies on">`;
+    svg += '<defs><marker id="map-arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0,0 L8,4 L0,8 z"/></marker>' +
+      '<marker id="map-arr-fresh" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow fresh" d="M0,0 L8,4 L0,8 z"/></marker></defs>';
+    svg += `<g class="edges${animate ? ' entering' : ''}">`;
+    for (const e of g.edges()) {
+      const pts = g.edge(e).points;
+      const hot = e.w === focus && fresh.has(e.v);
+      svg += `<path class="edge${g.edge(e).plan ? ' plan' : ''}${hot ? ' fresh' : ''}" marker-end="url(#${hot ? 'map-arr-fresh' : 'map-arr'})" d="M${pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' L')}"/>`;
+    }
+    svg += '</g>';
+    for (const n of g.nodes()) {
+      const v = g.node(n);
+      const end = [v.x - v.width / 2, v.y - v.height / 2];
+      const from = start(n, v);
+      moves.push([n, end]);
+      const plan = shownPlans.find((p) => p.id === n);
+      const isNew = animate && !MAP.pos.has(n);
+      if (plan) {
+        const label = plan.label.length > 46 ? plan.label.slice(0, 45) + '…' : plan.label;
+        svg += `<g class="node plan${isNew ? ' new' : ''}" data-node="${esc(n)}" style="${at(from)}"><title>To prove: ${esc(plan.label)}</title>
+          <rect width="${v.width}" height="${v.height}" rx="6"/><text x="${v.width / 2}" y="18.5" text-anchor="middle">${esc(label)}</text></g>`;
+        continue;
+      }
+      const d = DB.byName.get(n);
+      const b = badge(n);
+      const w = v.width - (b ? 30 : 0);
+      const cls = `node layer-${layerOf(d)}${heads.includes(n) ? ' head' : ''}${n === focus ? ' focus' : ''}${fresh.has(n) ? ' fresh' : ''}${isNew ? ' new' : ''}`;
+      svg += `<g class="${cls}" data-decl="${esc(n)}" data-node="${esc(n)}" style="${at(from)}">
+        <title>${esc(n)}${d.doc ? `\n${esc(firstSentence(d.doc))}` : ''}</title>
+        <rect width="${v.width}" height="${v.height}" rx="6"/><text x="${w / 2}" y="18.5" text-anchor="middle">${esc(shortName(n))}</text>`;
+      if (b) {
+        const tip = b === '−' ? 'Fold back what it brought in' : `Show the ${hidden(n)} theorem${hidden(n) > 1 ? 's' : ''} its proof relies on`;
+        svg += `<g class="expand${b === '−' ? ' open' : ''}" data-expand="${esc(n)}" transform="translate(${(v.width - 28).toFixed(1)},5)">
+          <title>${tip}</title><rect width="24" height="18" rx="9"/><text x="12" y="13" text-anchor="middle">${b}</text></g>`;
+      }
+      svg += '</g>';
+    }
+    svg += '</svg>';
+    view.innerHTML = svg;
+
+    // then move every node to its place, and bring the edges in once they have arrived
+    MAP.pos = new Map(g.nodes().map((n) => [n, { x: g.node(n).x, y: g.node(n).y }]));
+    const place = () => {
+      for (const [n, end] of moves) {
+        const node = view.querySelector(`[data-node="${CSS.escape(n)}"]`);
+        if (node) { node.style.cssText = at(end); node.classList.remove('new'); }
+      }
+      view.querySelector('.edges')?.classList.remove('entering');
+    };
+    if (animate) { view.getBoundingClientRect(); requestAnimationFrame(place); } else place();
+
+    $('.map-count', el).textContent = `${visible.length} of ${MAP.all.length} theorems`;
+    for (const b of el.querySelectorAll('[data-layer]')) b.setAttribute('aria-pressed', String(!MAP.off.has(b.dataset.layer)));
+    if (focus && g.node(focus)) {
+      const v = g.node(focus);
+      view.scrollTo({ left: v.x - view.clientWidth / 2, top: v.y - view.clientHeight / 3, behavior: animate ? 'smooth' : 'auto' });
+    }
+  };
+
+  el.addEventListener('click', (e) => {
+    const exp = e.target.closest('[data-expand]');
+    if (exp) {
+      e.stopPropagation();
+      const n = exp.dataset.expand;
+      if (MAP.expanded.has(n)) MAP.expanded.delete(n); else MAP.expanded.add(n);
+      draw(n);
+      return;
+    }
+    const layer = e.target.closest('[data-layer]');
+    if (layer) {
+      const id = layer.dataset.layer;
+      if (MAP.off.has(id)) MAP.off.delete(id); else MAP.off.add(id);
+      draw();
+      return;
+    }
+    const act = e.target.closest('[data-map]');
+    if (act) {
+      MAP.everything = act.dataset.map === 'all';
+      MAP.expanded = MAP.everything ? new Set(MAP.all) : new Set();
+      MAP.off.clear();
+      draw();
+    }
+  });
+  draw();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -625,6 +845,9 @@ function renderNav(active, headings = []) {
 
 async function showPage(id) {
   const main = $('#main');
+  // the Map, reached from the top bar, takes the whole width
+  $('.layout').classList.toggle('full', id === 'map');
+  $('#map-btn').classList.toggle('active', id === 'map');
   if (id === 'explorer') {
     if (!$('#ftree')) renderNav(id);
     showExplorer();
@@ -632,7 +855,7 @@ async function showPage(id) {
   }
   const text = await pageText(id);
   const wrap = document.createElement('div');
-  wrap.className = 'prose';
+  wrap.className = id === 'map' ? 'prose map-page' : 'prose';
   wrap.innerHTML = md(preprocess(text));
   const first = wrap.querySelector('h1 + p');
   if (first) first.classList.add('lede');
@@ -1190,7 +1413,7 @@ function route() {
   const slash = hash.indexOf('/');
   const head = slash < 0 ? hash : hash.slice(0, slash);
   const id = MOVED[head] || head;
-  const page = PAGES.find((p) => p.id === id) ? id : 'overview';
+  const page = id === 'map' || PAGES.find((p) => p.id === id) ? id : 'overview';
   if (page === 'explorer') parseExplorerRoute(slash < 0 ? null : hash.slice(slash + 1));
   $('#nav').dataset.open = 'false';
   showPage(page);
@@ -1231,7 +1454,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-  if (e.key === 'Escape' && !$('#drawer').hidden) closeDrawer();
+  // Escape closes the help panel first, if it is open over the drawer
+  if (e.key === 'Escape' && !$('#drawer').hidden && $('#help-pop').hidden) closeDrawer();
   if (e.key === 'ArrowLeft' && !$('#drawer').hidden && !typing && !e.altKey && !e.metaKey && !e.ctrlKey) {
     e.preventDefault();
     drawerBack();

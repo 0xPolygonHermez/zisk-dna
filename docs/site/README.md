@@ -47,6 +47,12 @@ Pages are Markdown, with these additions:
   reachable from them, through definitions only; `{{differences}}` collects the "Differences from
   ZisK" sections of every module; `{{stats}}` counts the declarations; `{{longest 15}}` splits the
   lines between spec and proofs, and lists the 15 longest proofs.
+- A line `{{map A B …}}` draws the map of the theorems: every declaration stated with `theorem`
+  (not `lemma`, and not in `Examples`), and which each one's proof relies on, through lemmas. It
+  opens on `A B …`, and each node can show what it relies on. A line
+  `{{plan id | what it states | after: a b | before: c}}` adds a result still to prove to the map of
+  its page, drawn dashed: `after` lists what it will rely on and `before` what will rely on it,
+  declarations or the ids of other plans.
 
 Raw HTML passes through, which the pages use for figures (inline SVG, styled by the `.fig`
 classes of `style.css`) and callouts (`<div class="callout trusted">`, `proved` or `missing`).

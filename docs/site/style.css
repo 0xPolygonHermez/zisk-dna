@@ -107,7 +107,7 @@ code, pre, .mono { font-family: var(--font-mono); font-size: 0.86em; }
 .top {
   position: sticky;
   top: env(safe-area-inset-top, 0px);
-  z-index: 20;
+  z-index: 27;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -417,6 +417,79 @@ a.code-ref:hover code { border-bottom-style: solid; }
 .graph .arrow { fill: var(--muted); }
 
 /* Lists of declarations (trust closure, explorer) */
+/* The map of the theorems: one hue per layer, mixed into the surface so it reads in both themes */
+.map { margin: 20px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.map-layers { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; }
+.map-count { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.map-bar > button {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font: 12.5px var(--font-body);
+  cursor: pointer;
+}
+.map-bar > button:hover { background: var(--sunk); }
+.map .chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--hue) 55%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hue) 16%, var(--surface));
+  color: var(--fg);
+  font: 500 12px var(--font-body);
+  cursor: pointer;
+}
+.map .chip[aria-pressed="false"] { background: var(--surface); color: var(--muted); text-decoration: line-through; }
+.map-view { max-height: 78vh; overflow: auto; }
+.map-view svg { display: block; margin: 0 auto; }
+.layer-framework { --hue: #7a3db8; }
+.layer-arguments { --hue: #2f6db3; }
+.layer-airs { --hue: #b86a00; }
+.layer-system { --hue: #1d8a55; }
+.layer-riscv { --hue: #c2365f; }
+.layer-plan { --hue: #7a8292; }
+.map .node { cursor: pointer; transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.35s ease; }
+.map .node.new { opacity: 0; }
+.map .node > rect {
+  fill: color-mix(in srgb, var(--hue) 14%, var(--surface));
+  stroke: color-mix(in srgb, var(--hue) 55%, var(--line));
+}
+.map .node.head > rect { stroke-width: 2.2; }
+.map .node:hover > rect { stroke: var(--accent); }
+.map .node > text { fill: var(--fg); font: 12px var(--font-mono); pointer-events: none; }
+/* the theorem just expanded, and what it brought in */
+.map .node.focus > rect { stroke: var(--accent); stroke-width: 2.6; }
+.map .node.fresh > rect { stroke: var(--accent); stroke-width: 1.8; }
+.map .node.plan { cursor: default; }
+.map .node.plan > rect { fill: var(--surface); stroke: var(--muted); stroke-dasharray: 5 3; }
+.map .node.plan > text { fill: var(--muted); font: italic 12px var(--font-body); }
+.map .expand { cursor: pointer; }
+.map .expand rect { fill: var(--accent-soft); stroke: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.map .expand.open rect { fill: var(--surface); }
+.map .expand:hover rect { fill: var(--accent); }
+.map .expand text { fill: var(--accent); font: 600 11px var(--font-body); pointer-events: none; }
+.map .expand:hover text { fill: var(--surface); }
+.map .edges { transition: opacity 0.3s ease 0.35s; }
+.map .edges.entering { opacity: 0; transition: none; }
+.map .edge { fill: none; stroke: var(--muted); stroke-width: 1.1; }
+.map .edge.plan { stroke-dasharray: 5 3; }
+.map .edge.fresh { stroke: var(--accent); stroke-width: 1.8; }
+.map .arrow { fill: var(--muted); }
+.map .arrow.fresh { fill: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .map .node, .map .edges { transition: none; }
+}
+
 .stat-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
 .stat {
   flex: 1 1 140px;
@@ -654,6 +727,8 @@ nav.pages.ide[data-open="false"] { display: flex; }
   nav.pages[data-open="false"] { display: none; }
   .menu-btn { display: inline-block; }
   .brand span { display: none; }
+  .map-btn { padding: 0 9px; }
+  .map-btn span { display: none; }
   nav.pages.ide[data-open="false"] { display: none; }
   /* on a small screen the bar scrolls away with the page */
   .ex-bar { position: static; margin-inline: -16px; }
@@ -700,6 +775,29 @@ nav.pages.ide[data-open="false"] { display: flex; }
   stroke-linecap: round; stroke-linejoin: round; }
 .theme-btn .sun, .theme-btn[data-shows="dark"] .moon { display: none; }
 .theme-btn[data-shows="dark"] .sun { display: block; }
+
+/* The Map's link in the top bar, and its page, which takes the whole width */
+.map-btn {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 500 13.5px var(--font-body);
+}
+.map-btn:hover { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.map-btn.active { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.map-btn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.layout.full { grid-template-columns: minmax(0, 1fr); }
+.layout.full nav.pages[data-open="false"] { display: none; }
+.prose.map-page { max-width: none; }
+.prose.map-page > :not(.map) { max-width: 900px; }
+.map-page .map-view { height: max(420px, calc(100vh - var(--top-h) - 230px)); max-height: none; }
 
 /* The help panel of the top bar */
 .help-btn {
