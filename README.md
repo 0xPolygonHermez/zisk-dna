@@ -1,13 +1,13 @@
-# Formal Verification of ZisK
+# ZisK DNA: Formal Verification of ZisK
 
 > [!CAUTION]
 > This is work in progress, and it has not been audited. The model covers a simplified ZisK, so
 > the proofs say nothing yet about the security of ZisK as it runs today: see [Status](#status)
 > for what is left out. Definitions and statements may still change.
 
-A machine-checked proof, in Lean 4, that ZisK's constraint system is sound: if the verifier
-accepts a proof for a program, the program really ran to its end. The model covers a simplified ZisK: the full structure of its argument, on a reduced
-set of AIRs.
+**ZisK DNA** is a machine-checked proof, in Lean 4, that ZisK's constraint system is sound: if the
+verifier accepts a proof for a program, the program really ran to its end. The model covers a
+simplified ZisK: the full structure of its argument, on a reduced set of AIRs.
 
 The proof is built on **PIL Lean**, a framework for proving AIRs written in
 [PIL](https://github.com/0xPolygonHermez/pil2-compiler) sound, which lives in this repository too
@@ -159,3 +159,13 @@ builds on sail-riscv in Lean, was a useful reference.
 
 We also thank [Clean](https://github.com/Verified-zkEVM/clean) for inspiration and foundational
 ideas.
+
+## License
+
+This repository is licensed under one of the following options:
+
+- The Apache License, Version 2.0 (see [LICENSE-APACHE](LICENSE-APACHE) or
+  http://www.apache.org/licenses/LICENSE-2.0)
+- The MIT License (see [LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+
+You may choose either license at your discretion. The dependencies keep their own licenses.
