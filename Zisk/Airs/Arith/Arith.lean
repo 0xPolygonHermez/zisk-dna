@@ -34,7 +34,7 @@ where `|a| = a` if `na = 0` and `2⁶⁴ - a` if `na = 1` (`mul_form`). The tabl
 operation: `na` and `nb` are the signs of `a` and `b` for the signed operands, read off the top
 chunks by the ranges of their slots; `np` is the sign of the product, unless it is zero
 (`result_is_zero`). Then `c + 2⁶⁴ d` is the product of `a` and `b`, signed as the operation says,
-modulo `2¹²⁸` (`signed_product`), and the result on the bus, `c` or `d`, is what ZisK's emulator
+modulo `2¹²⁸` (`signed_product`), and the result on the bus, `c` or `d`, is what the operation
 computes (`mul_result`).
 
 A division of `c` by `b` uses the same columns the other way round: `a` is the quotient and `d` the
@@ -951,7 +951,7 @@ end Arith
 -- heartbeats to elaborate.
 set_option maxHeartbeats 1000000 in
 open Arith in
-/-- On every row, the operation Arith proves is the one ZisK's emulator computes. -/
+/-- On every row, the operation Arith proves is the one ZisK's operations compute (`opResult`). -/
 theorem arithAir_row [Fact (2 ^ 36 < p)] {channels : Channels (ZMod p)}
     (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)
@@ -1602,8 +1602,8 @@ def ArithRanks (rank : Rank (ZMod p)) : Prop :=
 open Arith in
 /-- Arith is sound in every system that gives the operation bus, the arithmetic table and the
 arithmetic range table their meanings: every multiplication and division it proves is the one
-ZisK's emulator computes. It relies on the table, the range table and Binary's comparisons of its
-remainder checks. Its lookups are pulls, and its padding is `0 * 0 = 0`. -/
+ZisK's operations compute (`opResult`). It relies on the table, the range table and Binary's
+comparisons of its remainder checks. Its lookups are pulls, and its padding is `0 * 0 = 0`. -/
 theorem arithAir_soundness [Fact (2 ^ 36 < p)] (channels : Channels (ZMod p))
     (rank : Rank (ZMod p)) (h_op : channels OPERATION_BUS_ID = operation.toRaw)
     (h_table : channels ARITH_TABLE_BUS_ID = arithTable.toRaw)

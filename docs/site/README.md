@@ -33,11 +33,14 @@ committed.
 
 ## Writing Pages
 
-Pages are Markdown, with three additions:
+Pages are Markdown, with these additions:
 
 - `[[Name]]` or `[[Name|label]]` links a declaration. `Name` is a full name
   (`Zisk.ziskSystem_run`) or the end of exactly one (`ziskSystem_run`). `[[PilLean/IR/Expr.lean]]`
   links a module: it opens in the Explorer with its proofs hidden.
+- The Explorer's addresses can be linked like any page: `#explorer/Zisk/Correct.lean` opens a
+  file, `#explorer/Zisk/Correct.lean:Zisk.ziskSystem_run` a declaration in it, and
+  `#explorer/Zisk/Airs` a folder.
 - A line `{{decl Name}}` shows a declaration's card; `{{decl Name source}}` opens it on its source.
 - A line `{{list A B …}}` lists declarations with the first paragraph of their docstrings;
   `{{graph A B …}}` draws which of them each proof uses; `{{trust A B …}}` lists the definitions
@@ -54,6 +57,5 @@ improve the docstring rather than the page.
 
 ## Publishing
 
-`SOURCE_URL` at the top of `app.js` turns on links to the source on GitHub once the repository is
-public. The site is static: serving `docs/site` with `data/decls.json` generated is enough, for
-instance from GitHub Pages.
+CI publishes the site on GitHub Pages, at <https://0xpolygonhermez.github.io/zisk-dna/>, on every
+push to `main`.

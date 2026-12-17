@@ -11,7 +11,7 @@ in two halves. The result is the sum of the parts, half by half.
 
 Each part lands in its own window of bits (`PilLean.Utils.Window`), so the halves add without
 carries, below `2³²` each, and make the whole result (`LaneOk`). For each operation, the windows
-and the value of the parts give what ZisK's emulator computes (`extResult`):
+and the value of the parts give what the operation computes (`extResult`):
 
 * the shifts: byte `j`'s part is the byte shifted to its place, `[8j + s, 8j + s + 8)` for a shift
   left, the parts of `SRA` filling the top with the sign of the last byte;

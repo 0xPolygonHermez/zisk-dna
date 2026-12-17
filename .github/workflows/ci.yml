@@ -2,23 +2,78 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lean:
     name: Lean build
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Downloads the Mathlib cache, then runs `lake build --wfail`: any warning fails the build,
-      # including `declaration uses sorry`. `PilLean/Axioms.lean` and `Zisk/Axioms.lean` also fail
-      # it if a main theorem depends on anything beyond Lean's standard axioms.
+      # The runner's disk is small: remove the toolchains it ships with that the build does not use
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+      # Allocate swap space to handle large memory usage during the build. `bv_decide` runs its SAT
+      # solver as a child process: with the kernel's default accounting, forking a Lean process of
+      # several GB fails once memory is short, although the child only runs the solver. Overcommitting
+      # always lets the fork through
+      - name: Add swap
+        run: |
+          sudo sysctl -w vm.overcommit_memory=1
+          sudo fallocate -l 12G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+          df -h / /mnt
+      # Downloads the Mathlib cache, then continues with the Lean build
       - uses: leanprover/lean-action@v1
         with:
           build-args: "--wfail"
-      # The website (`docs/site`): extract the declarations from the built libraries, and check
-      # that every declaration the pages cite still exists.
+      # It checks the website's citations against the extracted declarations
       - name: Check the website's citations
         run: |
           lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
           python3 docs/site/check.py
+      # On `main`, the website, with the declarations just extracted, is kept for `deploy`
+      - name: Collect the website
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir _site
+          cp docs/site/index.html docs/site/app.js docs/site/style.css _site/
+          cp -r docs/site/pages docs/site/data _site/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: _site
+
+  # Publishes the website on GitHub Pages, from the build of `main`
+  deploy:
+    name: Website
+    needs: lean
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

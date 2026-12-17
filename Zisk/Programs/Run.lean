@@ -28,11 +28,8 @@ open PilLean.Utils
 
 variable {p : ℕ}
 
-/-- The instruction programs fall back to where there is none: `FLAG` with no jump, which stays
-put. -/
-instance : Inhabited Instr :=
-  ⟨⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8, false,
-    false, false, false, false⟩⟩
+/-- The instruction programs fall back to where there is none, a `HALT`. -/
+instance : Inhabited Instr := ⟨Instr.fallback⟩
 
 /-- A program from its instructions at their addresses, and its data. -/
 def Program.ofList (l : List (ℕ × Instr)) (data : List DataRow := []) : Program where
@@ -45,8 +42,7 @@ def Program.ofList (l : List (ℕ × Instr)) (data : List DataRow := []) : Progr
 def Program.atNat (prog : Program) (pc : ℕ) : Instr :=
   match (List.range prog.size).find? (fun r => decide (prog.addr r = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8, false, false, false, false, false⟩
+  | none => Instr.fallback
 
 /-- With addresses below `p`, the instruction at `pc` is the one at the natural number `pc`. -/
 lemma Program.at_natCast (prog : Program) (haddr : ∀ r < prog.size, prog.addr r < p)
@@ -183,21 +179,21 @@ lemma Instr.memGetFrom_storeNat (base : ℕ → ℕ) (ins : Instr) (a : ℕ) (l 
   split_ifs <;> rfl
 
 /-- Whether the byte address `a` is in the input data's region. -/
-def InInput (a : ℕ) : Prop := INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE
+def InInput (a : ℕ) : Prop := INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE
 
 /-- Whether a byte address is in the input data's region is decidable. -/
 instance (a : ℕ) : Decidable (InInput a) := by unfold InInput; infer_instance
 
 /-- The input, in the input data's region, and 0 elsewhere. -/
 def inputMem (input : ℕ → ℕ) : ℕ → ℕ :=
-  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else 0
+  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE then input a else 0
 
 /-- Outside the input data's region, writes over the input read as writes over nothing. -/
 lemma memGetFrom_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) {a : ℕ} (ha : ¬ InInput a) :
     memGetFrom (inputMem input) l a = memGet l a := by
   induction l with
   | nil =>
-    have ha' : ¬ (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE) := ha
+    have ha' : ¬ (INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE) := ha
     simp [memGetFrom, memGet, inputMem, ha']
   | cons x l ih =>
     obtain ⟨b, v, w⟩ := x
@@ -217,7 +213,7 @@ lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) (v : �
     have := List.any_eq_false.1 h k (List.mem_range.2 (Finset.mem_range.1 hk))
     simpa using this
   have hf : ¬ (FREE_INPUT_ADDR ≤ x + k ∧ x + k < FREE_INPUT_ADDR + 8) := by
-    simp only [InInput, FREE_INPUT_ADDR, INPUT_ADDR, MAX_INPUT_SIZE] at this ⊢; omega
+    simp only [InInput, FREE_INPUT_ADDR, INPUT_ADDR, INPUT_WINDOW_SIZE] at this ⊢; omega
   simp only [withFree, store8, storeN, hf, ↓reduceIte]
   rw [memGetFrom_inputMem input l this]
 
@@ -225,8 +221,8 @@ lemma loadN_inputMem (input : ℕ → ℕ) (l : List (ℕ × ℕ × ℕ)) (v : �
 memory, directly or indirectly. -/
 def readsInput (prog : Program) (s : NState) : Bool :=
   let ins := prog.atNat s.pc
-  (!ins.aSrcImm && ins.aSrcMem && hitsInput (ins.aImm % 2 ^ 32) 8) ||
-  (!ins.bSrcImm && ins.bSrcMem && hitsInput (ins.bImm % 2 ^ 32) 8) ||
+  (!ins.aSrcImm && ins.aSrcMem && hitsInput ins.aImm 8) ||
+  (!ins.bSrcImm && ins.bSrcMem && hitsInput ins.bImm 8) ||
   (!ins.bSrcImm && !ins.bSrcMem && ins.bSrcInd &&
     hitsInput (indAddr (ins.srcA s.c (memGet s.mem) (regGet s.regs)) ins.bIndOffset) ins.indWidth)
 
@@ -302,15 +298,15 @@ lemma boot_toStateFrom (input : ℕ → ℕ) {prog : Program} (hdata : ∀ d ∈
   simp only [State.boot, toStateFrom, boot, State.mk.injEq, true_and]
   refine ⟨?_, by funext r; rfl⟩
   funext a
-  by_cases ha : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE
+  by_cases ha : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE
   · -- the data words lie past the input data's region
     rw [bootMem, ite_eq_left ha, memGetFrom_of_not_mem _ fun x hx => ?_, inputMem, ite_eq_left ha]
     obtain ⟨wd, hwd, rfl⟩ := List.mem_map.1 hx
     obtain ⟨d, hd, hwd⟩ := List.mem_flatMap.1 hwd
     obtain ⟨-, hreg, -⟩ := hdata d hd
     simp only [DataRow.words, List.mem_cons, List.not_mem_nil, or_false] at hwd
-    simp only [INPUT_ADDR, MAX_INPUT_SIZE] at ha
-    split_ifs at hreg <;> simp only [ROM_ADDR, ROM_SIZE, RAM_ADDR, RAM_SIZE] at hreg <;>
+    simp only [INPUT_ADDR, INPUT_WINDOW_SIZE] at ha
+    split_ifs at hreg <;> simp only [ROM_ADDR, ROM_SIZE, RAM_ADDR, RAM_WINDOW_SIZE] at hreg <;>
       rcases hwd with rfl | rfl | rfl | rfl <;> simp only <;> omega
   · rw [bootMem, ite_eq_right ha, memGetFrom_inputMem input _ ha, prog.memGet_dataWrites]
 
@@ -396,7 +392,7 @@ def inInput (x w : ℕ) : Bool :=
 immediate index, an immediate or a word of the input data's region. -/
 def Instr.pubStatic (ins : Instr) : Bool :=
   !(ins.external && decide (ins.op = OP_PUBOUT)) ||
-    (ins.aSrcImm && (ins.bSrcImm || (ins.bSrcMem && inInput (ins.bImm % 2 ^ 32) 8)))
+    (ins.aSrcImm && (ins.bSrcImm || (ins.bSrcMem && inInput ins.bImm 8)))
 
 /-- Whether the instruction never stores into the input data's region: no indirect store, and a
 direct one outside it. -/
@@ -406,7 +402,7 @@ def Instr.keepsInput (ins : Instr) : Bool :=
 /-- The value a `PUBOUT` known before the run writes, on the input `input`: its immediate, or the
 word of the input at its address. -/
 def Instr.pubValue (ins : Instr) (input : ℕ → ℕ) : ℕ :=
-  if ins.bSrcImm then ins.bImm else load8 (inputMem input) (ins.bImm % 2 ^ 32)
+  if ins.bSrcImm then ins.bImm else load8 (inputMem input) ins.bImm
 
 omit [Fact p.Prime] [Fact (2 ^ 36 < p)] in
 /-- The instruction at an address is one of the program's, or the one programs fall back to. -/
@@ -438,7 +434,7 @@ lemma load8_inputMem {input : ℕ → ℕ} {x : ℕ} (hx : inInput x 8 = true) :
   unfold load8 loadN
   refine Finset.sum_congr rfl fun k hk => ?_
   have := List.all_eq_true.1 hx k (List.mem_range.2 (Finset.mem_range.1 hk))
-  have h : INPUT_ADDR ≤ x + k ∧ x + k < INPUT_ADDR + MAX_INPUT_SIZE := by
+  have h : INPUT_ADDR ≤ x + k ∧ x + k < INPUT_ADDR + INPUT_WINDOW_SIZE := by
     simp only [decide_eq_true_eq] at this; exact this.1
   simp [inputMem, h]
 
@@ -449,7 +445,7 @@ lemma run_keepsInput (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) {prog : P
     (State.run (p := p) prog input free k).mem a = inputMem input a := by
   induction k with
   | zero =>
-    have ha' : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE := ha
+    have ha' : INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE := ha
     simp [State.run, State.boot, bootMem, inputMem, ha']
   | succ k ih =>
     show (State.step prog (free k) (State.run prog input free k)).mem a = _
@@ -526,10 +522,11 @@ def Instr.validB (ins : Instr) : Bool :=
   (!ins.external || decide (ins.op ∈ instructionOps)) &&
     (ins.external || decide (ins.op ∈ mainOps)) &&
     decide (ins.aImm < 2 ^ 64) && decide (ins.bImm < 2 ^ 64) &&
-    decide (ins.storeOffset < 2 ^ 32) && (!ins.aSrcImm || !ins.aSrcMem) &&
+    decide (ins.storeOffset < 2 ^ 33) && (!ins.aSrcMem || decide (ins.aImm < 2 ^ 33)) &&
+    (!ins.bSrcMem || decide (ins.bImm < 2 ^ 33)) && (!ins.aSrcImm || !ins.aSrcMem) &&
     (!ins.bSrcImm || !ins.bSrcMem) && (!ins.bSrcInd || (!ins.bSrcImm && !ins.bSrcMem)) &&
     (!ins.storeInd || !ins.storeMem) &&
-    decide (ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8) &&
+    (!(ins.bSrcInd || ins.storeInd) || decide (ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8)) &&
     decide (ins.bIndOffset.natAbs < 2 ^ 32) && decide (ins.storeIndOffset.natAbs < 2 ^ 32) &&
     (!ins.aSrcReg || (!ins.aSrcImm && !ins.aSrcMem && decide (1 ≤ ins.aImm ∧ ins.aImm ≤ 39))) &&
     (!ins.bSrcReg || (!ins.bSrcImm && !ins.bSrcMem && !ins.bSrcInd &&
@@ -541,15 +538,22 @@ def Instr.validB (ins : Instr) : Bool :=
 /-- An instruction whose check passes is valid. -/
 lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid := by
   simp only [validB, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩,
-    h14⟩, h15⟩, h16⟩ := h
-  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun hi => ?_,
-    fun hs => ?_, h10, h11, h12, fun hr => ?_, fun hr => ?_, fun hr => ?_, fun hm => ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hA⟩, hB⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩,
+    h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩ := h
+  refine ⟨fun he => ?_, fun he => ?_, h3, h4, h5, fun ha => ?_, fun hb => ?_, fun ha => ?_,
+    fun hb => ?_, fun hi => ?_, fun hs => ?_, fun hw => ?_, h11, h12, fun hr => ?_, fun hr => ?_,
+    fun hr => ?_, fun hm => ?_⟩
   · rcases h1 with h | h
     · simp [he] at h
     · exact h
   · rcases h2 with h | h
     · simp [he] at h
+    · exact h
+  · rcases hA with h | h
+    · simp [ha] at h
+    · exact h
+  · rcases hB with h | h
+    · simp [hb] at h
     · exact h
   · rcases h6 with h | h
     · simp [ha] at h
@@ -562,6 +566,10 @@ lemma Instr.valid_of_validB {ins : Instr} (h : ins.validB = true) : ins.Valid :=
     · exact h
   · rcases h9 with h | h
     · simp [hs] at h
+    · exact h
+  · rcases h10 with h | h
+    · simp only [Bool.or_eq_false_iff] at h
+      rcases hw with hw | hw <;> simp_all
     · exact h
   · rcases h13 with h | h
     · simp [hr] at h

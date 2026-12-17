@@ -63,7 +63,7 @@ airtemplate MemAlignByte(const int N = 2**22, const int read = 1, const int writ
     range_dual_byte(byte_value, value_8b);
 
     // The word address (byte address / 8) and the step of the access.
-    col witness bits(29) addr_w;
+    col witness bits(ADDR_W_BITS) addr_w;
     col witness bits(40) step;
 
     const expr main_addr = addr_w * 8 + offset; // The byte address Main uses

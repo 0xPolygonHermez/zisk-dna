@@ -1,5 +1,8 @@
 // ArithRangeTable: virtual ArithRangeTable(N: 0)
 const int ARITH_RANGE_CARRY = 100;
+// Generic "any 16-bit chunk" range. It must point at a FULL slot of the compressed sequence
+// below; slot 3 is the first slot of the all-FULL rid 3, so it doubles as the generic range.
+const int ARITH_RANGE_16_BITS = 3;
 
 airtemplate ArithRangeTable(const int N = 0) {
     const int MIN_CARRY_RANGE = -262142;

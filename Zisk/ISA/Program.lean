@@ -29,6 +29,13 @@ def BOOT_ADDR : ℕ := 0x1000
 /-- The address the run ends at. -/
 def END_PC_ADDR : ℕ := 0x1004
 
+/-- Where the BIOS's entry/exit block starts. -/
+def ENTRY_EXIT_JMP_ADDR : ℕ := BOOT_ADDR + 4 * 2
+
+/-- Where `ecall` jumps: the BIOS's ecall handler, after the entry/exit block's 13 setup and
+output instructions and its jump to the end. -/
+def ECALL_HANDLER_ADDR : ℕ := ENTRY_EXIT_JMP_ADDR + 4 * (13 + 1)
+
 /-- An instruction of the program. -/
 structure Instr where
   /-- The operation. -/
@@ -96,8 +103,12 @@ structure Instr.Valid (ins : Instr) : Prop where
   aImm : ins.aImm < 2 ^ 64
   /-- The immediate of `b` is a 64-bit value. -/
   bImm : ins.bImm < 2 ^ 64
-  /-- The address a direct store writes to is below `2³²`. -/
-  storeOffset : ins.storeOffset < 2 ^ 32
+  /-- The address a direct store writes to is below `2³³`. -/
+  storeOffset : ins.storeOffset < 2 ^ 33
+  /-- The address `a` is read from is below `2³³`. -/
+  aMem : ins.aSrcMem = true → ins.aImm < 2 ^ 33
+  /-- The address `b` is read from is below `2³³`. -/
+  bMem : ins.bSrcMem = true → ins.bImm < 2 ^ 33
   /-- `a` comes from an immediate or from memory, not both. -/
   aSrc : ins.aSrcImm = true → ins.aSrcMem = false
   /-- `b` comes from an immediate or from memory, not both. -/
@@ -107,7 +118,8 @@ structure Instr.Valid (ins : Instr) : Prop where
   /-- A store is direct or indirect, not both. -/
   storeKind : ins.storeInd = true → ins.storeMem = false
   /-- An indirect access reads or writes 1, 2, 4 or 8 bytes. -/
-  indWidth : ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
+  indWidth : ins.bSrcInd = true ∨ ins.storeInd = true →
+    ins.indWidth = 1 ∨ ins.indWidth = 2 ∨ ins.indWidth = 4 ∨ ins.indWidth = 8
   /-- The offsets of indirect accesses are below `2³²` in size. -/
   bIndOffset : ins.bIndOffset.natAbs < 2 ^ 32
   /-- The offset of an indirect store is below `2³²` in size. -/
@@ -148,7 +160,7 @@ def DataRow.words (d : DataRow) : List (ℕ × ℕ) :=
 def DataRow.Valid (d : DataRow) : Prop :=
   d.addr % 8 = 0 ∧
     (if d.rom then ROM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ ROM_ADDR + ROM_SIZE
-      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_SIZE) ∧
+      else RAM_ADDR ≤ d.addr ∧ d.addr + 32 ≤ RAM_ADDR + RAM_WINDOW_SIZE) ∧
     d.w0 < 2 ^ 64 ∧ d.w1 < 2 ^ 64 ∧ d.w2 < 2 ^ 64 ∧ d.w3 < 2 ^ 64
 
 /-- Whether a data row is valid is decidable. -/
@@ -181,12 +193,17 @@ def Program.dataByte (prog : Program) (a : ℕ) : ℕ :=
 def Instr.accessesMemory (ins : Instr) : Bool :=
   ins.aSrcMem || ins.bSrcMem || ins.bSrcInd || ins.storeMem || ins.storeInd
 
-/-- The instruction at `pc`. -/
+/-- The instruction the machine runs where the program has none: a `HALT`, so that a run that
+gets there fails. -/
+def Instr.fallback : Instr :=
+  ⟨OP_HALT, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0, 8,
+    false, false, false, false, false⟩
+
+/-- The instruction at `pc`: the program's there, or the fallback. -/
 def Program.at {p : ℕ} (prog : Program) (pc : ZMod p) : Instr :=
   match (List.range prog.size).find? (fun r => decide ((prog.addr r : ZMod p) = pc)) with
   | some r => prog.instr r
-  | none => ⟨0, false, false, false, 0, false, false, 0, false, 0, 0, 0, false, false, 0, false, 0,
-    8, false, false, false, false, false⟩
+  | none => Instr.fallback
 
 /-- A valid program: one the machine can run. -/
 structure Program.Valid (prog : Program) (p : ℕ) : Prop where
@@ -228,5 +245,15 @@ lemma Program.at_eq (prog : Program)
     simp only [decide_eq_true_eq] at hs
     simp only
     rw [haddr s hmem r hr (hs.trans h.symm)]
+
+/-- Where the instruction does not halt, it is the program's: `pc` is the address of one, as the
+fallback halts. -/
+lemma Program.addr_of_halts_false (prog : Program) {pc : ZMod p}
+    (h : (prog.at pc).halts = false) : ∃ r < prog.size, (prog.addr r : ZMod p) = pc := by
+  unfold Program.at at h
+  split at h
+  · rename_i r hr
+    exact ⟨r, List.mem_range.1 (List.mem_of_find?_eq_some hr), by simpa using List.find?_some hr⟩
+  · simp [Instr.fallback, Instr.halts] at h
 
 end Zisk

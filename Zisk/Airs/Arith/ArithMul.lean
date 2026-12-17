@@ -47,7 +47,8 @@ def chunksN (x : ℕ → ℕ) : ℕ := x 0 + 2 ^ 16 * x 1 + 2 ^ 32 * x 2 + 2 ^ 4
 
 /-- **What a row computes.** On numbers: given the chunk identity of `mul_form`, what the table
 says about the operation and its flags, and the signs the range table reads off the top chunks,
-the result a row puts on the bus, `bus_res0 + 2³² · bus_res1`, is what ZisK's emulator computes. -/
+the result a row puts on the bus, `bus_res0 + 2³² · bus_res1`, is what the operation computes
+(`mulResult`). -/
 lemma mul_result {op m32 na nb np sext mm rz : ℕ} {a b c d : ℕ → ℕ}
     (hm32 : m32 ≤ 1) (hna : na ≤ 1) (hnb : nb ≤ 1) (hnp : np ≤ 1) (hsext : sext ≤ 1) (hmm : mm ≤ 1)
     (ha : ∀ j < 4, a j < 2 ^ 16) (hb : ∀ j < 4, b j < 2 ^ 16) (hc : ∀ j < 4, c j < 2 ^ 16)

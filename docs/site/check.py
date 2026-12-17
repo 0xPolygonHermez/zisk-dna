@@ -1,4 +1,4 @@
-"""Checks that the website's pages cite only declarations that exist.
+"""Checks that the website's pages, and the repository's guides, cite only declarations that exist.
 
 Run from the root of the repository, after the extractor:
 
@@ -7,8 +7,13 @@ Run from the root of the repository, after the extractor:
 Every `[[Name]]` in `docs/site/pages/*.md`, and every name a `{{decl …}}`, `{{list …}}`,
 `{{graph …}}` or `{{trust …}}` line gives, must name exactly one declaration of
 `docs/site/data/decls.json`: its full name, or the end of exactly one full name. The site resolves
-names the same way. A `[[Path/To/Module.lean]]` must name a module. The check fails, and lists the
-names, if any does not.
+names the same way. A `[[Path/To/Module.lean]]` must name a module.
+
+In the guides (`GUIDES`), every name in backticks must name a declaration in the same way, or a
+module, unless it is one of `NOT_DECLARATIONS`; file names and code are not names. Every relative
+link must lead to a file or a folder, and its `#anchor`, if any, to a heading there.
+
+The check fails, and lists what it found, if anything does not.
 """
 
 import json
@@ -17,7 +22,25 @@ import re
 import sys
 
 SITE = pathlib.Path(__file__).resolve().parent
+ROOT = SITE.parent.parent
 NAMED = {"decl", "list", "graph", "trust"}
+
+# The guides at the root of the repository whose names and links are checked.
+GUIDES = ["README.md", "READING.md", "AUDITING.md"]
+
+# What the guides put in backticks that is not a declaration of this repository.
+NOT_DECLARATIONS = {
+    # Lean's
+    "propext", "Classical.choice", "Quot.sound", "sorry", "bv_decide",
+    # PIL's and ZisK's own names
+    "airtemplate", "ecall", "fcall", "enable_input_data", "enable_rom_data",
+    # variables
+    "c", "n", "p", "t", "M", "N",
+}
+
+# A name in backticks: an identifier, possibly qualified, and not a file name.
+NAME = re.compile(r"[A-Za-z_][\w.']*")
+FILE = re.compile(r"\.(lean|pil|md|toml|json|py|sh|typ)$")
 
 
 def resolve(name, names):
@@ -30,6 +53,43 @@ def resolve(name, names):
     if not found:
         return None, "not found"
     return None, "ambiguous: " + ", ".join(sorted(found)[:5])
+
+
+def slug(heading):
+    """The anchor GitHub gives a heading."""
+    text = re.sub(r"[^\w\- ]", "", heading.strip().lower())
+    return text.replace(" ", "-")
+
+
+def check_guides(names, modules):
+    """The problems in the guides' names and links, and how many names were checked."""
+    errors = []
+    checked = 0
+    for guide in GUIDES:
+        path = ROOT / guide
+        text = re.sub(r"^```.*?^```", "", path.read_text(), flags=re.S | re.M)
+        for ref in re.findall(r"`([^`\n]+)`", text):
+            if not NAME.fullmatch(ref) or FILE.search(ref) or ref in NOT_DECLARATIONS:
+                continue
+            checked += 1
+            if ref in modules:
+                continue
+            _, why = resolve(ref, names)
+            if why:
+                errors.append(f"{guide}: `{ref}` {why}")
+        for target in re.findall(r"\]\(([^)\s]+)\)", text):
+            if re.match(r"[a-z]+:", target):
+                continue
+            file, _, anchor = target.partition("#")
+            dest = (path.parent / file) if file else path
+            if not dest.exists():
+                errors.append(f"{guide}: link ({target}) leads to no file")
+                continue
+            if anchor and dest.suffix == ".md":
+                headings = re.findall(r"^#+ (.+)$", dest.read_text(), re.M)
+                if anchor not in {slug(h) for h in headings}:
+                    errors.append(f"{guide}: link ({target}) leads to no heading")
+    return errors, checked
 
 
 def main():
@@ -54,11 +114,16 @@ def main():
                 _, why = resolve(ref, names)
             if why:
                 errors.append(f"{page.name}: [[{ref}]] {why}")
-    if errors:
-        print("\n".join(errors))
-        print(f"{len(errors)} of {cited} citations do not name a declaration.")
+    guide_errors, checked = check_guides(names, modules)
+    if errors or guide_errors:
+        print("\n".join(errors + guide_errors))
+        print(f"{len(errors)} of {cited} citations do not name a declaration; "
+              f"{len(guide_errors)} problems in the guides.")
+        if guide_errors:
+            print("A name in backticks that is not meant to be a declaration goes in NOT_DECLARATIONS.")
         return 1
-    print(f"All {cited} citations name a declaration.")
+    print(f"All {cited} citations name a declaration, and the guides' {checked} names and their "
+          "links are sound.")
     return 0
 
 

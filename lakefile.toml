@@ -1,8 +1,8 @@
 name = "PilLean"
 version = "0.2.0"
 defaultTargets = ["PilLean", "Zisk", "Examples"]
-# Mathlib uses the module system, and this package does not yet: say so, rather than warn on every
-# file that imports Mathlib.
+
+# Mathlib uses the module system, and this package does not yet.
 allowNonModules = true
 
 [leanOptions]
@@ -20,7 +20,20 @@ name = "Zisk"
 [[lean_lib]]
 name = "Examples"
 
+# The Lean mathematical library
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.36.0"
+
+# The official RISC-V model, auto-generated
+[[require]]
+name = "LeanRV64D"
+git = "https://github.com/0xPolygonHermez/sail-riscv-zisk-lean"
+rev = "4a596b54b77cd427e0ef8961c994d3e93370b450"
+
+# The hand-polished RISC-V model
+[[require]]
+name = "RISCV"
+git = "https://github.com/0xPolygonHermez/riscv-lean"
+rev = "9d2c9fc3521e0147bf8c67a6add5ca4ca406e8c1"

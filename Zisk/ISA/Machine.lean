@@ -135,7 +135,8 @@ def withFree (mem : ℕ → ℕ) (v : ℕ) : ℕ → ℕ := store8 mem FREE_INPU
 
 /-- The memory the run starts with. -/
 def bootMem (prog : Program) (input : ℕ → ℕ) : ℕ → ℕ :=
-  fun a => if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + MAX_INPUT_SIZE then input a else prog.dataByte a
+  fun a =>
+    if INPUT_ADDR ≤ a ∧ a < INPUT_ADDR + INPUT_WINDOW_SIZE then input a else prog.dataByte a
 
 /-- Where the run starts. -/
 def State.boot (prog : Program) (input : ℕ → ℕ) : State p :=
@@ -143,7 +144,7 @@ def State.boot (prog : Program) (input : ℕ → ℕ) : State p :=
 
 /-- The source of operand `a`. -/
 def Instr.srcA (ins : Instr) (c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
-  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem (ins.aImm % 2 ^ 32)
+  if ins.aSrcImm then ins.aImm else if ins.aSrcMem then load8 mem ins.aImm
   else if ins.aSrcReg then regs ins.aImm else c
 
 /-- The byte address `a + offset` of an indirect access, from the operand `a`. -/
@@ -151,14 +152,14 @@ def indAddr (a : ℕ) (offset : ℤ) : ℕ := ((a : ℤ) + offset).toNat
 
 /-- The source of operand `b`. -/
 def Instr.srcB (ins : Instr) (a c : ℕ) (mem regs : ℕ → ℕ) : ℕ :=
-  if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem (ins.bImm % 2 ^ 32)
+  if ins.bSrcImm then ins.bImm else if ins.bSrcMem then load8 mem ins.bImm
   else if ins.bSrcReg then regs ins.bImm
   else if ins.bSrcInd then loadN mem (indAddr a ins.bIndOffset) ins.indWidth else c
 
 /-- The result of the instruction.
 The free-input calls run as `COPYB`: what else they do is choose the free input, which
 the proof leaves free.
-`HALT` stops the run with an error, which no accepted proof shows (`NoHalt`). -/
+`HALT` stops the run with an error, which no accepted proof shows (`NoFail`). -/
 def Instr.result (ins : Instr) (a b : ℕ) : ℕ :=
   if ins.external then opResult ins.op a b else if ins.op = OP_FLAG then 0 else b
 
@@ -200,9 +201,16 @@ def State.run (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ)
   | 0 => State.boot prog input
   | t + 1 => State.step prog (free t) (State.run prog input free t)
 
-/-- The first `n` steps of the run of `prog` on the input `input` run no `HALT`. -/
-def NoHalt (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
-  ∀ k < n, (prog.at (State.run (p := p) prog input free k).pc).halts = false
+/-- The step from `s` fails, which no accepted proof shows: it runs a `HALT`, the instruction a
+program halts with on an error, and the one the machine runs where the program has none
+(`Instr.fallback`); or it makes a computed jump from a result of `2³²` or more, of which ZisK jumps
+from the low 32 bits only (`nextPc`). -/
+def State.Fails (prog : Program) (f : ℕ × ℕ) (s : State p) : Prop :=
+  (prog.at s.pc).halts = true ∨ ((prog.at s.pc).setPc = true ∧ 2 ^ 32 ≤ (State.step prog f s).c)
+
+/-- No step among the first `n` of the run of `prog` on the input `input` fails. -/
+def NoFail (prog : Program) (input : ℕ → ℕ) (free : ℕ → ℕ × ℕ) (n : ℕ) : Prop :=
+  ∀ k < n, ¬ State.Fails prog (free k) (State.run (p := p) prog input free k)
 
 /-! ## Public Outputs -/
 

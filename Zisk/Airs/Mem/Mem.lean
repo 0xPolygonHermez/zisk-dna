@@ -24,10 +24,12 @@ Where it deviates from ZisK:
 
 1. Our model is narrower, so some fields carry no information
 
-  - One region, ZisK's RAM: `base_address = 0xA000_0000` and `size_mb = 512`,
-    so word addresses from `0x1400_0000` to `0x17FF_FFFF`. The
+  - One region, ZisK's RAM: `base_address = 0xC000_0000` and `size_mb = 2048`,
+    so word addresses from `0x1800_0000` to `0x27FF_FFFF`. The
     continuation messages carry `base_address` to keep the regions' chains apart,
     and the chain starts at the region's first word.
+  - One access per row, and no dual mode: ZisK's RAM is `Mem(…, dual_mem: 1, lanes_x_row: 4)`, four
+    accesses per row, each of which may also hold a second read (`step_dual`, `sel_dual`).
   - The region checks (`distance_base`, `distance_end`) are ZisK's for a large region (`large_mem`,
     two 16-bit chunks each): each segment starts at most `2³²` words above the region's first word
     and ends at most at its last. As the addresses only go up within a segment, by at most `2³⁸`
@@ -105,7 +107,7 @@ def MEM_BYTES : ℕ := 8
 def BASE_ADDRESS : ℕ := RAM_ADDR
 
 /-- `size_mb`: the size of the region, in MB -/
-def SIZE_MB : ℕ := RAM_SIZE / (1024 * 1024)
+def SIZE_MB : ℕ := RAM_WINDOW_SIZE / (1024 * 1024)
 
 /-- `internal_base_address = base_address / bytes`: the first word address of the region. -/
 def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES
@@ -114,8 +116,8 @@ def INTERNAL_BASE_ADDR : ℕ := BASE_ADDRESS / MEM_BYTES
 region. -/
 def INTERNAL_END_ADDR : ℕ := (BASE_ADDRESS + SIZE_MB * 1024 * 1024 - 1) / MEM_BYTES
 
-/-- The region is the RAM: the `2²⁶` words from `0x1400_0000`, the bytes from `0xA000_0000`. -/
-lemma internal_addrs : INTERNAL_BASE_ADDR = 0x1400_0000 ∧ INTERNAL_END_ADDR = 0x17FF_FFFF := by
+/-- The region is the RAM. -/
+lemma internal_addrs : INTERNAL_BASE_ADDR = 0x1800_0000 ∧ INTERNAL_END_ADDR = 0x27FF_FFFF := by
   decide
 
 namespace Mem

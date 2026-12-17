@@ -25,7 +25,7 @@ sign-extended to 64 bits. -/
 /-- The number a pair of 32-bit limbs stands for. -/
 def limbs (lo hi : ZMod p) : ℕ := lo.val + 2 ^ 32 * hi.val
 
-/-- A 32-bit value sign-extended to 64 bits: `x as i32 as u64`. -/
+/-- A 32-bit value sign-extended to 64 bits. -/
 def sext32 (x : ℕ) : ℕ := if x < 2 ^ 31 then x else x + (2 ^ 64 - 2 ^ 32)
 
 /-! ## Public Outputs -/
@@ -203,8 +203,8 @@ the low 32 bits of their operands and sign-extend their result. -/
 
 /-! ### Multiplications -/
 
-/-- The high 64 bits of a 128-bit integer, as an unsigned value: `(x >> 64) as u64`, with an
-arithmetic shift. -/
+/-- The high 64 bits of a 128-bit integer, as an unsigned value: the integer shifted right by 64
+bits, arithmetically, and taken modulo `2⁶⁴`. -/
 def high64 (x : ℤ) : ℕ := (x / 2 ^ 64 % 2 ^ 64).toNat
 
 /-- What multiplication `op` computes on 64-bit values. The low 64 bits of a product are the same,
@@ -223,10 +223,10 @@ def mulOps : List ℕ := [OP_MULU, OP_MULUH, OP_MULSUH, OP_MUL, OP_MULH, OP_MUL_
 
 /-! ### Divisions -/
 
-/-- An integer as a `w`-bit unsigned number, in two's complement: `x as uW`. -/
+/-- An integer as a `w`-bit unsigned number, in two's complement. -/
 def toUnsignedW (w : ℕ) (x : ℤ) : ℕ := (x % 2 ^ w).toNat
 
-/-- What division `op` computes on 64-bit values, as ZisK's emulator does. Signed divisions
+/-- What division `op` computes on 64-bit values. Signed divisions
 truncate (`Int.tdiv`, `Int.tmod`), so `MIN / -1` is `MIN` and `MIN % -1` is 0, wrapping around as
 in two's complement. By zero, a quotient is all ones and a remainder the dividend. The 32-bit
 variants divide the low 32 bits and sign-extend their result. -/
