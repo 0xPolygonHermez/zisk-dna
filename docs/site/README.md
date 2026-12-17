@@ -57,6 +57,5 @@ improve the docstring rather than the page.
 
 ## Publishing
 
-`SOURCE_URL` at the top of `app.js` turns on links to the source on GitHub once the repository is
-public. The site is static: serving `docs/site` with `data/decls.json` generated is enough, for
-instance from GitHub Pages.
+CI publishes the site on GitHub Pages, at <https://0xpolygonhermez.github.io/zisk-dna/>, on every
+push to `main`.

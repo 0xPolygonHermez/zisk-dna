@@ -91,7 +91,8 @@ the framework's main theorems depend on anything but Lean's standard axioms, `so
 [`docs/site`](docs/site) is a website that explains the proof: each page pairs plain prose with
 the Lean statements it is about, and every declaration is one click away, with its docstring, its
 statement, its proof and what it relies on. Its Explorer lists every module, with or without
-proofs. After `lake build`:
+proofs. You can check it [here](https://0xpolygonhermez.github.io/zisk-dna/). To serve it locally,
+after `lake build`:
 
 ```sh
 lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
@@ -137,8 +138,8 @@ what it can skip.
 |---|---|---|
 | [Lean4](https://github.com/leanprover/lean4) | `leanprover/lean4:v4.36.0` (`lean-toolchain`) | The Lean 4 theorem prover itself |
 | [Mathlib](https://github.com/leanprover-community/mathlib4) | `leanprover-community/mathlib4:v4.36.0` | Modular arithmetic and tactics the proofs use |
-| [LeanRV64D](https://github.com/hecmas/sail-riscv-zisk-lean) | `hecmas/sail-riscv-zisk-lean:e1b41a4` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean on ZisK's profile |
-| [RISCV](https://github.com/hecmas/riscv-lean/tree/zisk-lean-4.36) | `hecmas/riscv-lean:9d2c9fc` | [riscv-lean](https://github.com/opencompl/riscv-lean), the hand-polished RISC-V model, proven equivalent to the official one |
+| [LeanRV64D](https://github.com/0xPolygonHermez/sail-riscv-zisk-lean) | `0xPolygonHermez/sail-riscv-zisk-lean:4a596b5` | [sail-riscv](https://github.com/riscv/sail-riscv), the official RISC-V model, generated to Lean on ZisK's profile |
+| [RISCV](https://github.com/0xPolygonHermez/riscv-lean/tree/zisk-lean-4.36) | `0xPolygonHermez/riscv-lean:9d2c9fc` | [riscv-lean](https://github.com/opencompl/riscv-lean), the hand-polished RISC-V model, proven equivalent to the official one |
 | [Sail](https://github.com/rems-project/lean-sail) | `rems-project/lean-sail:v10` | [Sail](https://github.com/rems-project/sail)'s Lean library, which the generated model imports |
 | [ZisK](https://github.com/0xPolygonHermez/zisk/releases/tag/v1.5.0) | `0xPolygonHermez/zisk:v1.5.0` | Not a Lake dependency: the ZisK the model follows |
 

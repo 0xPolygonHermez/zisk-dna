@@ -43,3 +43,33 @@ jobs:
         run: |
           lake env lean --run docs/site/Extract.lean docs/site/data/decls.json
           python3 docs/site/check.py
+      # On `main`, the website, with the declarations just extracted, is kept for `deploy`
+      - name: Collect the website
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir _site
+          cp docs/site/index.html docs/site/app.js docs/site/style.css _site/
+          cp -r docs/site/pages docs/site/data _site/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: _site
+
+  # Publishes the website on GitHub Pages, from the build of `main`
+  deploy:
+    name: Website
+    needs: lean
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

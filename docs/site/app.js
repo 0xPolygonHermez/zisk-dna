@@ -4,8 +4,8 @@
 // inserts a component: `decl`, `list`, `graph`, `trust`, `differences`, `stats` or `longest`.
 'use strict';
 
-// Where the source is browsable, e.g. 'https://github.com/<org>/pil-lean/blob/main'. While it is
-// empty, the site shows the source itself and links nowhere else.
+// Where the source is browsable. While it is empty, the site shows the source itself and
+// links nowhere else.
 const SOURCE_URL = '';
 const MATHLIB_DOCS = 'https://leanprover-community.github.io/mathlib4_docs/find/?pattern=';
 
