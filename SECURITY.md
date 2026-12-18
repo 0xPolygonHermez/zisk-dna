@@ -1,6 +1,6 @@
 # Security Policy
 
-ZisK DNA is a machine-checked proof, in Lean 4, that ZisK's constraint system is sound: if
+ZisK Lean is a machine-checked proof, in Lean 4, that ZisK's constraint system is sound: if
 the verifier accepts a proof for a program, the program really ran. A proof like this is where
 soundness bugs in ZisK are found, and where a flaw can hide one. We take reports of both seriously,
 and we appreciate the work of researchers who disclose them responsibly.
@@ -29,10 +29,10 @@ discussions.**
 
 Report them privately through GitHub instead:
 
-1. Go to the [Security tab](https://github.com/0xPolygonHermez/zisk-dna/security) of this
+1. Go to the [Security tab](https://github.com/0xPolygonHermez/zisk-lean/security) of this
    repository.
 2. Click **Report a vulnerability**, or use
-   [this link](https://github.com/0xPolygonHermez/zisk-dna/security/advisories/new) directly.
+   [this link](https://github.com/0xPolygonHermez/zisk-lean/security/advisories/new) directly.
 
 Only the reporter and the maintainers can see the report. A vulnerability in ZisK itself can also
 be reported directly to ZisK, as its

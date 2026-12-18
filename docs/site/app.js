@@ -5,7 +5,7 @@
 'use strict';
 
 // Where the source is browsable.
-const SOURCE_URL = 'https://github.com/0xPolygonHermez/zisk-dna/blob/main';
+const SOURCE_URL = 'https://github.com/0xPolygonHermez/zisk-lean/blob/main';
 const MATHLIB_DOCS = 'https://leanprover-community.github.io/mathlib4_docs/find/?pattern=';
 
 const PAGES = [

@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping with ZisK DNA, the formal verification of ZisK. Contributions are welcome:
+Thank you for helping with ZisK Lean, the formal verification of ZisK. Contributions are welcome:
 proofs, models of AIRs not yet covered, fixes to definitions, docstrings and the website's pages.
 
 **Security issues are not contributions to open in public**: a vulnerability in ZisK, or a flaw in
@@ -9,7 +9,7 @@ the proof that could hide one, goes through [SECURITY.md](SECURITY.md).
 ## Before You Start
 
 - [README.md](README.md) says what the proof is and what it covers, and its Status what is left.
-- [READING.md](READING.md) is a route through the code.
+- [The reading guide](docs/READING.md) is a route through the code.
 - [AGENTS.md](AGENTS.md) holds the conventions every change follows, whoever writes it: the layering
   of the libraries, the vocabulary, how to add an AIR, and the style. It is written for coding
   agents, and it is the guide for people too.

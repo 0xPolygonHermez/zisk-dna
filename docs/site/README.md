@@ -63,5 +63,19 @@ improve the docstring rather than the page.
 
 ## Publishing
 
-CI publishes the site on GitHub Pages, at <https://0xpolygonhermez.github.io/zisk-dna/>, on every
+CI publishes the site on GitHub Pages, at <https://0xpolygonhermez.github.io/zisk-lean/>, on every
 push to `main`.
+
+## TODO: A Blueprint
+
+The site should state the main theorems, and sketch their proofs, in mathematical language, as
+[leanblueprint](https://github.com/PatrickMassot/leanblueprint) does: a reader follows the maths,
+and goes to the Lean to check that it matches. The plan:
+
+- Write the blueprint as its own Markdown pages, like a paper: sections, definitions, and for each
+  theorem its statement and a proof in prose, with LaTeX rendered by KaTeX. Each entry names the
+  declaration it describes, which `check.py` checks as it does the other citations.
+- Keep it separate from the docstrings, which stay the short description of the code.
+- Take the dependencies from the code, not from hand-written `\uses`: the Map already extracts
+  them. The Map's nodes would open the blueprint's entry, and show which theorems have none yet.
+- Start with the headline theorems and the layers just below them.

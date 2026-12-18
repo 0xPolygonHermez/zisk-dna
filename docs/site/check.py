@@ -27,7 +27,7 @@ ROOT = SITE.parent.parent
 NAMED = {"decl", "list", "graph", "trust", "map"}
 
 # The guides at the root of the repository whose names and links are checked.
-GUIDES = ["README.md", "READING.md", "AUDITING.md"]
+GUIDES = ["README.md", "docs/READING.md", "PilLean/README.md"]
 
 # What the guides put in backticks that is not a declaration of this repository.
 NOT_DECLARATIONS = {
@@ -36,7 +36,7 @@ NOT_DECLARATIONS = {
     # PIL's and ZisK's own names
     "airtemplate", "ecall", "fcall", "enable_input_data", "enable_rom_data",
     # variables
-    "c", "n", "p", "t", "M", "N",
+    "c", "n", "t", "M", "N", "prog", "hregions",
 }
 
 # A name in backticks: an identifier, possibly qualified, and not a file name.

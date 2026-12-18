@@ -6,7 +6,7 @@ know what is claimed, and what each part of the proof contributes. The second pa
 proofs, from the framework's, which are short and general, to ZisK's.
 
 > [!TIP]
-> For the first pass, the [website](README.md#the-website)'s Explorer shows any module with its proofs
+> For the first pass, the [website](../README.md#the-website)'s Explorer shows any module with its proofs
 > hidden: the module's own explanation, then each declaration with its docstring and its code,
 > each theorem stopping at its statement. Click a name to see its proof and what it uses.
 >
@@ -16,7 +16,7 @@ proofs, from the framework's, which are short and general, to ZisK's.
 ## The Layout
 
 Three Lean libraries and the RISC-V model they depend on (see
-[Toolchain and Dependencies](README.md#toolchain-and-dependencies)):
+[Toolchain and Dependencies](../README.md#toolchain-and-dependencies)):
 
 ```
 Zisk/              ZisK, the goal
@@ -52,8 +52,8 @@ docs/
 Steps 1 and 2 are the part of PIL Lean you have to trust, step 3 is the framework's method, and the
 rest are ZisK.
 
-**1. AIRs as data.** Read [`PilLean/IR/Expr.lean`](PilLean/IR/Expr.lean) and
-[`PilLean/IR/Air.lean`](PilLean/IR/Air.lean).
+**1. AIRs as data.** Read [`PilLean/IR/Expr.lean`](../PilLean/IR/Expr.lean) and
+[`PilLean/IR/Air.lean`](../PilLean/IR/Air.lean).
 
 - `Expr` is the constraint language. Its constants are integers, so an AIR does not depend on a
   field, and a column is read at a row offset: `witness c 1` is column `c` on the next row.
@@ -62,11 +62,11 @@ rest are ZisK.
 - `Air` is a table: its witness, fixed and cached columns, its air values, its constraints and its
   bus terms. A cached column is filled in by the prover but committed apart, once per program; the verifier holds the commitment, and every instance must open it.
 
-To see how a PIL `airtemplate` becomes an AIR, read [`Examples/IsZero.lean`](Examples/IsZero.lean) and [`Examples/Counter.lean`](Examples/Counter.lean).
+To see how a PIL `airtemplate` becomes an AIR, read [`Examples/IsZero.lean`](../Examples/IsZero.lean) and [`Examples/Counter.lean`](../Examples/Counter.lean).
 
-**2. What the verifier checks.** Read [`PilLean/Semantics/Air.lean`](PilLean/Semantics/Air.lean),
-[`PilLean/Semantics/Interaction.lean`](PilLean/Semantics/Interaction.lean) and
-[`PilLean/Semantics/System.lean`](PilLean/Semantics/System.lean).
+**2. What the verifier checks.** Read [`PilLean/Semantics/Air.lean`](../PilLean/Semantics/Air.lean),
+[`PilLean/Semantics/Interaction.lean`](../PilLean/Semantics/Interaction.lean) and
+[`PilLean/Semantics/System.lean`](../PilLean/Semantics/System.lean).
 
 - `Instance` is one filled-in AIR.
 - `Expr.eval` evaluates an expression on a row, in any ring.
@@ -82,8 +82,8 @@ Steps 1 and 2 are the whole model of PIL and its verifier. The rest of `PilLean`
 proving things about it.
 
 **3. Meanings, and how they compose.** Read
-[`PilLean/Security/Channel.lean`](PilLean/Security/Channel.lean),
-[`PilLean/Security/Air.lean`](PilLean/Security/Air.lean) and [`PilLean/Security/System.lean`](PilLean/Security/System.lean).
+[`PilLean/Security/Channel.lean`](../PilLean/Security/Channel.lean),
+[`PilLean/Security/Air.lean`](../PilLean/Security/Air.lean) and [`PilLean/Security/System.lean`](../PilLean/Security/System.lean).
 
 - `Channel` gives a bus a meaning: a predicate on its messages. Through `Channel.toRaw`, a push
   must establish it and a pull may assume it. A `Channel.counted` bus has no predicate: its
@@ -98,46 +98,46 @@ proving things about it.
 - `System.Soundness`, and the two theorems that conclude it: `FormalSystem.soundness` and
   `FormalSystem.matched`.
 
-Then read the examples. [`Examples/Doubling.lean`](Examples/Doubling.lean) is the smallest system:
+Then read the examples. [`Examples/Doubling.lean`](../Examples/Doubling.lean) is the smallest system:
 one AIR proves facts on a bus, another assumes them, and the system puts the two proofs together.
-[`Examples/Liar.lean`](Examples/Liar.lean)
+[`Examples/Liar.lean`](../Examples/Liar.lean)
 shows why ranks are needed: without them, local soundness and balance prove nothing.
-[`Examples/SharedBus.lean`](Examples/SharedBus.lean) relies on some messages of a bus and proves
+[`Examples/SharedBus.lean`](../Examples/SharedBus.lean) relies on some messages of a bus and proves
 others, ranked apart.
-[`Examples/Permutation.lean`](Examples/Permutation.lean) is a counted bus: its meaning comes from
+[`Examples/Permutation.lean`](../Examples/Permutation.lean) is a counted bus: its meaning comes from
 counting, and the ledgers give that one column is a permutation of another.
-[`Examples/Segments.lean`](Examples/Segments.lean) chains the segments of a run by counting on a
+[`Examples/Segments.lean`](../Examples/Segments.lean) chains the segments of a run by counting on a
 continuation bus, as ZisK's Main and Mem do.
-[`Examples/FibonacciSq/`](Examples/FibonacciSq) is a complete small system, from its AIRs to what
+[`Examples/FibonacciSq/`](../Examples/FibonacciSq) is a complete small system, from its AIRs to what
 an accepted proof shows.
 
 Two more examples isolate what most ZisK AIRs rely on.
-[`Examples/Limbs.lean`](Examples/Limbs.lean) turns equations in the field into equations on numbers,
+[`Examples/Limbs.lean`](../Examples/Limbs.lean) turns equations in the field into equations on numbers,
 by range-checking 16-bit limbs, and shows the false push an unchecked result allows.
-[`Examples/Selector.lean`](Examples/Selector.lean) shows why every selector must be boolean: an
+[`Examples/Selector.lean`](../Examples/Selector.lean) shows why every selector must be boolean: an
 `assumes` with selector `-1` is a push that nothing justifies.
 
 **4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
 ZisK's ISA specification.
 
-- [`MemoryMap.lean`](Zisk/ISA/MemoryMap.lean): the regions of memory: the input data's, the
+- [`MemoryMap.lean`](../Zisk/ISA/MemoryMap.lean): the regions of memory: the input data's, the
   ROM's and the RAM.
-- [`Program.lean`](Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
+- [`Program.lean`](../Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
   (`Instr.Valid`), a program's data (`DataRow`), a program (`Program`, `Program.Valid`) and the
   instruction at an address (`Program.at`).
-- [`Machine.lean`](Zisk/ISA/Machine.lean): the state (`State`), memory, the memory the run starts
+- [`Machine.lean`](../Zisk/ISA/Machine.lean): the state (`State`), memory, the memory the run starts
   with (`bootMem`), one step (`State.step`), and the outputs.
-- [`Opcodes.lean`](Zisk/ISA/Opcodes.lean) and [`Operations.lean`](Zisk/ISA/Operations.lean): the
+- [`Opcodes.lean`](../Zisk/ISA/Opcodes.lean) and [`Operations.lean`](../Zisk/ISA/Operations.lean): the
   op codes, and what each operation computes and says about the public outputs.
 
-Not in the statement yet, but meant for it: [`Zisk/RiscV/`](Zisk/RiscV) decodes a RISC-V word
+Not in the statement yet, but meant for it: [`Zisk/RiscV/`](../Zisk/RiscV) decodes a RISC-V word
 (`decode`) and gives the ZisK instructions ZisK's transpiler emits for it (`translate`), each of
 them valid (`translate_valid`), and the ZisK program it builds of the bytes of an ELF file
 (`elf2rom`).
-Its [README](Zisk/RiscV/README.md) explains the end-to-end theorem it is for, and where ZisK and
+Its [README](../Zisk/RiscV/README.md) explains the end-to-end theorem it is for, and where ZisK and
 RISC-V differ.
 
-**5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](Zisk/System.lean). The statement uses
+**5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](../Zisk/System.lean). The statement uses
 only its `.system`: the list of AIRs, built from the program, and the global terms. At this point
 you have read every trusted definition except the AIRs themselves.
 
@@ -147,18 +147,18 @@ docstring. Smallest first:
 
 | AIR | Lean | PIL |
 |---|---|---|
-| Range tables | `rangeTableAir`, `dualRangeAir` | quoted in [`PilLean/Std/RangeTable.lean`](PilLean/Std/RangeTable.lean), [`Zisk/Airs/DualRange.lean`](Zisk/Airs/DualRange.lean) |
-| ROM | `romAir` | quoted in [`Zisk/Airs/Rom.lean`](Zisk/Airs/Rom.lean) |
-| BinaryAdd | `binaryAddAir` | [`binary_add.pil`](Zisk/Airs/Binary/pil/binary_add.pil) |
-| Binary | `binaryAir`, `binaryTableAir` | [`binary.pil`](Zisk/Airs/Binary/pil/binary.pil), [`binary_table.pil`](Zisk/Airs/Binary/pil/binary_table.pil) |
-| BinaryExtension | `binaryExtensionAir`, `binaryExtensionTableAir` | [`binary_extension.pil`](Zisk/Airs/Binary/pil/binary_extension.pil), [`binary_extension_table.pil`](Zisk/Airs/Binary/pil/binary_extension_table.pil) |
-| Arith | `arithAir`, `arithTableAir`, `arithRangeTableAir` | [`Arith/pil/`](Zisk/Airs/Arith/pil) |
-| Main | `mainAir` | quoted in [`Zisk/Airs/Main.lean`](Zisk/Airs/Main.lean) |
-| Mem | `memAir` | [`mem.pil`](Zisk/Airs/Mem/pil/mem.pil) |
-| InputData | `inputDataAir` | [`input_data.pil`](Zisk/Airs/Mem/pil/input_data.pil) |
-| RomData | `romDataAir` | [`rom_data.pil`](Zisk/Airs/Mem/pil/rom_data.pil) |
-| MemAlignByte | `memAlignByteAir` | [`mem_align_byte.pil`](Zisk/Airs/Mem/pil/mem_align_byte.pil) |
-| MemAlign | `memAlignAir`, `memAlignRomAir` | [`mem_align.pil`](Zisk/Airs/Mem/pil/mem_align.pil), [`mem_align_rom.pil`](Zisk/Airs/Mem/pil/mem_align_rom.pil) |
+| Range tables | `rangeTableAir`, `dualRangeAir` | quoted in [`PilLean/Std/RangeTable.lean`](../PilLean/Std/RangeTable.lean), [`Zisk/Airs/DualRange.lean`](../Zisk/Airs/DualRange.lean) |
+| ROM | `romAir` | quoted in [`Zisk/Airs/Rom.lean`](../Zisk/Airs/Rom.lean) |
+| BinaryAdd | `binaryAddAir` | [`binary_add.pil`](../Zisk/Airs/Binary/pil/binary_add.pil) |
+| Binary | `binaryAir`, `binaryTableAir` | [`binary.pil`](../Zisk/Airs/Binary/pil/binary.pil), [`binary_table.pil`](../Zisk/Airs/Binary/pil/binary_table.pil) |
+| BinaryExtension | `binaryExtensionAir`, `binaryExtensionTableAir` | [`binary_extension.pil`](../Zisk/Airs/Binary/pil/binary_extension.pil), [`binary_extension_table.pil`](../Zisk/Airs/Binary/pil/binary_extension_table.pil) |
+| Arith | `arithAir`, `arithTableAir`, `arithRangeTableAir` | [`Arith/pil/`](../Zisk/Airs/Arith/pil) |
+| Main | `mainAir` | quoted in [`Zisk/Airs/Main.lean`](../Zisk/Airs/Main.lean) |
+| Mem | `memAir` | [`mem.pil`](../Zisk/Airs/Mem/pil/mem.pil) |
+| InputData | `inputDataAir` | [`input_data.pil`](../Zisk/Airs/Mem/pil/input_data.pil) |
+| RomData | `romDataAir` | [`rom_data.pil`](../Zisk/Airs/Mem/pil/rom_data.pil) |
+| MemAlignByte | `memAlignByteAir` | [`mem_align_byte.pil`](../Zisk/Airs/Mem/pil/mem_align_byte.pil) |
+| MemAlign | `memAlignAir`, `memAlignRomAir` | [`mem_align.pil`](../Zisk/Airs/Mem/pil/mem_align.pil), [`mem_align_rom.pil`](../Zisk/Airs/Mem/pil/mem_align_rom.pil) |
 
 The tables' fixed columns are Lean functions written from ZisK's generators, so they are part of
 the comparison too (`binaryTable`, `extOut`, `arithTableRows`).
@@ -172,16 +172,16 @@ readable.
 - Main: `MainSpec`, with `Main.RowReads` and `Main.LoadsFrom`. Every row is one step of the
   machine, from any memory and registers its loads agree with.
 - Registers: `Link`, `LinkChain` and the statement of `chain_of_links` in
-  [`PilLean/Arguments/Links.lean`](PilLean/Arguments/Links.lean), and `RegsRow` in
-  [`Zisk/Registers.lean`](Zisk/Registers.lean).
+  [`PilLean/Arguments/Links.lean`](../PilLean/Arguments/Links.lean), and `RegsRow` in
+  [`Zisk/Registers.lean`](../Zisk/Registers.lean).
 - Memory, as lists: `MemAccess` and `LogFrom` in
-  [`PilLean/Arguments/Memory.lean`](PilLean/Arguments/Memory.lean), and the memories' own bounds
+  [`PilLean/Arguments/Memory.lean`](../PilLean/Arguments/Memory.lean), and the memories' own bounds
   (`MemBounds`, `InputBounds`).
 - Segments: the statement of `chain_of_counts` in
-  [`PilLean/Arguments/Chain.lean`](PilLean/Arguments/Chain.lean).
+  [`PilLean/Arguments/Chain.lean`](../PilLean/Arguments/Chain.lean).
 - Relays: `MemOp`, `Tree` and the statement of `resolve` in
-  [`PilLean/Arguments/Relay.lean`](PilLean/Arguments/Relay.lean).
-- The run: `Rows` and `RowStarts` in [`Zisk/Correct.lean`](Zisk/Correct.lean).
+  [`PilLean/Arguments/Relay.lean`](../PilLean/Arguments/Relay.lean).
+- The run: `Rows` and `RowStarts` in [`Zisk/Correct.lean`](../Zisk/Correct.lean).
 
 ## Pass 2: The Proofs
 
@@ -229,7 +229,7 @@ after `t` steps and its loads read the run's memory, row `t + 1` does too. `zisk
 assembles everything above.
 
 **6. The arithmetic.** `arithAir_row`,
-[`BinaryExtensionOps.lean`](Zisk/Airs/Binary/BinaryExtensionOps.lean) and
-[`BinaryRun.lean`](Zisk/Airs/Binary/BinaryRun.lean) show that chunk and byte equations compute
+[`BinaryExtensionOps.lean`](../Zisk/Airs/Binary/BinaryExtensionOps.lean) and
+[`BinaryRun.lean`](../Zisk/Airs/Binary/BinaryRun.lean) show that chunk and byte equations compute
 the operations of `opResult`. They are long case analyses, and their module docstrings and
 statements say more than their proofs. Leave them for last.
