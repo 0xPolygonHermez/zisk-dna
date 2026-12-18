@@ -5,9 +5,10 @@ Run from the root of the repository, after the extractor:
     python3 docs/site/check.py
 
 Every `[[Name]]` in `docs/site/pages/*.md`, and every name a `{{decl …}}`, `{{list …}}`,
-`{{graph …}}` or `{{trust …}}` line gives, must name exactly one declaration of
-`docs/site/data/decls.json`: its full name, or the end of exactly one full name. The site resolves
-names the same way. A `[[Path/To/Module.lean]]` must name a module.
+`{{graph …}}`, `{{trust …}}` or `{{map …}}` line gives, must name exactly one declaration of
+`docs/site/data/decls.json`: its full name, or the end of exactly one full name. So must every name
+after `after:` or `before:` in a `{{plan …}}` line, unless it is the id of another plan of its page.
+The site resolves names the same way. A `[[Path/To/Module.lean]]` must name a module.
 
 In the guides (`GUIDES`), every name in backticks must name a declaration in the same way, or a
 module, unless it is one of `NOT_DECLARATIONS`; file names and code are not names. Every relative
@@ -23,10 +24,10 @@ import sys
 
 SITE = pathlib.Path(__file__).resolve().parent
 ROOT = SITE.parent.parent
-NAMED = {"decl", "list", "graph", "trust"}
+NAMED = {"decl", "list", "graph", "trust", "map"}
 
 # The guides at the root of the repository whose names and links are checked.
-GUIDES = ["README.md", "READING.md", "AUDITING.md"]
+GUIDES = ["README.md", "docs/READING.md", "PilLean/README.md"]
 
 # What the guides put in backticks that is not a declaration of this repository.
 NOT_DECLARATIONS = {
@@ -35,7 +36,7 @@ NOT_DECLARATIONS = {
     # PIL's and ZisK's own names
     "airtemplate", "ecall", "fcall", "enable_input_data", "enable_rom_data",
     # variables
-    "c", "n", "p", "t", "M", "N",
+    "c", "n", "t", "M", "N", "prog", "hregions",
 }
 
 # A name in backticks: an identifier, possibly qualified, and not a file name.
@@ -101,10 +102,19 @@ def main():
     for page in sorted((SITE / "pages").glob("*.md")):
         text = page.read_text()
         refs = [m.group(1).strip() for m in re.finditer(r"\[\[([^\]|]+)(?:\|[^\]]+)?\]\]", text)]
+        plans = []
         for m in re.finditer(r"^\{\{(\w+)([^}]*)\}\}\s*$", text, re.M):
             if m.group(1) in NAMED:
                 args = m.group(2).split()
                 refs += args[:1] if m.group(1) == "decl" else args
+            if m.group(1) == "plan":
+                plans.append([part.strip() for part in m.group(2).split("|")])
+        ids = {plan[0] for plan in plans}
+        for plan in plans:
+            for part in plan[2:]:
+                key, _, listed = part.partition(":")
+                if key.strip() in ("after", "before"):
+                    refs += [n for n in listed.split() if n not in ids]
         for ref in refs:
             cited += 1
             if ref.endswith(".lean"):

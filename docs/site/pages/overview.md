@@ -8,6 +8,8 @@ Everything in the repository builds up to one theorem. If the verifier accepts t
 
 {{decl Zisk.ziskSystem_run}}
 
+The [Map of the Theorems](#map) draws how the main theorems build up to it.
+
 The hypotheses are few. The program must be valid ([[Zisk.Program.Valid]]: its instructions sit at distinct addresses and use only supported operations that are instructions, the first makes no memory access, and its data rows are valid). The field must be large enough for the row counts the prover uses: `M · 2³⁹ + 2⁴⁰ < p` for `M` rows per Mem instance.
 
 The theorem depends only on Lean's three standard axioms ([`propext`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=propext#doc), [`Classical.choice`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=Classical.choice#doc), [`Quot.sound`](https://leanprover-community.github.io/mathlib4_docs/find/?pattern=Quot.sound#doc)).
@@ -16,7 +18,7 @@ The theorem depends only on Lean's three standard axioms ([`propext`](https://le
 
 {{stats}}
 
-About a third of those lines are the spec: definitions, and the statements of theorems. The rest are proofs, and these are the longest. The repository's [READING.md](https://github.com/0xPolygonHermez/zisk-dna/blob/main/READING.md) has a route through the code, spec first.
+About a third of those lines are the spec: definitions, and the statements of theorems. The rest are proofs, and these are the longest. The repository's [reading guide](https://github.com/0xPolygonHermez/zisk-lean/blob/main/docs/READING.md) has a route through the code, spec first.
 
 {{longest 10}}
 

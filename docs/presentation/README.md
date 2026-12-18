@@ -10,8 +10,7 @@ It is one of three ways into the project, each for a different use:
 - This talk, to understand the whole argument in one sitting.
 - The [website](../site/README.md), to look things up: prose beside the Lean statements, and every
   declaration one click away.
-- The reading guide in the [repository README](../../README.md#reading-the-code), to study the
-  code itself, spec first and proofs after.
+- The [reading guide](../READING.md), to study the code itself, spec first and proofs after.
 
 ## Outline
 
