@@ -25,7 +25,7 @@ left.
 Everything builds up to one theorem:
 
 ```lean
-theorem riscv_run [Fact (2 ^ 36 < p)] (P : RvProgram) (prog : Program)
+theorem riscv_run_of_translates [Fact (2 ^ 36 < p)] (P : RvProgram) (prog : Program)
     (htr : Translates P prog) (N M : ℕ) (hN : 0 < N) (hM : 0 < M) (hN_max : N ≤ MAX_STEPS)
     (hpM : M * 2 ^ 39 + 2 ^ 40 < p) (hprog : prog.Valid p) (publics : ℕ → ZMod p)
     (w : (ziskSystem (p := p) N M hN hM prog hprog).system.Witness (ZMod p))
