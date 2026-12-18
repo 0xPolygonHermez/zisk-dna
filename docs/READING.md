@@ -1,9 +1,20 @@
 # Reading the Code
 
-This is a route through the code for anyone who wants to understand all of it. It has two passes. The first reads only the
-*spec*: every definition, and the statement of every theorem, with no proofs. That is enough to
-know what is claimed, and what each part of the proof contributes. The second pass reads the
-proofs, from the framework's, which are short and general, to ZisK's.
+This is a route through the code for anyone who wants to understand all of it. The proof has two
+halves, which meet at the ZisK machine:
+
+- **Part I, ZisK's arithmetization** (`ziskSystem_run`): if the verifier accepts a proof, the ZisK
+  machine ran the program.
+- **Part II, from ZisK to RISC-V** (`riscv_run`): if the ZisK machine ran the transpilation of an
+  ELF file, the file's RISC-V program ran too, on sail-riscv's model.
+
+So start with the machine, then read either part; neither needs the other. Each part has two
+passes. The first reads only the *spec*: every definition, and the statement of every theorem,
+with no proofs. That is enough to know what is claimed, and what each step contributes. The second
+pass reads the proofs.
+
+The proof is in [`Zisk/`](../Zisk), the framework it is built on in [`PilLean/`](../PilLean), and
+small examples of the framework, one feature each, in [`Examples/`](../Examples).
 
 > [!TIP]
 > For the first pass, the [website](../README.md#the-website)'s Explorer shows any module with its proofs
@@ -13,44 +24,34 @@ proofs, from the framework's, which are short and general, to ZisK's.
 > For the second pass, open the file in an editor with the Lean extension: with the cursor inside a proof,
 > the infoview shows the goal and the hypotheses at that point, which the text leaves out.
 
-## The Layout
+## Start Here: The ZisK Machine
 
-Three Lean libraries and the RISC-V model they depend on (see
-[Toolchain and Dependencies](../README.md#toolchain-and-dependencies)):
+What “the program ran” means for ZisK: a small interpreter, which plays the role of ZisK's ISA
+specification.
 
-```
-Zisk/              ZisK, the goal
-  ISA/             the machine the proof is about
-  RiscV/           RISC-V words, decoded and translated to ZisK instructions
-  Buses.lean       the bus IDs
-  OperationBus.lean  writing on the operation bus, and what its messages mean
-  Airs/            the AIRs, one file each, with their PIL in pil/ folders
-  System.lean      the system and its soundness
-  Segments.lean    the Main, Mem, InputData and RomData segments form chains
-  MemoryBus.lean   Main's memory accesses resolve to words the memories hold
-  Registers.lean   Main's registers, on the memory bus, hold the last value written to them
-  Correct.lean     what an accepted proof shows: the run, down to the public inputs
-  Programs/        running concrete programs, and some examples
-  Axioms.lean      the trust base of the final theorem, checked at build time
-PilLean/           the framework
-  IR/              expressions, bus terms and AIRs, as data
-  Semantics/       interactions and bus balance, evaluating an AIR, what the verifier accepts
-  Security/        channels, soundness of one AIR, soundness of a system
-  Arguments/       Chain, Links, Memory, Clock, Relay: proof arguments on lists
-  Std/             the PIL std library: lookups, permutations, direct updates, range checks,
-                   range tables
-  Utils/           arithmetic in ZMod p and on bytes, flat maps of lists
-  Axioms.lean      the trust base of the framework's theorems, checked at build time
-Examples/          small examples of the framework, one feature each
-docs/
-  site/            the website, see its README
-  presentation/    slides (Typst), see its README
-```
+- [`MemoryMap.lean`](../Zisk/ISA/MemoryMap.lean): the regions of memory: the input data's, the
+  ROM's and the RAM.
+- [`Program.lean`](../Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
+  (`Instr.Valid`), a program's data (`DataRow`), a program (`Program`, `Program.Valid`) and the
+  instruction at an address (`Program.at`).
+- [`Machine.lean`](../Zisk/ISA/Machine.lean): the state (`State`), memory, the memory the run starts
+  with (`bootMem`), one step (`State.step`), and the outputs.
+- [`Opcodes.lean`](../Zisk/ISA/Opcodes.lean) and [`Operations.lean`](../Zisk/ISA/Operations.lean): the
+  op codes, and what each operation computes and says about the public outputs.
+- [`Bios.lean`](../Zisk/ISA/Bios.lean): ZisK's BIOS, the instructions every program starts and
+  ends with (`Zisk.bios`), and what a run does there (`bios_start`, `bios_output`, `bios_end`).
+  Part I needs only that it is part of the program; Part II goes through it at the start and at
+  the exit.
+
+# Part I: ZisK's Arithmetization
+
+From an accepted proof to a run of the ZisK machine: `ziskSystem_run`, in
+[`Zisk/Correct.lean`](../Zisk/Correct.lean).
 
 ## Pass 1: The Spec
 
 Steps 1 and 2 are the part of PIL Lean you have to trust, step 3 is the framework's method, and the
-rest are ZisK.
+rest are ZisK. The machine, read above, is what the statement ends on.
 
 **1. AIRs as data.** Read [`PilLean/IR/Expr.lean`](../PilLean/IR/Expr.lean) and
 [`PilLean/IR/Air.lean`](../PilLean/IR/Air.lean).
@@ -117,31 +118,11 @@ by range-checking 16-bit limbs, and shows the false push an unchecked result all
 [`Examples/Selector.lean`](../Examples/Selector.lean) shows why every selector must be boolean: an
 `assumes` with selector `-1` is a push that nothing justifies.
 
-**4. The machine.** What “the program ran” means: a small interpreter, which plays the role of
-ZisK's ISA specification.
-
-- [`MemoryMap.lean`](../Zisk/ISA/MemoryMap.lean): the regions of memory: the input data's, the
-  ROM's and the RAM.
-- [`Program.lean`](../Zisk/ISA/Program.lean): an instruction (`Instr`), when it is valid
-  (`Instr.Valid`), a program's data (`DataRow`), a program (`Program`, `Program.Valid`) and the
-  instruction at an address (`Program.at`).
-- [`Machine.lean`](../Zisk/ISA/Machine.lean): the state (`State`), memory, the memory the run starts
-  with (`bootMem`), one step (`State.step`), and the outputs.
-- [`Opcodes.lean`](../Zisk/ISA/Opcodes.lean) and [`Operations.lean`](../Zisk/ISA/Operations.lean): the
-  op codes, and what each operation computes and says about the public outputs.
-
-Not in the statement yet, but meant for it: [`Zisk/RiscV/`](../Zisk/RiscV) decodes a RISC-V word
-(`decode`) and gives the ZisK instructions ZisK's transpiler emits for it (`translate`), each of
-them valid (`translate_valid`), and the ZisK program it builds of the bytes of an ELF file
-(`elf2rom`).
-Its [README](../Zisk/RiscV/README.md) explains the end-to-end theorem it is for, and where ZisK and
-RISC-V differ.
-
-**5. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](../Zisk/System.lean). The statement uses
+**4. The statement.** Read `ziskSystem` in [`Zisk/System.lean`](../Zisk/System.lean). The statement uses
 only its `.system`: the list of AIRs, built from the program, and the global terms. At this point
 you have read every trusted definition except the AIRs themselves.
 
-**6. The AIRs.** Each AIR is a transcription of ZisK's PIL, and checking it is a comparison. For
+**5. The AIRs.** Each AIR is a transcription of ZisK's PIL, and checking it is a comparison. For
 each one, put side by side its PIL, its Lean value, and the “Differences from ZisK” section of its
 docstring. Smallest first:
 
@@ -163,7 +144,7 @@ docstring. Smallest first:
 The tables' fixed columns are Lean functions written from ZisK's generators, so they are part of
 the comparison too (`binaryTable`, `extOut`, `arithTableRows`).
 
-**7. The intermediate specs.** These are not trusted: a wrong one would make a proof fail, not the
+**6. The intermediate specs.** These are not trusted: a wrong one would make a proof fail, not the
 theorem lie. But they are the skeleton of the proof, and reading them first makes the proofs
 readable.
 
@@ -233,3 +214,102 @@ assembles everything above.
 [`BinaryRun.lean`](../Zisk/Airs/Binary/BinaryRun.lean) show that chunk and byte equations compute
 the operations of `opResult`. They are long case analyses, and their module docstrings and
 statements say more than their proofs. Leave them for last.
+
+# Part II: From ZisK to RISC-V
+
+From a run of the ZisK machine on the transpilation of an ELF file to a run of the file's RISC-V
+program: `riscv_run`, in [`Zisk/RiscV/Correct.lean`](../Zisk/RiscV/Correct.lean). It joins Part
+I's theorem to `riscv_run_of_translates`, which turns any run of ZisK on a transpilation into a
+run of RISC-V. [`Zisk/RiscV/README.md`](../Zisk/RiscV/README.md) gives the shape of the proof, and
+every place where ZisK and RISC-V differ; read it first, and keep it open. The RISC-V model is
+sail-riscv's, generated to Lean, and riscv-lean's, proved equivalent to it: see
+[Toolchain and Dependencies](../README.md#toolchain-and-dependencies).
+
+## Pass 1: The Spec
+
+Steps 1 to 3 are what you have to trust on this side, besides sail-riscv's model itself: what a
+RISC-V run is, which programs the theorem is about, and what it leaves out. Step 4 is ZisK's
+transpiler, which the theorem does not trust: it is a hypothesis about ZisK's code, met by the
+model of it that step 5 reads.
+
+**1. The RISC-V machine.** Read [`Zisk/RiscV/Machine.lean`](../Zisk/RiscV/Machine.lean). Sail's
+model is a program of effects for each instruction and for the step; the machine answers them.
+
+- `RvState`: every register of the model, memory as a total function of the address, and the
+  word at the pc.
+- `interpret`: Sail's sequential interpreter, but for ZisK's three points, which the module
+  docstring lists: memory is total, the free input sits at its address, and a value the model
+  leaves undefined is any value.
+- `Zisk.RiscV.step` and `Zisk.RiscV.run`: Sail's step, but for how ZisK's runs end: a return to
+  the initial return address (`RA0`) or the exit system call is a success, a trap is a failure.
+- `IsStart`: where a run starts, as ZisK's BIOS leaves it.
+- The regions Sail's model lets a program access are ZisK's (`ziskRegions`, in
+  [`Sail/Mem.lean`](../Zisk/RiscV/Sail/Mem.lean)).
+
+**2. The programs.** What “the file's RISC-V program” is.
+
+- [`Transpiler/ElfFile.lean`](../Zisk/RiscV/Transpiler/ElfFile.lean): how the bytes of an ELF file
+  are read (`collectElfPayload`), and what `elf2rom` checks of them (`elf2romError`).
+- [`Transpiler/Elf.lean`](../Zisk/RiscV/Transpiler/Elf.lean): what is read, `ElfPayload`, its
+  sections by permission, and when it is one the proof covers (`ElfPayload.WellFormed`).
+- [`Transpiler/Program.lean`](../Zisk/RiscV/Transpiler/Program.lean) and
+  [`Transpiler/ElfValid.lean`](../Zisk/RiscV/Transpiler/ElfValid.lean): a RISC-V program as ZisK
+  loads it (`RvProgram`, `RvProgram.mem0`), and the one a payload is (`ElfPayload.toRv`).
+
+**3. What the theorem leaves out.** Read
+[`Simulation/Relation.lean`](../Zisk/RiscV/Simulation/Relation.lean) for `Breaks`, beside the
+differences of the RISC-V README: what a program must not do, at any step, for the theorem to say
+anything. It uses `decode`, in [`Decode.lean`](../Zisk/RiscV/Decode.lean): the words ZisK's
+transpiler translates, as `Inst`; a word it does not decode is one the theorem leaves out. In the
+same file, `InRegionsUntil` is the hypothesis still to be proved from the AIRs: ZisK's memory
+accesses stay in its regions.
+
+**4. The transpiler.** Read [`Transpiler/Translate.lean`](../Zisk/RiscV/Transpiler/Translate.lean):
+the ZisK instructions ZisK's transpiler emits for each RISC-V instruction (`translate`), and that
+the machine can run them (`translate_valid`). Then `Translates`, in
+[`Transpiler/Program.lean`](../Zisk/RiscV/Transpiler/Program.lean): what it means for a ZisK program
+to be the transpilation of a RISC-V program, which is all `riscv_run_of_translates` asks of it.
+
+**5. The statements.** `elf2rom` and `transpileElf`: ZisK's transpiler of an ELF file, before its
+ROM optimizer. Then `riscv_run_of_translates`, for any transpilation, and `riscv_run`, for the one
+`elf2rom` builds. Every RISC-V ELF file `elf2rom` accepts has one (`exists_translation`).
+
+## Pass 2: The Proofs
+
+In the order in which they build on each other. The proofs about Sail's model are long, but
+mechanical: they run the model a part at a time, with the tactics of
+[`Sail/Interpret.lean`](../Zisk/RiscV/Sail/Interpret.lean) and
+[`Sail/Decode.lean`](../Zisk/RiscV/Sail/Decode.lean), whose module docstrings explain them.
+
+**1. The model, instruction by instruction.** [`Zisk/RiscV/Sail/`](../Zisk/RiscV/Sail).
+
+- The decoder: on a word our decoder reads, Sail's decoder returns the same instruction
+  (`sail_decode_reg`, `sail_decode_imm`, `sail_decode_load`, `sail_decode_jal`, and their kin).
+- The step: on ZisK's profile, Sail's step fetches, decodes, executes and moves the pc, and nothing
+  else ([`Sail/Step.lean`](../Zisk/RiscV/Sail/Step.lean)).
+- What each kind of instruction does to the state:
+  [`Sail/Exec.lean`](../Zisk/RiscV/Sail/Exec.lean),
+  [`Sail/Access.lean`](../Zisk/RiscV/Sail/Access.lean) for the loads and stores, and
+  [`Sail/Jumps.lean`](../Zisk/RiscV/Sail/Jumps.lean).
+
+**2. The operations.** [`Zisk/RiscV/Alu/`](../Zisk/RiscV/Alu): the value a ZisK operation
+computes is the value RISC-V computes for the instruction it translates (`opResult_sailRFun`,
+`opResult_sailIFun`). This is where the transpiler's choice of operation is checked.
+
+**3. One step.** [`Simulation/Basic.lean`](../Zisk/RiscV/Simulation/Basic.lean) and
+[`Simulation/Imm.lean`](../Zisk/RiscV/Simulation/Imm.lean): a step of RISC-V and the one or two
+steps of its transpilation keep the states related (`Related`), one theorem per kind of
+instruction. `step_related_reg` is the template; the jumps and the memory accesses are the
+delicate ones (`step_related_jalr`, `step_related_load`, `step_related_store`). The start is
+`start_related`.
+
+**4. The run.** In [`Zisk/RiscV/Correct.lean`](../Zisk/RiscV/Correct.lean): `step_related`
+gathers the kinds, `step_failure` and the exits (`step_exit_success`) say what ZisK does where
+RISC-V stops, and `simulate` and `simulate_spec` build the RISC-V run ZisK's follows, by
+induction. `riscv_run_of_translates` puts it together with `ziskSystem_run`.
+
+**5. The ELF file.** `elf2rom_ok`, in
+[`Transpiler/ElfFile.lean`](../Zisk/RiscV/Transpiler/ElfFile.lean): what `elf2rom` accepts is a
+well-formed payload, and its program is `transpileElf`'s. `transpileElf_translates`, in
+[`Transpiler/ElfValid.lean`](../Zisk/RiscV/Transpiler/ElfValid.lean): that program is a
+transpilation. `riscv_run` joins them to `riscv_run_of_translates`.
