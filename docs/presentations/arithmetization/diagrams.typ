@@ -1,6 +1,6 @@
-// Diagrams for the pil-lean talk. Styling lives here, content in main.typ.
+// Diagrams for the pil-lean talk. Styling lives here, content in slides.typ.
 #import "@preview/fletcher:0.5.8" as fletcher: diagram, edge, node
-#import "template.typ": palette
+#import "../template.typ": palette
 
 // An AIR box
 #let air-node(pos, label, name: none, tint: palette.accent) = node(

@@ -65,7 +65,7 @@ The [`docs/`](docs) directory contains several resources, each serving a differe
 
 - [The website](#the-website): A browsable reference for exploring the proof, with explanatory prose alongside the Lean statements and one-click navigation to every declaration.
 - [The reading guide](docs/READING.md): A guided tour through the codebase for readers who want to understand the entire verification, starting with the specification and moving on to the proofs.
-- [The presentation](docs/presentation): A self-contained talk covering the complete verification, aimed at an audience familiar with zkVMs but not necessarily with Lean.
+- [The presentations](docs/presentations): Two self-contained talks, aimed at an audience familiar with zkVMs but not necessarily with Lean: one on the verification of ZisK's machine, one on how it extends to the RISC-V programs users write.
 
 ### The Website
 
